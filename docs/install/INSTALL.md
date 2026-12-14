@@ -83,7 +83,19 @@ The port uses fallback art when an optional file is missing.
 
 Export the corresponding WEBM video and FLAC audio from your game. Look under `data/global/video` for video and `data/local/video` or `data/hd/local/video` for audio. Check the act subfolders. For Windows conversion, choose a Windows executable build listed on [FFmpeg's official download page](https://ffmpeg.org/download.html).
 
-Example for the Act II opening movie. Run this from the folder containing the two exported tracks, substituting their actual filenames if necessary.
+Run the following examples from the folder containing the two exported tracks. Substitute the actual filenames if necessary.
+
+### Windows PC
+
+Keep the source resolution. The Act II source tested with v0.500 was 1920×1080 at 24 fps. The Windows build decoded it with MP2 audio. This profile produces larger files than the handheld profile.
+
+```text
+ffmpeg -i act02start.webm -i act02start.flac -map 0:v:0 -map 1:a:0 -r 24 -c:v mpeg1video -q:v 3 -maxrate 12M -bufsize 1792k -c:a mp2 -b:a 192k -ac 2 -ar 44100 -f mpeg act02start.mpg
+```
+
+### PortMaster handheld
+
+Export at 640×360 to reduce decoding work and file size on handhelds.
 
 ```text
 ffmpeg -i act02start.webm -i act02start.flac -map 0:v:0 -map 1:a:0 -vf "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2" -r 24 -c:v mpeg1video -q:v 5 -c:a mp2 -b:a 128k -ac 2 -ar 44100 -f mpeg act02start.mpg
