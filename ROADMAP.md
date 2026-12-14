@@ -2,6 +2,8 @@
 
 The current focus is testing v0.500 on Windows and PortMaster ARM64.
 
+v0.500 is a pre-1.0 beta. Fixing and retesting the issues in the current build comes before public distribution.
+
 ## Priorities after v0.500
 
 - **Four-player local co-op.** Test controller assignment and reconnects, split-screen transitions, menus, and performance on widescreen devices.
@@ -9,6 +11,8 @@ The current focus is testing v0.500 on Windows and PortMaster ARM64.
 - **Original 2D Warlock artwork.** Start with a single pose or short walk cycle and test its readability on a handheld. See the [volunteer artist call](docs/warlock-art.md).
 
 ## Ideas to explore
+
+- **Internet multiplayer.** Investigate whether the existing LAN co-op can support invite-only sessions over the internet, including Windows and PortMaster cross-play. Start with a private-network prototype on supported devices, then evaluate direct connections and a relay for networks where direct connections fail. Test latency, disconnects and safe save handling before deciding whether to ship it.
 
 - **Optional update checks.** Check GitHub Releases and offer the correct download for the platform. Ask before installing an update and preserve saves and imported game data.
 - **More platforms.** Investigate desktop Linux, macOS and Android handheld builds. Each needs its own packaging, controller and performance testing.
