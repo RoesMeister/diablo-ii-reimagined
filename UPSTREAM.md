@@ -28,24 +28,24 @@ original game's 2D files.
 
 <table>
 <tr>
-<td><a href="docs/screenshots/lan-8-players.jpg"><img src="docs/screenshots/lan-8-players.jpg" width="400" alt="Eight players in the party at the Rogue Encampment"></a><br>Eight players over the local network: four machines with two each (the party list, top left)</td>
-<td><a href="docs/screenshots/lan-lobby.jpg"><img src="docs/screenshots/lan-lobby.jpg" width="400" alt="The local network lobby with eight players"></a><br>The network lobby: the other machines find the game by themselves</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/lan-8-players.jpg">Eight players in the party at the Rogue Encampment</a><br>Eight players over the local network: four machines with two each (the party list, top left)</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/lan-lobby.jpg">The local network lobby with eight players</a><br>The network lobby: the other machines find the game by themselves</td>
 </tr>
 <tr>
-<td><a href="docs/screenshots/echo-of-hatred.jpg"><img src="docs/screenshots/echo-of-hatred.jpg" width="400" alt="Echo of Hatred: a wave on the Arreat Summit"></a><br>Echo of Hatred: a wave on the Arreat Summit</td>
-<td><a href="docs/screenshots/shop-sell.jpg"><img src="docs/screenshots/shop-sell.jpg" width="400" alt="Selling to Charsi from the inventory"></a><br>Shops like the original: selling from the inventory</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/echo-of-hatred.jpg">Echo of Hatred: a wave on the Arreat Summit</a><br>Echo of Hatred: a wave on the Arreat Summit</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/shop-sell.jpg">Selling to Charsi from the inventory</a><br>Shops like the original: selling from the inventory</td>
 </tr>
 <tr>
-<td><a href="docs/screenshots/two-players-lut-gholein.jpg"><img src="docs/screenshots/two-players-lut-gholein.jpg" width="400" alt="Two players on the same screen in Lut Gholein"></a><br>Two players on one screen (Lut Gholein)</td>
-<td><a href="docs/screenshots/split-screen.jpg"><img src="docs/screenshots/split-screen.jpg" width="400" alt="Split screen in the Den of Evil"></a><br>The screen splits when they move apart</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/two-players-lut-gholein.jpg">Two players on the same screen in Lut Gholein</a><br>Two players on one screen (Lut Gholein)</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/split-screen.jpg">Split screen in the Den of Evil</a><br>The screen splits when they move apart</td>
 </tr>
 <tr>
-<td><a href="docs/screenshots/act5-fight.jpg"><img src="docs/screenshots/act5-fight.jpg" width="400" alt="A fight in Act 5"></a><br>A fight in Act 5</td>
-<td><a href="docs/screenshots/pandemonium-fortress.jpg"><img src="docs/screenshots/pandemonium-fortress.jpg" width="400" alt="The Pandemonium Fortress"></a><br>The Pandemonium Fortress</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/act5-fight.jpg">A fight in Act 5</a><br>A fight in Act 5</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/pandemonium-fortress.jpg">The Pandemonium Fortress</a><br>The Pandemonium Fortress</td>
 </tr>
 <tr>
-<td><a href="docs/screenshots/hellforge.jpg"><img src="docs/screenshots/hellforge.jpg" width="400" alt="Hephasto's loot at the Hellforge"></a><br>The Hellforge, after Hephasto</td>
-<td><a href="docs/screenshots/controls.jpg"><img src="docs/screenshots/controls.jpg" width="400" alt="The controls screen"></a><br>The controls screen</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/hellforge.jpg">Hephasto's loot at the Hellforge</a><br>The Hellforge, after Hephasto</td>
+<td><a href="https://github.com/rodrireddev/d2r-re-imagination/blob/7276194ba478e84629325569b29d326ff5194758/docs/screenshots/controls.jpg">The controls screen</a><br>The controls screen</td>
 </tr>
 </table>
 
@@ -521,7 +521,7 @@ can also be played over the local network:
 - At the end, the **Echo chest** (more and better items the further you
   got) and a portal back to the menu. Each character keeps its best wave.
 
-<a href="https://github.com/user-attachments/assets/e2625716-a6cd-49b9-b7de-ffe343d0115b"><img src="docs/screenshots/echo-video.jpg" width="400" alt="Video: two bots from level 1 in the Echo of Hatred"></a><br>
+<a href="https://github.com/user-attachments/assets/e2625716-a6cd-49b9-b7de-ffe343d0115b">Video: two bots from level 1 in the Echo of Hatred</a><br>
 <sub>Video: two bots that start at level 1 (an Amazon and a Paladin, playing
 by themselves with their skills and potions), 3x speed, until they fall on
 wave 8.</sub>
@@ -1126,7 +1126,7 @@ Gamepads that misbehave (common on handheld consoles):
   Blizzard Entertainment. This project is not affiliated with Blizzard. The
   port does not include any game file: the importer copies them from your
   own installation, for your personal use. Do not share them. The
-  screenshots in `docs/screenshots` show that art (© Blizzard Entertainment)
+  screenshots linked from the upstream project show that art (© Blizzard Entertainment)
   only to illustrate the project; they are not covered by the MIT license.
 - [**D2MOO**](https://github.com/ThePhrozenKeep/D2MOO), the reconstruction
   of the original game's code, used to keep the logic faithful (MIT; some

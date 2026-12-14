@@ -47,3 +47,7 @@ prof/
 .claude/
 gmon.out
 *.wav
+
+# Upstream media is linked from the documentation.
+/docs/screenshots/
+/docs/videos/
