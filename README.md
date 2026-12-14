@@ -6,7 +6,7 @@ Diablo II Reimagined is a community fork of **d2port** for handhelds and PCs. Pl
 
 ## What you can do
 
-- **Play together.** Play local co-op with up to two players on compact displays or four on supported widescreen setups. Players share the view when close and split into separate views when they move apart or open individual menus. LAN sessions support up to eight players across compatible devices, including Windows and PortMaster cross-play.
+- **Play together.** Play local co-op with up to two players on compact displays. **Four-player local co-op is experimental in v0.500** and available on supported widescreen setups. Please report controller, split-screen and performance issues. Players share the view when close and split into separate views when they move apart or open individual menus. LAN sessions support up to eight players across compatible devices, including Windows and PortMaster cross-play.
 - **Set up your controller.** Remap buttons and assign primary and secondary skill sets. Adjust the HUD and display for your screen, with optional scanlines and CRT curvature.
 - **Manage loot on a small screen.** Set loot filters per character, name your stash tabs and configure how the belt refills potions.
 - **Capture gameplay.** Use the pause menu to take screenshots or record short gameplay clips on supported setups.
