@@ -237,7 +237,8 @@ void charanim_draw_tint(const CharAnim *a, int sector, int frame, int x, int y, 
     charanim_draw_over(a, NULL, sector, frame, x, y, lut);
 }
 
-void charanim_draw_over(const CharAnim *a, const CharAnim *over, int sector, int frame, int x, int y, const uint8_t *lut)
+static void draw_layers(const CharAnim *a, const CharAnim *over, int sector, int frame, int x, int y,
+                        const uint8_t *lut, const uint8_t *const *layer_tints)
 {
     if (!a->ok)
         return;
@@ -257,12 +258,24 @@ void charanim_draw_over(const CharAnim *a, const CharAnim *over, int sector, int
         int d = dcc_dir(sector, s->directions);
         int f = frame < s->frames_per_dir ? frame : 0;
         const SpriteFrame *fr = sprite_frame(s, d, f);
+        const uint8_t *tint = layer_tints ? layer_tints[comp] : lut;
         if (a->blend[comp])
             fb_blit_blend_spans(fr->pixels, fr->spans, fr->width, fr->height, x + fr->off_x, y + fr->off_y,
                                 a->blend[comp] - 1);
-        else if (lut)
-            fb_blit_remap(fr->pixels, fr->width, fr->height, x + fr->off_x, y + fr->off_y, lut);
+        else if (tint)
+            fb_blit_remap_spans(fr->pixels, fr->spans, fr->width, fr->height, x + fr->off_x, y + fr->off_y, tint);
         else
             fb_blit_spans(fr->pixels, fr->spans, fr->width, fr->height, x + fr->off_x, y + fr->off_y);
     }
+}
+
+void charanim_draw_over(const CharAnim *a, const CharAnim *over, int sector, int frame, int x, int y, const uint8_t *lut)
+{
+    draw_layers(a, over, sector, frame, x, y, lut, NULL);
+}
+
+void charanim_draw_layers_tinted(const CharAnim *a, int sector, int frame, int x, int y,
+                                const uint8_t *const layer_tints[COMP_COUNT])
+{
+    draw_layers(a, NULL, sector, frame, x, y, NULL, layer_tints);
 }

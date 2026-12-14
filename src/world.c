@@ -99,7 +99,7 @@ enum { EX_N = 1, EX_S = 2, EX_E = 4, EX_W = 8 };
 
 /* Cómo se arma cada zona */
 enum {
-    ZK_TOWN, ZK_MOOR, ZK_PLAINS, ZK_GRAVES, ZK_DEN, ZK_STONY, ZK_PASSAGE, ZK_DARKWOOD, ZK_MARSH, ZK_TAMOE,
+    ZK_TOWN, ZK_MOOR, ZK_PLAINS, ZK_GRAVES, ZK_GRAVE_CRYPT, ZK_DEN, ZK_STONY, ZK_PASSAGE, ZK_DARKWOOD, ZK_MARSH, ZK_TAMOE,
     ZK_MONASTERY, ZK_BARRACKS, ZK_JAIL, ZK_CLOISTER, ZK_CATACOMBS, ZK_ANDARIEL, ZK_TRISTRAM, ZK_TOWER, ZK_CELLAR,
     ZK_COUNTESS,
     ZK_LUT, ZK_DESERT, ZK_CANYON, /* el Acto 2 */
@@ -152,6 +152,7 @@ static int s_court_x, s_court_y;
 static int s_pack_x, s_pack_y, s_pack_h;
 
 /* Zonas de cada tipo (para unirlas con saltos) */
+static int z_grave_crypt[2];
 static int z_town, z_moor, z_plains, z_graves, z_den, z_stony, z_passage, z_dark, z_marsh, z_tamoe, z_monastery,
     z_barracks, z_jail[4], z_cloister, z_cat[5], z_tristram, z_tower, z_cellar[6], z_cows = -1;
 static int z_desert[DZ_COUNT], z_canyon;
@@ -1012,6 +1013,7 @@ typedef struct {
 #define ARC_ROOM   12
 
 static const MazeStyle k_caves = { "act1/caves", "cave", 24, 24, 2, NULL };
+enum { DEN_GRID = 3, DEN_ROOMS = 4, DEN_GROUPS = 9 };
 static const MazeStyle k_crypt = { "act1/crypt", "crypt", 8, 8, 2, NULL };
 static const MazeStyle k_barracks = { "act1/barracks", "bar", 10, 14, 4, NULL };
 static const MazeStyle k_jail = { "act1/barracks", "jail", 12, 12, 4, NULL };
@@ -2043,7 +2045,7 @@ int world_layout(Map *m, uint32_t seed, int act)
     s_pack_x = 0;
     s_pack_y = OUT_Y + WILD + GRAVE_CH * CELL + PACK_GAP;
     s_pack_h = 0;
-    z_den = add_maze(ZK_DEN, 0, "Den of Evil", &k_caves, 5, 5, 22);
+    z_den = add_maze(ZK_DEN, 0, "Den of Evil", &k_caves, DEN_GRID, DEN_GRID, DEN_GROUPS);
     z_passage = add_maze(ZK_PASSAGE, 0, "Underground Passage Level 1", &k_caves, 4, 4, 14);
     static const char *const jail_names[3] = { "Jail Level 1", "Jail Level 2", "Jail Level 3" };
     static const char *const cat_names[3] = { "Catacombs Level 1", "Catacombs Level 2", "Catacombs Level 3" };
@@ -2068,6 +2070,8 @@ int world_layout(Map *m, uint32_t seed, int act)
     for (int k = 1; k <= 4; k++)
         z_cellar[k] = add_maze(ZK_CELLAR, k, cellar_names[k - 1], &k_crypt, 4, 4, 6);
     z_cellar[5] = add_preset(ZK_COUNTESS, cellar_names[4], 31, 31, 4, 1);
+    z_grave_crypt[0] = add_maze(ZK_GRAVE_CRYPT, 0, "Crypt", &k_crypt, 5, 5, 10);
+    z_grave_crypt[1] = add_maze(ZK_GRAVE_CRYPT, 1, "Mausoleum", &k_crypt, 6, 6, 12);
     /* La Granja Muu Muu (Id 39): un páramo cerrado de 80x80 al que solo se
        llega por el portal rojo del cubo (cows.inc). Los grupos, como los del
        Blood Moor por su MonDen (800 contra 520) */
@@ -2091,6 +2095,8 @@ int world_layout(Map *m, uint32_t seed, int act)
     add_link(z_monastery, z_barracks, (float)(s_court_x * TILE_SUB), (float)((s_court_y + 27) * TILE_SUB + 2.5f));
     /* Los saltos que arman las zonas (cuevas, escaleras) */
     add_jump(z_moor, z_den);
+    add_jump(z_graves, z_grave_crypt[0]);
+    add_jump(z_graves, z_grave_crypt[1]);
     add_jump(z_stony, z_passage);
     add_jump(z_stony, z_tristram); /* el portal de las piedras (cuando se abre) */
     add_jump(z_passage, z_dark);
@@ -2210,7 +2216,18 @@ static void build_wild(Map *m, int z)
     case ZK_GRAVES: /* el cementerio ocupa el interior (3x4 celdas) */
         w.open_n = GRAVE_CW / 2;
         wild_borders(m, &w);
-        map_stamp(m, GRAVE_DS1, zone->x0 + CELL, zone->y0 + CELL);
+        int first = m->num_specials;
+        int gx = zone->x0 + CELL, gy = zone->y0 + CELL;
+        map_stamp(m, GRAVE_DS1, gx, gy);
+        int first_warp = s_num_warps;
+        vis_warps(m, first, gx, gy, (GRAVE_CW - 2) * CELL + 1, (GRAVE_CH - 2) * CELL + 1, z);
+        for (int i = first_warp; i < s_num_warps; i++) {
+            Warp *warp = &s_warps[i];
+            if (warp->to == z_grave_crypt[0] || warp->to == z_grave_crypt[1]) {
+                warp->margin = 4.0f;
+                warp->fixed_margin = 1;
+            }
+        }
         break;
     case ZK_COWS: { /* DRLGOUTWILD_SpawnSpecialPresets: una pieza de cada uno, sin río, caminos ni waypoint */
         int acx, acy;
@@ -2249,8 +2266,8 @@ static void build_maze(Map *m, int z)
         static const MazeRoom start = { "cave%cpre%s", "1", 2, -1, 0 }, end = { "cave%cspec", "", 1, -1, 0 };
         MazeRoom s = start;
         s.to = z_moor;
-        int sx = rnd_below(5), sy = rnd_below(5);
-        maze_build(m, z, &k_caves, x, y, 5, 5, 10, sx, sy, 0, &s, &end, 1);
+        int sx = rnd_below(DEN_GRID), sy = rnd_below(DEN_GRID);
+        maze_build(m, z, &k_caves, x, y, DEN_GRID, DEN_GRID, DEN_ROOMS, sx, sy, 0, &s, &end, 1);
         break;
     }
     case ZK_PASSAGE: {
@@ -2298,6 +2315,14 @@ static void build_maze(Map *m, int z)
         MazeRoom e = { "crypt%cconsol", "", 1, -1, 0 };
         int sx = rnd_below(MAZE_MAX), sy = rnd_below(MAZE_MAX);
         maze_build(m, z, &k_crypt, x, y, MAZE_MAX, MAZE_MAX, 36, sx, sy, 0, &s, &e, 1);
+        break;
+    }
+    case ZK_GRAVE_CRYPT: {
+        MazeRoom entry = { "crypt%cwarpprev", "", 1, z_graves, 0 };
+        MazeRoom chest = { "crypt%cconsol", "", 1, -1, 0 };
+        int grid = zone->floor ? 6 : 5;
+        int sx = rnd_below(grid), sy = rnd_below(grid);
+        maze_build(m, z, &k_crypt, x, y, grid, grid, zone->floor ? 15 : 10, sx, sy, 0, &entry, &chest, 1);
         break;
     }
     case ZK_CELLAR: {
@@ -2433,8 +2458,9 @@ static void desert_cliffs(Map *m, Wild *w, int z, const Zone *zone)
    alrededor con las piezas edge1..8 (las mismas posiciones que los bord del
    Acto 1: 1 abajo, 2 a la izquierda, 3 arriba, 4 a la derecha, 5..8 las
    esquinas) y los pasos de dos celdas hacia las vecinas (edge9..12, como
-   nDesertBorderIds). Las celdas ya ocupadas (la transición al pueblo, las
-   puntas de los acantilados) se saltean. */
+   nDesertBorderIds). Las celdas ya ocupadas por piezas como la transición
+   al pueblo se saltean. Los acantilados interiores se estampan después:
+   sus puntas no rellenan todo el tramo del borde. */
 static void desert_borders(Map *m, Wild *w, const Zone *zone)
 {
     /* los pasos: arriba 10 11, derecha 11 12 (de arriba abajo), abajo 9 12, izquierda 10 9 */
@@ -2508,16 +2534,16 @@ static void build_desert(Map *m, int z)
         desert_variants(m, &w, k_fill_rocky, COUNT(k_fill_rocky), 0);
         break;
     case DZ_DRY:
-        desert_cliffs(m, &w, z, zone);
         desert_borders(m, &w, zone);
+        desert_cliffs(m, &w, z, zone);
         desert_exit(m, &w, k_tombs[rnd() % 4], 1, z); /* los Halls of the Dead */
         wild_place(m, &w, OUT2 "waypoint.ds1", 1, 1, 1, -1, -1);
         desert_variants(m, &w, k_fill_dry, COUNT(k_fill_dry), 0);
         desert_variants(m, &w, k_fill_dry_berms, COUNT(k_fill_dry_berms), 1);
         break;
     case DZ_OASIS:
-        desert_cliffs(m, &w, z, zone);
         desert_borders(m, &w, zone);
+        desert_cliffs(m, &w, z, zone);
         desert_exit(m, &w, TILES2 "maggot/hole1.ds1", 1, z); /* el Maggot Lair */
         desert_variants(m, &w, k_fill_oasis_big, COUNT(k_fill_oasis_big), 0);
         wild_place(m, &w, OUT2 "waypoint.ds1", 1, 1, 1, -1, -1);
@@ -2526,8 +2552,8 @@ static void build_desert(Map *m, int z)
         desert_variants(m, &w, k_fill_oasis_small, 1, 1);
         break;
     case DZ_LOST:
-        desert_cliffs(m, &w, z, zone);
         desert_borders(m, &w, zone);
+        desert_cliffs(m, &w, z, zone);
         desert_exit(m, &w, OUT2 "ruinsewr.ds1", 1, z); /* las Ancient Tunnels (una trampilla) */
         desert_variants(m, &w, k_fill_lost_ruins, COUNT(k_fill_lost_ruins), 0);
         wild_place(m, &w, OUT2 "waypoint.ds1", 1, 1, 1, -1, -1);
@@ -2611,7 +2637,7 @@ static void zone_generate(Map *m, int z)
     case ZK_COWS:
         build_wild(m, z);
         break;
-    case ZK_DEN: case ZK_PASSAGE: case ZK_BARRACKS: case ZK_JAIL: case ZK_CATACOMBS: case ZK_CELLAR: case ZK_UBERDEN:
+    case ZK_DEN: case ZK_PASSAGE: case ZK_BARRACKS: case ZK_JAIL: case ZK_CATACOMBS: case ZK_CELLAR: case ZK_GRAVE_CRYPT: case ZK_UBERDEN:
         build_maze(m, z);
         break;
     case ZK_MONASTERY: /* el claustro y la fachada encima (la fachada pisa la fila que comparten) */
@@ -2929,18 +2955,19 @@ const Warp *world_button_warp_near(float x, float y)
     float best_d = 1e9f;
     for (int i = 0; i < s_num_warps; i++) {
         const Warp *w = &s_warps[i];
-        if (!s_zones[w->from].loaded || (!w->portal && w->margin <= 0))
+        if (!s_zones[w->from].loaded)
             continue;
         float cx = (w->x0 + w->x1) / 2, cy = (w->y0 + w->y1) / 2, d;
         if (w->portal) { /* el portal: a 2,5 subtiles del centro */
             d = sqrtf((cx - x) * (cx - x) + (cy - y) * (cy - y));
             if (d >= 2.5f)
                 continue;
-        } else { /* la escalera: dentro de su margen */
-            d = warp_dist(w, x, y);
-            if (d > w->margin * 1.4143f || x < w->x0 - w->margin || x >= w->x1 + w->margin || y < w->y0 - w->margin ||
-                y >= w->y1 + w->margin)
+        } else {
+            float margin = w->margin > 0 ? w->margin : 3.0f;
+            if (x < w->x0 - margin || x >= w->x1 + margin ||
+                y < w->y0 - margin || y >= w->y1 + margin)
                 continue;
+            d = warp_dist(w, x, y);
         }
         if (d < best_d) {
             best_d = d;

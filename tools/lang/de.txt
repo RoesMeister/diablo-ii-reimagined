@@ -739,7 +739,7 @@
 738	Fertigkeit 2 / zurück
 739	Angreifen, aufheben und sprechen
 740	Sätze (Hilfe!, Danke...)
-741	Pause (mit Select: beenden)
+741	Pause (mit Start: beenden)
 742	IM INVENTAR, IN LÄDEN UND IN DER TRUHE
 743	Gegenstand nehmen oder ablegen
 744	In Rucksack, Würfel oder Truhe
@@ -838,11 +838,11 @@
 837	Der Gastgeber hat einen unverständlichen Start gesendet
 838	A: kaufen   LB/RB: Reiter   B: zurück
 839	LB/RB: Reiter   B: zurück
-840	A: verkaufen   Select: kaufen   B: zurück
-841	Select: aus dem Rucksack verkaufen
+840	A: verkaufen   Start: kaufen   B: zurück
+841	Start: aus dem Rucksack verkaufen
 842	Das kann man nicht verkaufen
 843	Attribute
-844	Select + X: Attribute   Select + Y: Fertigkeiten
+844	Start + X: Attribute   Start + Y: Fertigkeiten
 845	GESCHICHTE
 846	ZURÜCK
 847	Die fünf Akte der Geschichte, von Normal bis Hölle.
@@ -894,3 +894,236 @@
 893	BEREIT
 894	Warte auf Spieler %d
 895	Für das lokale Netzwerk öffne das Spiel mit d2port-servidor
+
+915	GOTTMODUS
+920	BEUTEFILTER
+921	GESOCKELTE AUSRÜSTUNG IMMER ANZEIGEN
+922	SCREENSHOT AUFNEHMEN
+923	SPIEL AUFZEICHNEN
+924	AUFNAHME WIRD GESPEICHERT
+925	UNTERTITEL
+926	SCANLINES
+927	CRT-KRÜMMUNG
+928	HELLIGKEIT
+929	NEUEN CHARAKTER ERSTELLEN
+930	NEUER CHARAKTER
+931	KEINE CHARAKTERE VERFÜGBAR
+932	Reitersymbol wählen
+933	Truhenreiter bearbeiten
+934	Standardname
+935	Standardnummer
+936	A: Symbol verwenden   B: Zurück
+937	A: Wählen   B: Abbrechen   X: Symbol
+
+938	AN
+939	AUS
+940	FORTSETZEN
+941	EINSTELLUNGEN
+942	SPIELABLAUF
+943	VIDEO
+944	TON
+945	DIALOGE
+946	KARTE UND OBERFLÄCHE
+947	AUFNAHME STOPPEN
+948	BEUTEREGELN
+949	PROFIL
+950	FILTER AKTIV
+951	REGELN BEARBEITEN
+952	PROFIL NEU LADEN
+953	REGEL
+954	AKTION
+955	GEGENSTANDSTYP
+956	SELTENHEIT
+957	SOCKEL
+958	STAPEL
+959	PAUSIERT
+960	FILTER ZURÜCKSETZEN
+961	FARBKONTRAST
+962	ROT/GRÜN
+963	BLAU/GELB
+964	SOUNDEFFEKTE
+965	LEISTUNGSANZEIGE
+966	UNBEGRENZTE AUSDAUER
+967	UNBEGRENZTES MANA
+968	GEGENSTANDSHALTBARKEIT
+969	SCHRIFTROLLEN STAPELN
+970	GRÖSSE DER BEUTENAMEN
+971	GRÖSSE DER INFOTEXTE
+972	BEUTE IM KAMPF AUSBLENDEN
+973	ALTERNATIVE KARTENFARBEN
+974	WÜRFELREZEPTE
+975	GRUNDSTUFE
+976	CRT-RAHMEN FÜLLEN
+977	GOLD AUTOMATISCH AUFHEBEN
+978	QUESTGEGENSTÄNDE AUTO. AUFHEBEN
+979	TRÄNKE AUFFÜLLEN
+980	SCHRIFTROLLEN AUFFÜLLEN
+981	SCHLÜSSEL AUFFÜLLEN
+982	NORMALE ANZEIGEN
+983	MAGISCHE ANZEIGEN
+984	SELTENE ANZEIGEN
+985	SETGEGENSTÄNDE ANZEIGEN
+986	EINZIGARTIGE ANZEIGEN
+987	ECHO-RUN BEENDEN
+
+988	Reitername konnte nicht gespeichert werden
+989	Waffe zerbrochen
+990	Keine freien Charakterplätze.
+991	Das Echo des Hasses erfordert einen vorhandenen Charakter.
+992	In diesem Gürtelfach ist kein Platz für den Trank
+993	Gemeinsame Truhe nicht verfügbar. Speicher prüfen.
+994	Kein Platz in diesem gemeinsamen Reiter.
+995	An dieser Stelle im gemeinsamen Reiter ist kein Platz.
+996	Questgegenstände bleiben beim jeweiligen Charakter.
+997	Dieser Questgegenstand gehört dem Host.
+998	Warte, bis der Host den gehaltenen Gegenstand ablegt.
+999	Gemeinsame Truhe konnte nicht gespeichert werden. Der Gegenstand wird noch gehalten.
+1000	Gemeinsame Truhe konnte nicht gespeichert werden. Der Gegenstand blieb an seinem Platz.
+1001	Beschädigten Spielstand übersprungen. Gültigen Speicherpunkt geladen.
+
+1002	Zum Spiel zurückkehren.
+1003	Charakter speichern und zum Hauptmenü zurückkehren.
+1004	Tastenbelegung des Controllers anzeigen.
+1005	Das aktuelle Spielbild im Ordner screenshots speichern.
+1006	Spiel und Spielton als MP4 aufnehmen. Die Aufnahme stoppt bei 50 MB.
+1007	A drücken, um die Aufnahme zu stoppen und zu speichern.
+1008	MP4 wird fertiggestellt. Das Video erscheint im Ordner recordings.
+1009	MP4 in recordings gespeichert. A drücken, um ein weiteres Video aufzunehmen.
+1010	Größenlimit erreicht. MP4 in recordings gespeichert.
+1011	Aufnahme konnte nicht gespeichert werden. FFmpeg und freien Speicher prüfen.
+1012	Screenshot in screenshots gespeichert. A drücken, um einen weiteren aufzunehmen.
+1013	Screenshot konnte nicht gespeichert werden. A drücken, um es erneut zu versuchen.
+1014	A: Wählen   Links/Rechts: Ändern   B: Zurück
+1015	Bildfilter, Helligkeit und Farbausgabe anpassen.
+1016	Stärke der Scanlines einstellen. 100% — entspricht dem bisherigen CRT-Filter.
+1017	Bildschirmkrümmung bei unterstützten hardwarebeschleunigten Renderern einstellen.
+1018	Das ganze Bild bleibt beim Krümmen innerhalb des Rahmens.
+1019	So einstellen, dass das Pentagramm unten gerade sichtbar ist. A setzt auf 100% — zurück.
+1020	Zusätzlichen Kontrast für Rot/Grün oder Blau/Gelb ausprobieren.
+1021	Bildfilter und Helligkeit zurücksetzen.
+1022	16-Bit-Farbausgabe verwenden.
+1023	Die Aufnahme wurde vorzeitig beendet, weil der Encoder nicht mithalten konnte. Das MP4 wurde gespeichert.
+
+1024	Beutebeschriftungen und automatisches Aufheben anpassen.
+1025	Gold in der Nähe beim Vorbeigehen aufheben. Im LAN immer aktiv.
+1026	Einen vorhandenen passenden Stapel im Inventar auffüllen. Nur im Einzelspieler.
+1027	Einen vorhandenen Stapel mit Stadtportal- oder Identifikationsrollen auffüllen. Nur im Einzelspieler.
+1028	Einen vorhandenen Schlüsselstapel auffüllen. Nur im Einzelspieler.
+1029	Questgegenstände in der Nähe bei freiem Platz aufheben. Nur im Einzelspieler.
+1030	Gesockelte Ausrüstung auch bei ausgeblendeter Seltenheit anzeigen. Eigene Regeln haben Vorrang.
+1031	Die erste passende Regel gilt. Anzeigen, Ausblenden oder Hervorheben wählen. Questgegenstände sind immer sichtbar.
+
+1032	Lautstärke der Soundeffekte ändern.
+1033	Musiklautstärke ändern.
+1034	Lautstärke der Dialogstimmen ändern.
+1035	Lautstärke von Musik und Soundeffekten ändern.
+1036	Untertitel für kurze Charakterreaktionen im Spiel anzeigen.
+1037	Eigene Koordinaten anzeigen.
+1038	Leistungsdaten anzeigen.
+1039	Größe der Namen von Gegenständen am Boden ändern.
+1040	Textgröße in Gegenstands- und Fertigkeitsdetails ändern.
+1041	Größe der Minikarte ändern.
+1042	Farben der Minikarte wechseln.
+1043	Standardmäßig rennen.
+1044	Mana voll halten.
+
+1045	Beschriftungen für normale, hochwertige und minderwertige Ausrüstung anzeigen.
+1046	Beschriftungen für magische Ausrüstung anzeigen.
+1047	Beschriftungen für seltene Ausrüstung anzeigen.
+1048	Beschriftungen für Setausrüstung anzeigen.
+1049	Beschriftungen für einzigartige Ausrüstung anzeigen.
+1050	Zwischen drei Profilen für diesen Charakter wechseln. Die Dateien liegen in save/loot-filters.
+1051	Gegenstandsregeln und Seltenheitsfilter umschalten. Aufheben und Schriftgröße bleiben eingestellt.
+1052	Das aktive Profil nach dem Bearbeiten der Textdatei neu laden.
+1053	Zu bearbeitende Regel wählen. Kleinere Nummern haben Vorrang.
+1054	Nur die genaue Sockelanzahl abgleichen.
+
+1055	Passende Beschriftungen anzeigen, ausblenden oder markieren. Im LAN nur lokal wirksam.
+1056	Gegenstandstyp wählen. Tränke umfassen auch Regenerationstränke.
+1057	Seltenheit wählen. Tränke über Trank oder Regeneration ausblenden.
+1058	Normale, außergewöhnliche oder Elite-Grundtypen wählen.
+1059	Stapelbare Gegenstände, Mehrfachstapel oder Beute für einen passenden Inventarstapel auswählen.
+1060	Video-, Ton-, Steuerungs-, Spiel-, Beute- und Oberfläche-Einstellungen öffnen.
+1061	Minikarte, Infotexte und Bildschirmanzeigen anpassen.
+1062	Rezepte des Horadrimwürfels ansehen.
+1063	Beuteanzeigen bei Angriffen ausblenden. Gegenstände können weiter aufgehoben werden.
+
+1064	Einstellungen für die Spielwelt öffnen. Im Mehrspieler legt sie der Host fest.
+1065	Gehgeschwindigkeit von Spielern und Monstern ändern.
+1066	Laufgeschwindigkeit von Spielern und Monstern ändern.
+1067	Rennen ohne Ausdauerverbrauch. Ausdauertränke werden nicht mehr fallen gelassen.
+1068	Gegenstände sind beim Fallenlassen identifiziert, Identifikationsrollen erscheinen nicht mehr.
+1069	Schaden kann deinen Charakter beim Testen nicht töten.
+1070	Waffen und Rüstung verschleißen. Schmiede können sie reparieren.
+1071	An: Schriftrollen stapeln, Händler bieten keine Folianten an. Aus: Schriftrollen füllen passende Folianten vom Händler.
+
+1072	TASTENBELEGUNG
+1073	Standard wiederherstellen
+1074	Taste drücken
+1075	Neue Taste drücken. Steuerkreuz links: Abbruch
+1076	Hoch/Runter: wählen    A: ändern    B: zurück
+1077	Links/Rechts: Reiter wechseln    B: zurück
+1078	CHARAKTER WÄHLEN
+1079	CHARAKTER BENENNEN
+1080	Links/Rechts: Klasse     A: Name     B: zurück
+1081	Hoch/Runter: blättern     A: wählen     X: löschen     B: zurück
+1082	LÖSCHEN
+1083	ERSTELLEN
+1084	Gemeinsam %d
+1085	Truhe %d
+
+1086	SPIELER %d
+1087	PLATZ %d
+1088	Sichern
+1089	Entf
+1090	Leer
+1091	Interagieren / Fertigkeit A
+1092	Zurück / Fertigkeit B
+1093	Fallen lassen / Fertigkeit X
+1094	Fertigkeit Y
+1095	Heiltrank
+1096	Ausdauertrank
+1097	Waffensatz wechseln
+
+1098	Y: Ändern
+1099	2–15 Zeichen     A: wählen     B: Klasse
+
+1100	Stadtportal
+1101	Keine Stadtportal-Schriftrollen
+1102	Fertigkeitensatz wechseln
+1103	Primäre Plätze
+1104	Sekundäre Plätze
+1105	%s   Zum Wechseln %s drücken
+
+1106	FERTIGKEITSPLÄTZE WECHSELN
+1107	Halten
+1108	Umschalten
+1109	%s   %s für sekundäre Plätze halten
+1110	Halten: Loslassen kehrt zu den primären Plätzen zurück. Umschalten: zum Zurückwechseln erneut drücken.
+
+1111	LOKALER KOOP
+1112	DREI SPIELER
+1113	VIER SPIELER
+1114	SPIELER %d – CHARAKTER WÄHLEN
+1115	SPIELERMENÜ
+1116	Bis zu 8 Spieler insgesamt, davon bis zu 4 an diesem Bildschirm.
+1117	Lege den gehaltenen Gegenstand vor dem Verlassen ab
+1118	Charakter konnte nicht gespeichert werden
+1119	SPIELER %d - DRÜCKE EINE TASTE ZUM BEITRETEN
+1120	Enter: Tastatur und Maus
+1121	Controller neu verbinden
+1122	GOLDVERLUST BEIM TOD
+1123	AUSRÜSTUNG AN LEICHE
+1124	ERFAHRUNGSVERLUST BEIM TOD
+1125	A: Leiche bergen
+1126	A: Bewegen   X: Verkaufen   RB: Fallen lassen   Start: Laden
+1127	X: Gegenstand in der Hand verkaufen   Start: Inventar
+1128	LB: Reiter   B: Zurück
+1129	TRÄNKE AUFFÜLLEN
+1130	Gleiche Stufe
+1131	Stärkster
+1132	Pro Platz alle 10 Sekunden ein Trank, nach 30 Sekunden ohne Kampf alle. Stärkster nutzt die beste Stufe derselben Art. Gleiche Stufe folgt deiner letzten Wahl. Leere Plätze von Hand bestücken.
+1133	Ein verwendet die Originalregeln von Diablo II. Goldverlust ist auch auf Normal möglich. Im Einzelspieler sind das Truhengold und 500 mitgeführte Gold pro Charakterstufe geschützt.
+1134	Ein verwendet die Originalregeln von Diablo II. Angelegte Ausrüstung bleibt an der Leiche und kann zurückgeholt werden.
+1135	Ein verwendet die Originalregeln von Diablo II. Auf Normal verlierst du keine EP. Alptraum kostet 5 Prozent und Hölle 10 Prozent der EP bis zur nächsten Stufe.
+1136	Rechts bestätigen

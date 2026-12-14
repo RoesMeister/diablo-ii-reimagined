@@ -95,10 +95,19 @@ if(EMSCRIPTEN)
   set_property(TARGET d2port APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/web/cache.js;${CMAKE_SOURCE_DIR}/web/red.js")
   set_target_properties(d2port PROPERTIES SUFFIX ".js")
 elseif(WIN32)
+  enable_language(RC)
+  set_target_properties(d2port PROPERTIES OUTPUT_NAME "Diablo II Reimagined")
+  target_sources(d2port PRIVATE assets/windows/reimagined.rc)
+  target_include_directories(d2port PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/assets/windows")
+  add_custom_command(TARGET d2port POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+      "${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/Steam Artwork"
+      "$<TARGET_FILE_DIR:d2port>/Steam Artwork"
+    VERBATIM)
   # Windows (cmake/mingw-w64.cmake): el main de SDL (antes que SDL2), clock_gettime de winpthread, sin
   # ventana de consola y sin las DLL de MinGW (al lado del .exe solo va SDL2.dll)
   target_link_libraries(d2port PRIVATE d2fmtlib SDL2::SDL2main SDL2::SDL2 m pthread ws2_32 iphlpapi)
-  target_link_options(d2port PRIVATE -mwindows -static-libgcc -static)
+  target_link_options(d2port PRIVATE -Wl,--subsystem,windows -static-libgcc -static)
 else()
   target_link_libraries(d2port PRIVATE d2fmtlib SDL2::SDL2 m)
 endif()

@@ -23,6 +23,7 @@ typedef struct {
     int   level;
     int   amplified; /* maldecido: % de más del daño físico que recibe (lo de Griswold, 100; Decrepitud, 50) */
     /* Lo que le hacen en el tick */
+    int   attacked;                  /* intento de ataque, incluso si falla */
     int   damage;
     int   curse_ticks;               /* lo maldicen por tantos ticks */
     int   poison_total, poison_ticks; /* veneno (el golpe de Andariel) */
@@ -31,6 +32,7 @@ typedef struct {
     int   block;                     /* % de bloquear con el escudo (cada golpe que acierta) */
     int   blocked;                   /* golpes que bloqueó en el tick */
     int   res[4];                    /* sus resistencias (fuego, frío, rayo, veneno): para los jefes encantados */
+    int   chilled;                   /* player is already chilled at the start of this tick */
     int   chill_ticks;               /* lo enfriaron (un golpe de frío): más lento */
     int   aura_slow;                 /* % que lo frena un aura (la Congelación sagrada de Duriel) */
     int   aura_conv_def, aura_conv_res; /* la Convicción de un jefe con aura: % de defensa y de resistencias (negativos) */
@@ -120,6 +122,7 @@ int  units_difficulty_int(const char *col, int def); /* una columna de difficult
 int  units_spawn_npc(const char *id, float x, float y); /* un NPC con el que se habla (Caín en el campamento) */
 int  units_spawn_neutral(const char *id, float x, float y, int level); /* ni enemigo ni NPC (los presos del Acto 5) */
 void units_walk_to(int i, float x, float y); /* un neutral va hacia ahí (los presos, a su portal) en vez de pasear */
+void units_stage_npc(int i, float x, float y);
 
 /* Quién sale en los grupos que marcan los DS1 (place_group50, place_champion,
    place_unique_pack): un monstruo de la zona de ese lugar */
@@ -181,9 +184,18 @@ int         units_find_reviver(float x, float y, float range); /* el más cercan
 void        units_set_ancients(int on); /* el rito de los Antiguos empezado: pelean (a5quest.inc) */
 int         units_baal_left(void);      /* 1 una vez cuando Baal llegó al portal de la Cámara */
 int         units_alive_enemy(int i);
+int         units_engaged_enemy(int i);
+int units_player_engaged(int player);
+int units_find_melee_attacker(int player, int zone, float x, float y, float range);
+int units_find_aimed(float x, float y, float range, float aim_x, float aim_y, int melee);
+int         units_friendly_npc(int i);
+typedef enum { AUTOMAP_NORMAL, AUTOMAP_CHAMPION, AUTOMAP_UNIQUE, AUTOMAP_BOSS } AutomapRank;
+AutomapRank units_automap_rank(int i);
+void        units_set_movement_percent(int walk, int run);
 int         units_damage(int i, int amount); /* devuelve la experiencia si lo mató */
 void        units_check_anims(void);         /* depuración: avisa las animaciones que faltan */
 const char *units_display_name(int i);       /* nombre traducido */
+int         units_base_life(int i);
 void        units_health(int i, int *hp, int *max_hp);
 const char *units_treasure_class(int i);     /* para el botín (treasureclassex.txt) */
 void        units_debug_stats(int i, char *buf, size_t cap); /* pruebas: nivel, vida, daño, experiencia, resistencias... */
@@ -317,6 +329,7 @@ typedef struct {
     int  steal, steal_owner;   /* gólem de sangre: % que roba y % de eso para el dueño */
     int  thorns;               /* gólem de hierro: daño que le devuelve al que lo golpea */
     int  fire_min, fire_max;   /* gólem de fuego: fuego en sus golpes */
+    int  formation;            /* esqueletos y magos se dejan espacio */
     int  wall;                 /* el Muro y la Prisión de hueso: quieto, tapa el paso y lo atacan */
     /* Los del Druida */
     int  still;                /* quieto y sin pelear, pero lo atacan (los espíritus, las enredaderas que comen) */
@@ -437,6 +450,7 @@ void units_pet_set_look(int i, const CharLook *look, const char *wclass);
    daño son de la habilidad). cooldown: ticks entre disparos. */
 void units_pet_turret(int i, int cooldown);
 int  units_pop_shot(int *unit, int *target);
+int  units_hostile_missile_group(void);
 /* El aspecto de un monstruo de monstats.txt (las formas del Druida: "wolf",
    "bear"): sus piezas y su clase de arma. 0 si está. */
 int  units_monster_look(const char *id, CharLook *look, char *wclass, size_t cap);

@@ -43,8 +43,8 @@ typedef struct ItemType {
     int         min_dmg, max_dmg; /* armas */
     int         min_ac, max_ac;   /* armaduras */
     int         smite_min, smite_max, block; /* escudos: daño de Castigar y % de bloqueo */
-    int         req_str, req_dex;
-    int         two_handed;
+    int         req_str, req_dex, durability;
+    int         two_handed, one_or_two_handed;
     char        wclass[4]; /* clase de animación del arma ("1hs", "stf"...) */
     char        gfx[4];    /* cómo se dibuja en el personaje (alternategfx: "hax", "buc", "cap") */
     /* Armaduras de cuerpo: pieza en brazo der., brazo izq., torso, piernas,
@@ -53,6 +53,9 @@ typedef struct ItemType {
     int         inv_w, inv_h;
     char        flippy[16]; /* animación al caer al suelo */
     char        invfile[16]; /* dibujo en el inventario */
+    char        unique_invfile[16], set_invfile[16];
+    uint8_t     inv_palette, world_palette;
+    int         throw_missile;
     /* Pociones (misc.txt): vida o maná que dan y en cuántos ticks */
     int         heal_life, heal_mana, heal_ticks, heal_pct;
     int         stamina_ticks;
@@ -191,6 +194,7 @@ enum {
     STAT_ABS_COLD_PCT = 148,
     STAT_ABS_COLD = 149,
     STAT_SLOW = 150,
+    STAT_INDESTRUCTIBLE = 152,
     STAT_AURA = 151,
     STAT_NOFREEZE = 153,
     STAT_PIERCE = 156,
@@ -229,12 +233,16 @@ enum { QUALITY_NORMAL, QUALITY_MAGIC, QUALITY_RARE, QUALITY_SET, QUALITY_UNIQUE,
 /* Los Pergaminos de Portal también (pedido del usuario: no hay Tomo de
    Portal); en uno, amount es cuántos hay */
 #define TP_STACK         20
+int items_scroll_kind(const ItemType *type); /* 1: Town Portal, 2: Identify */
+int items_is_tome(const ItemType *type);
 
 typedef struct {
     const ItemType *type; /* NULL = vacío */
     int             ac;     /* defensa tirada (armaduras) */
     int             amount; /* cantidad de oro */
     uint8_t         quality;
+    uint8_t         unidentified;
+    uint16_t        wear;
     uint8_t         num_stats;
     uint8_t         sockets;    /* engarces (0 = ninguno) */
     uint8_t         nsocketed;  /* cuántos están ocupados */
@@ -260,6 +268,9 @@ int             items_itype_exists(const char *type); /* es un tipo de itemtypes
 const char     *items_class(const ItemType *t); /* "ama", "bar"...: solo esa clase lo usa; "" = todas */
 int             items_ammo_for(const ItemType *weapon); /* 1 = arco (flechas), 2 = ballesta (saetas), 0 = nada */
 int             items_can_throw(const ItemType *weapon); /* jabalinas, cuchillos y hachas arrojadizas */
+const uint8_t  *items_world_tint(const Item *it);
+const uint8_t  *items_helm_tint(const Item *it);
+const ItemType *items_unique_base(const char *key);
 /* ¿Puede ir `offhand` en la mano del escudo con ese arma? (los carcajes sí, aunque sea a dos manos) */
 int             items_offhand_ok(const ItemType *weapon, const ItemType *offhand);
 /* La propiedad que traen de fábrica los objetos de clase (automagic.txt, por
@@ -267,6 +278,7 @@ int             items_offhand_ok(const ItemType *weapon, const ItemType *offhand
    Hechicera, los escudos del Paladín, las cabezas del Nigromante y los
    grimorios del Brujo. No en los únicos, los de conjunto ni las palabras rúnicas */
 void            items_add_automagic(Item *it, int ilvl);
+void            items_add_staffmods(Item *it, int ilvl);
 /* ¿Va en ese lugar? (los anillos van en cualquiera de los dos) */
 int             items_slot_ok(const ItemType *t, int slot);
 int             items_price(const Item *it, int selling); /* comprar o vender a un NPC */
@@ -274,7 +286,7 @@ int             items_price(const Item *it, int selling); /* comprar o vender a 
    `k` de la lista de 14 de un personaje de nivel `clvl` (el 0 un anillo, el 1
    un amuleto, los demás de gamble.txt hasta el nivel del objeto), con su
    calidad ya tirada; y lo que cuesta (ITEMS_CalculateTransactionCost) */
-int             items_gamble_roll(int k, int clvl, Item *out);
+int             items_gamble_roll(int k, int clvl, Item *offer, Item *out);
 int             items_gamble_price(const ItemType *t, int clvl);
 int             items_level_req(const Item *it); /* nivel que pide (el del objeto, el del único, las runas...) */
 
@@ -371,9 +383,13 @@ int         items_ground_add(const Item *it, float x, float y);
 void        items_ground_tick(void);
 int         items_ground_count(void);
 const Item *items_ground_item(int i, float *x, float *y); /* NULL si la casilla está libre */
+uint32_t    items_ground_serial(int i);
 void        items_ground_remove(int i);
 int         items_ground_age(int i); /* ticks que lleva en el piso (-1 = casilla libre) */
 /* Los jugadores que cuentan para el NoDrop de las tiradas que siguen (1 = como siempre) */
+void        items_set_no_stamina_drops(int disabled);
+void        items_set_identification(int enabled);
+int         items_unidentified(const Item *it);
 void        items_set_drop_players(int n);
 void        items_set_potion_bonus(int pct); /* % más pociones en lo que se tira desde ahora (0 = lo de siempre) */
 void        items_reset_rng(uint32_t seed); /* en red: el mismo azar en todas las máquinas */

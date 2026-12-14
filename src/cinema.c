@@ -40,7 +40,7 @@ static const struct {
     { "d2x_out", "El final de la destrucción" },
 };
 #define NUM_MOVIES ((int)(sizeof k_movies / sizeof k_movies[0]))
-#define SEEN_ALWAYS ((1u << 0) | (1u << 5)) /* d2intro y d2x_intro */
+#define SEEN_ALWAYS (1u << 5) /* d2intro y d2x_intro */
 
 static char     s_dir[256];
 static unsigned s_seen = SEEN_ALWAYS; /* bit por película del menú */
@@ -71,8 +71,10 @@ static void load_seen(void)
         return;
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = '\0';
+        if (strcmp(line, "intro_played") == 0)
+            s_seen |= 1u;
         int i = movie_index(line);
-        if (i >= 0)
+        if (i > 0)
             s_seen |= 1u << i;
     }
     fclose(f);
@@ -92,7 +94,7 @@ static void mark_seen(const char *name)
         return;
     for (int k = 0; k < NUM_MOVIES; k++)
         if (s_seen & (1u << k))
-            fprintf(f, "%s\n", k_movies[k].name);
+            fprintf(f, "%s\n", k == 0 ? "intro_played" : k_movies[k].name);
     fclose(f);
 }
 
@@ -118,10 +120,16 @@ const char *cinema_title(int i)
     return i >= 0 && i < NUM_MOVIES ? k_movies[i].title : "";
 }
 
+int cinema_intro_pending(void)
+{
+    load_seen();
+    return !(s_seen & 1u);
+}
+
 int cinema_seen(int i)
 {
     load_seen();
-    return i >= 0 && i < NUM_MOVIES && (s_seen & (1u << i)) && cinema_exists(k_movies[i].name);
+    return i >= 0 && i < NUM_MOVIES && cinema_exists(k_movies[i].name);
 }
 
 static FILE *open_movie(const char *name)
@@ -172,7 +180,7 @@ static void show_frame(const plm_frame_t *f)
 /* Cuánto sonido se tiene decodificado por delante (segundos) */
 #define AUDIO_LEAD 0.3
 
-int cinema_play(const char *name)
+static int cinema_play_mode(const char *name, int first_intro)
 {
     plm_t *plm = open_plm(name);
     if (!plm)
@@ -181,7 +189,9 @@ int cinema_play(const char *name)
         plm_destroy(plm);
         return -1;
     }
-    mark_seen(name);
+    int marked = 0, finished = 0;
+    int confirm_skip = first_intro || movie_index(name) > 0;
+    Uint32 confirm_until = 0;
     /* El reloj es el sonido que ya salió por la placa: la placa no va
        exactamente a la par del reloj de la máquina, y en los siete minutos
        de la presentación el video se iba despegando. Sin sonido (los
@@ -204,8 +214,19 @@ int cinema_play(const char *name)
             quit = 1;
             break;
         }
-        if (in.confirm || in.start || in.escape || in.menu_back || in.any_press) /* (cualquier tecla o botón) */
-            break;
+        Uint32 now = SDL_GetTicks();
+        if (confirm_until && SDL_TICKS_PASSED(now, confirm_until)) {
+            confirm_until = 0;
+            video_movie_hint(NULL);
+        }
+        if (in.cinema_press) {
+            if (!confirm_skip || confirm_until) {
+                finished = 1;
+                break;
+            }
+            confirm_until = now + 4000;
+            video_movie_hint("Press A or another game button again to skip");
+        }
         input_clear_events(&in);
 
         while (!audio_done && audio_movie_queued() < (int)(AUDIO_LEAD * AUDIO_RATE)) {
@@ -227,6 +248,10 @@ int cinema_play(const char *name)
         while (next && next->time <= clock) {
             if (next->time + 0.1 >= clock) {
                 show_frame(next);
+                if (!marked && !first_intro) {
+                    mark_seen(name);
+                    marked = 1;
+                }
                 shown = 1;
             }
             next = NULL;
@@ -243,16 +268,30 @@ int cinema_play(const char *name)
             real = 0;
             t0 = SDL_GetPerformanceCounter() - (Uint64)(clock * (double)freq);
         }
-        if (video_done && !next && !real)
+        if (video_done && !next && !real) {
+            finished = 1;
             break;
+        }
         if (!shown)
             SDL_Delay(2);
     }
+    if (first_intro && finished)
+        mark_seen(name);
     audio_movie_end();
     video_movie_end();
     plm_destroy(plm);
     input_clear_events(&in);
     return quit;
+}
+
+int cinema_play(const char *name)
+{
+    return cinema_play_mode(name, 0);
+}
+
+int cinema_play_intro(void)
+{
+    return cinema_play_mode("d2intro", cinema_intro_pending());
 }
 
 int cinema_bench(const char *name)

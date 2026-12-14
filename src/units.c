@@ -12,6 +12,7 @@
 #include "skills.h"
 #include "strings.h"
 #include "video.h"
+#include "world.h"
 
 #include <SDL.h>
 #include <ctype.h>
@@ -37,8 +38,8 @@
 /* Como los jugadores (WALK_BONUS y RUN_BONUS de game.c), más ágiles que en el
    original: caminando un 10% y corriendo un 20% más rápido, y la animación al
    mismo paso (el original la ata a la velocidad: UNITS_UpdateRunWalkAnimRateAndVelocity) */
-#define MON_WALK_BONUS 1.10f
-#define MON_RUN_BONUS  1.20f
+#define MON_WALK_BONUS 1.0f
+#define MON_RUN_BONUS  1.0f
 /* Las invocaciones corren un 40% más rápido de lo que caminan */
 #define PET_RUN_PACE (1.4f * MON_RUN_BONUS / MON_WALK_BONUS)
 
@@ -197,7 +198,7 @@ typedef struct {
     /* Monstruos enemigos */
     int enemy;
     int state;
-    int hp, max_hp;
+    int hp, max_hp, base_life;
     int dmg_min, dmg_max;
     int exp;
     int level;
@@ -294,6 +295,7 @@ typedef struct {
     int convert_ticks;  /* Conversión: pelea para un jugador hasta que se termina */
     AllyAura au;        /* aliados: lo que les dan las auras del Paladín */
     /* Los esbirros del Nigromante */
+    int   pet_formation;      /* evita ocupar el mismo lugar que su grupo */
     int   pet_ticks;          /* le queda (Revivir, los muros de hueso); 0 = siempre */
     int   pet_static;         /* el Muro y la Prisión de hueso: no se mueve ni pelea */
     int   barb;               /* aliado sin dueño: los bárbaros del Acto 5 (barb_spawn) */
@@ -538,7 +540,7 @@ void units_zealots_flee(int on)
 /* Las IA del original que tiene el motor (monai.inc): la de cada monstruo sale de la columna AI de monstats.txt */
 enum {
     AI_NONE, AI_SANDLEAPER, AI_PANTHER, AI_PANTHERJAV, AI_SCARAB, AI_VULTURE, AI_MAGGOT, AI_MAGGOTEGG,
-    AI_MAGGOTLARVA, AI_SWARM, AI_CLAWVIPER, AI_MUMMY, AI_GMUMMY, AI_SANDRAIDER, AI_MAGGOTQUEEN, AI_BATDEMON,
+    AI_MAGGOTLARVA, AI_SWARM, AI_CLAWVIPER, AI_MUMMY, AI_SARCOPHAGUS, AI_GMUMMY, AI_SANDRAIDER, AI_MAGGOTQUEEN, AI_BATDEMON,
     AI_DURIEL, AI_SUMMONER, AI_PINHEAD,
     AI_FETISH, AI_FETISHBLOW, AI_FETISHSHAMAN, AI_BABOON, AI_THORNHULK, AI_MOSQUITO, AI_WISP, AI_ARACH, AI_FROG,
     AI_ZEALOT, AI_PRIEST, AI_VAMPIRE, AI_HIGHPRIEST, AI_MEPHISTO, AI_TENTACLE, AI_TENTHEAD, /* el Acto 3 (monai3.inc) */
@@ -581,7 +583,7 @@ static int ai_kind(const char *name)
         { "SandLeaper", AI_SANDLEAPER },   { "PantherWoman", AI_PANTHER },  { "PantherJavelin", AI_PANTHERJAV },
         { "Scarab", AI_SCARAB },           { "Vulture", AI_VULTURE },       { "SandMaggot", AI_MAGGOT },
         { "MaggotEgg", AI_MAGGOTEGG },     { "MaggotLarva", AI_MAGGOTLARVA }, { "Swarm", AI_SWARM },
-        { "ClawViper", AI_CLAWVIPER },     { "Mummy", AI_MUMMY },           { "GreaterMummy", AI_GMUMMY },
+        { "ClawViper", AI_CLAWVIPER },     { "Mummy", AI_MUMMY }, { "Sarcophagus", AI_SARCOPHAGUS },           { "GreaterMummy", AI_GMUMMY },
         { "SandRaider", AI_SANDRAIDER },   { "SandMaggotQueen", AI_MAGGOTQUEEN }, { "BatDemon", AI_BATDEMON },
         { "Duriel", AI_DURIEL },           { "Summoner", AI_SUMMONER },     { "PinHead", AI_PINHEAD },
         { "Fetish", AI_FETISH },           { "FetishBlowgun", AI_FETISHBLOW }, { "FetishShaman", AI_FETISHSHAMAN },
@@ -1327,7 +1329,7 @@ static void monster_stats(Unit *u, int ms, int level)
     /* En una zona aterrorizada, por lo menos el nivel del terror (los jefes de misión, el de los
        únicos: +5 sobre el jugador en vez de +2) */
     int tz = u->enemy && !no_ratio && s_terror_at && txt_get_int(t, ms, "CannotDesecrate", 0) != 1 ? s_terror_at(u->x, u->y) : 0;
-    if (level <= 0 || (s_diff > 0 && (no_ratio || boss) && !hunt_spawning()))
+    if (level <= 0 || (!hunt_spawning() && (strcmp(u->name, "duriel") == 0 || (s_diff > 0 && (no_ratio || boss)))))
         level = txt_get_int(t, ms, dcol(t, "Level"), 1);
     if (tz > 0)
         level = boss ? (level > tz + UNIQUE_LEVELS ? level : tz + UNIQUE_LEVELS) : level > tz ? level : tz;
@@ -1352,6 +1354,7 @@ static void monster_stats(Unit *u, int ms, int level)
         u->res[e] = txt_get_int(t, ms, dcol(t, k_res_cols[e]), 0);
 
     int min_hp = txt_get_int(t, ms, dcol(t, "minHP"), 50), max_hp = txt_get_int(t, ms, dcol(t, "maxHP"), 100);
+    u->base_life = (int)((int64_t)base_hp * (min_hp + max_hp) / 200);
     int pct = min_hp + (max_hp > min_hp ? (int)(rnd(u) % (uint32_t)(max_hp - min_hp + 1)) : 0);
     u->max_hp = u->hp = base_hp * pct / 100 > 0 ? base_hp * pct / 100 : 1;
     int a2min = txt_get_int(t, ms, dcol(t, "A2MinD"), 0);
@@ -1378,7 +1381,9 @@ static void monster_stats(Unit *u, int ms, int level)
         snprintf(col, sizeof col, "El%dMode", k + 1);
         const char *mode = txt_get(t, ms, txt_col(t, col));
         u->el[k].anim = (int8_t)(!strcmp(mode, "A1") ? ANIM_ATTACK : !strcmp(mode, "A2") ? ANIM_ATTACK2
-                                 : !strcmp(mode, "S1") ? ANIM_SKILL : -1);
+                                 : !strcmp(mode, "S1") ? ANIM_SKILL : !strcmp(mode, "SC") ? ANIM_CAST
+                                 : !strcmp(mode, "S2") ? ANIM_SKILL2 : !strcmp(mode, "S3") ? ANIM_SKILL3
+                                 : !strcmp(mode, "S4") ? ANIM_SKILL4 : -1);
         snprintf(col, sizeof col, "El%dType", k + 1);
         const char *type = txt_get(t, ms, txt_col(t, col));
         u->el[k].elem = 0;
@@ -1448,7 +1453,7 @@ static void monster_look(int ms, int ms2, int enemy, int merc, CharLook *out, ch
        (sus zombis): cargarla en todos ocupa mucha memoria */
     const char *ai_name = ai_alias(txt_get(&s_monstats, ms, txt_col(&s_monstats, "AI")));
     int need_s1 = merc || (enemy && (strcmp(ai_name, "BloodRaven") == 0 || strcmp(id, "zombie2") == 0 ||
-                                     strcmp(ai_name, "FoulCrowNest") == 0 || strcmp(ai_name, "SandMaggot") == 0 ||
+                                     strcmp(ai_name, "FoulCrowNest") == 0 || strcmp(ai_name, "Sarcophagus") == 0 || strcmp(ai_name, "SandMaggot") == 0 ||
                                      strcmp(ai_name, "MaggotEgg") == 0 || strcmp(ai_name, "Vulture") == 0 ||
                                      strcmp(ai_name, "SandMaggotQueen") == 0 || strcmp(ai_name, "ZakarumPriest") == 0 ||
                                      strcmp(ai_name, "HighPriest") == 0 || strcmp(ai_name, "FrogDemon") == 0 ||
@@ -1768,7 +1773,7 @@ static Unit *create_monster_raw(const char *id, float x, float y, int level, int
         }
         u->heal_target = -1;
         if (u->ai == AI_MAGGOT || u->ai == AI_MAGGOTEGG || u->ai == AI_MAGGOTQUEEN || u->ai == AI_VILEMOTHER ||
-            u->ai == AI_EVILHOLE || u->colossal) /* el huevo que pone, la larva que sale, los gusanos de la reina, las crías de la madre, lo que larga el agujero, los espíritus de los colosales */
+            u->ai == AI_EVILHOLE || u->ai == AI_SARCOPHAGUS || u->colossal) /* el huevo que pone, la larva que sale, los gusanos de la reina, las crías de la madre, lo que larga el agujero, los espíritus de los colosales */
             snprintf(u->minion, sizeof u->minion, "%s", txt_get(&s_monstats, ms, txt_col(&s_monstats, "spawn")));
         if (u->ai && getenv("D2_AI_DEBUG"))
             printf("IA: aparece %s en (%.0f, %.0f) con IA %d y habilidades %s%s %s%s %s%s\n", id, x, y, u->ai, u->skill[0],
@@ -1866,6 +1871,12 @@ static Unit *create_monster(const char *id, float x, float y, int level, int ene
 
 int units_spawn_monster(const char *id, float x, float y, int level)
 {
+    /* Los presets pueden poner chamanes aunque levels.txt no los liste. */
+    if (strncmp(id, "fallenshaman", 12) == 0) {
+        const Level *area = world_level_at(x, y);
+        if (area && area->id == 2) /* Blood Moor */
+            return -1;
+    }
     Unit *u = create_monster(id, x, y, level, 1);
     return u ? (int)(u - s_units) : -1;
 }
@@ -2577,7 +2588,8 @@ static void spawn_preset_monster(int act, int id, float x, float y, int level)
         barb_spawn(place, ms, x, y, level);
         return;
     }
-    int enemy = level > 0 && ms >= 0 && txt_get_int(&s_monstats, ms, "npc", 0) != 1;
+    int enemy = level > 0 && ms >= 0 && strcmp(place, "cow") != 0 &&
+                txt_get_int(&s_monstats, ms, "npc", 0) != 1;
     Unit *u = create_monster(place, x, y, level, enemy);
     /* El NPC que queda sobre algo bloqueado (Tyrael, en la tarima de Tal
        Rasha) va al lugar libre más cercano, como pone el original a cada
@@ -2887,6 +2899,18 @@ int units_spawn_neutral(const char *id, float x, float y, int level)
     return (int)(u - s_units);
 }
 
+void units_stage_npc(int i, float x, float y)
+{
+    if (i < 0 || i >= s_num_units)
+        return;
+    Unit *u = &s_units[i];
+    u->x = u->prev_x = u->home_x = x;
+    u->y = u->prev_y = u->home_y = y;
+    u->wander = 0.0f;
+    u->goal = u->walking = u->running = 0;
+    grid_moved(u);
+}
+
 void units_walk_to(int i, float x, float y)
 {
     if (i < 0 || i >= s_num_units)
@@ -2905,7 +2929,8 @@ int units_spawn_npc(const char *id, float x, float y)
     u->npc = 1;
     /* Los guardias (AI JarJar: Kaelan en la puerta del palacio) no se mueven de su lugar */
     int ms = mon_row(&s_monstats, id);
-    int guard = ms >= 0 && strcmp(txt_get(&s_monstats, ms, txt_col(&s_monstats, "AI")), "JarJar") == 0;
+    int guard = strcmp(id, "navi") == 0 ||
+                (ms >= 0 && strcmp(txt_get(&s_monstats, ms, txt_col(&s_monstats, "AI")), "JarJar") == 0);
     u->wander = gfx_has(u->gfx, ANIM_WALK) && !guard ? 4.0f : 0.0f;
     return (int)(u - s_units);
 }
@@ -3127,7 +3152,9 @@ static int crowded_by(const Unit *self, float x, float y, int ghost)
 {
     for (int i = 0; i < s_num_units && !ghost; i++) {
         const Unit *o = &s_units[i];
-        if (o == self || !o->solid)
+        int same_formation = self->pet_formation && o->pet_formation && self->owner == o->owner &&
+                             !o->hidden && o->state < ST_DYING && o->zone != ZONE_FREE;
+        if (o == self || (!o->solid && !same_formation))
             continue;
         float dx = o->x - x, dy = o->y - y, r = (self->radius + o->radius) * 0.9f;
         if (dx * dx + dy * dy < r * r) {
@@ -3432,6 +3459,14 @@ static int line_walkable(const Map *m, const Unit *u, float x0, float y0, float 
     return 1;
 }
 
+static float s_mon_walk_scale = 1.0f, s_mon_run_scale = 1.0f;
+
+void units_set_movement_percent(int walk, int run)
+{
+    s_mon_walk_scale = walk / 100.0f;
+    s_mon_run_scale = run / 100.0f;
+}
+
 static void move_towards(Unit *u, const Map *m, float tx, float ty)
 {
     int foot = u->foot;
@@ -3439,7 +3474,7 @@ static void move_towards(Unit *u, const Map *m, float tx, float ty)
         u->squeeze--;
         u->foot = 1;
     }
-    int ghost = u->blocked_ticks >= TICK_RATE / 2; /* (otro monstruo le tapa el paso hace rato: pasa encimándose) */
+    int ghost = u->blocked_ticks >= (u->pet_formation ? 2 * TICK_RATE : TICK_RATE / 2); /* (otro monstruo le tapa el paso hace rato: pasa encimándose) */
     if (u->hunt && s_flow) {
         flow_steer(u, &tx, &ty);
     } else {
@@ -3454,6 +3489,8 @@ static void move_towards(Unit *u, const Map *m, float tx, float ty)
         return;
     }
     float step = u->speed / TICK_RATE;
+    if (u->enemy && u->state != ST_ATTACK)
+        step *= u->running ? s_mon_run_scale : s_mon_walk_scale;
     if (step > d)
         step = d;
     float nx = u->x + dx / d * step, ny = u->y + dy / d * step, ox = u->x, oy = u->y;
@@ -3758,7 +3795,13 @@ static int enemy_melee_hit(Unit *u, UnitTarget *t, int anim, int pct, int ar_pct
         t->blocked++;
         return 0;
     }
-    t->damage += (dmg > 0 ? dmg : 0) + mod_hit(u, t, dmg) + el_hit(u, t, anim);
+    int extra = mod_hit(u, t, dmg) + el_hit(u, t, anim);
+    if (u->ai == AI_DURIEL) { /* Holy Freeze adds five times its pulse damage to a melee hit. */
+        int lvl = u->aip[0] > 0 ? u->aip[0] : 1;
+        int cold = (lvl + 1 + (int)(rnd(u) % 2u)) * 5;
+        extra += cold * (100 - t->res[1]) / 100;
+    }
+    t->damage += (dmg > 0 ? dmg : 0) + extra;
     t->attacker = (int)(u - s_units);
     if (u->nc_ticks > 0 && u->nc_im > 0 && dmg > 0) { /* Doncella de hierro: se lo hace a sí mismo */
         int self = (int)(u - s_units), owner = u->nc_owner;
@@ -4023,6 +4066,8 @@ static void enemy_tick(Unit *u, const Map *m, UnitTarget *pl, int n)
             set_state(u, ST_CHASE);
         return;
     case ST_ATTACK: {
+        if (u->target >= 0 && u->target < n && pl[u->target].player && pl[u->target].alive && !u->hit_done)
+            pl[u->target].attacked = 1;
         if (u->jab && u->seq) { /* la secuencia de su habilidad */
             seq_attack(u, m, pl);
             return;
@@ -4051,6 +4096,27 @@ static void enemy_tick(Unit *u, const Map *m, UnitTarget *pl, int n)
             s_spawn_zone = saved;
             if (larva)
                 larva->sector = (int)(rnd(larva) % 16);
+        } else if (!u->hit_done && u->ai == AI_SARCOPHAGUS) {
+            if (frame < (frames > 19 ? 19 : frames - 1))
+                return;
+            u->hit_done = 1;
+            float x = u->x, y = u->y + 2.0f; /* monstats spawnx/spawny */
+            int blocked = m && wall_foot(m, x, y, 2, COLL_MASK_MONSTER_PATH);
+            for (int k = 0; k < n && !blocked; k++)
+                blocked = pl[k].alive && dist_to(u, pl[k].x, pl[k].y) < 4.0f &&
+                          fabsf(pl[k].x - x) < 1.0f && fabsf(pl[k].y - y) < 1.0f;
+            if (!blocked && !units_blocking(x, y, 0.6f)) {
+                int saved = s_spawn_zone;
+                s_spawn_zone = u->zone;
+                Unit *mummy = create_monster(u->minion, x, y, u->level, 1);
+                s_spawn_zone = saved;
+                if (mummy) {
+                    mummy->exp = 0;
+                    mummy->tc[0] = 0;
+                    mummy->searched = 1;
+                    u->ai_p[0]++;
+                }
+            }
         } else if (!u->hit_done && frame >= hit_frame && u->ai == AI_MAGGOTQUEEN) {
             /* La reina pare un gusano a su lado (MONSTERS_GetMinionSpawnInfo: 8
                subtiles al este; si ahí hay pared, alrededor), sin experiencia */
@@ -4119,7 +4185,7 @@ static void enemy_tick(Unit *u, const Map *m, UnitTarget *pl, int n)
             UnitTarget *t = &pl[u->target];
             const char *name = u->missile2[0] && missiles_exists(u->missile2) && rnd(u) % 3 == 0 ? u->missile2 : u->missile;
             int shots = u->ring > 0 ? u->ring : u->spray > 1 ? u->spray : 1;
-            int group = (u->spell_flags & MF_GROUP) ? s_mon_group-- : 0;
+            int group = (u->spell_flags & MF_GROUP) ? units_hostile_missile_group() : 0;
             for (int s = 0; s < shots; s++) {
             float a = u->ring > 0 ? (float)s * 2.0f * PI_F / (float)shots /* la Nova: alrededor */
                     : atan2f(t->y - u->y, t->x - u->x) + (shots > 1 ? (s - (shots - 1) / 2.0f) * 0.17f : 0.0f);
@@ -4127,6 +4193,8 @@ static void enemy_tick(Unit *u, const Map *m, UnitTarget *pl, int n)
             if (mi) {
                 int elem, emin, emax, dmin, dmax;
                 missiles_base_damage(name, &elem, &emin, &emax, &dmin, &dmax);
+                if (elem != ELEM_POIS)
+                    missiles_level_damage_hp(name, 1, &emin, &emax);
                 if (u->slowmis_ticks > 0) { /* Ralentizar proyectiles */
                     mi->vx = mi->vx * (float)u->slowmis_pct / 100.0f;
                     mi->vy = mi->vy * (float)u->slowmis_pct / 100.0f;
@@ -4136,11 +4204,13 @@ static void enemy_tick(Unit *u, const Map *m, UnitTarget *pl, int n)
                 mi->source = (int)(u - s_units);
                 mi->ar = u->ar;
                 mi->level = u->level;
-                /* Las púas y las flechas suman el daño del ataque del monstruo; las
-                   bolas de fuego del chamán, solo el suyo */
-                int shaman = strncmp(u->missile, "shafire", 7) == 0;
-                mi->dmin = dmin + (u->ranged_anim == ANIM_ATTACK2 ? u->a2_min : shaman ? 0 : u->dmg_min);
-                mi->dmax = dmax + (u->ranged_anim == ANIM_ATTACK2 ? u->a2_max : shaman ? 0 : u->dmg_max);
+                int anim = u->ranged_anim;
+                int fire_arrow = strcmp(name, "firearrow") == 0;
+                int inherit = fire_arrow ? 128 : missiles_source_damage(name);
+                int attack_min = anim == ANIM_ATTACK2 ? u->a2_min : anim == ANIM_SKILL ? u->s1_min : u->dmg_min;
+                int attack_max = anim == ANIM_ATTACK2 ? u->a2_max : anim == ANIM_SKILL ? u->s1_max : u->dmg_max;
+                mi->dmin = dmin + attack_min * inherit / 128;
+                mi->dmax = dmax + attack_max * inherit / 128;
                 mi->elem = elem;
                 mi->emin = emin;
                 mi->emax = emax;
@@ -4152,7 +4222,7 @@ static void enemy_tick(Unit *u, const Map *m, UnitTarget *pl, int n)
                     mi->elem = u->spell_elem;
                     mi->emin = u->spell_min;
                     mi->emax = u->spell_max;
-                } else if (mi->elem == ELEM_NONE && strcmp(name, "firearrow") == 0) {
+                } else if (fire_arrow) {
                     /* Las flechas de fuego de Blood Raven (el proyectil no trae
                        daño: en la Amazona lo pone la habilidad) */
                     mi->elem = ELEM_FIRE;
@@ -4173,13 +4243,33 @@ static void enemy_tick(Unit *u, const Map *m, UnitTarget *pl, int n)
                 } else if (mi->elem == ELEM_COLD && elen > 0 && mi->elen <= 0) {
                     mi->elen = elen;
                 }
+                if (inherit && !fire_arrow && !u->spell_elem && !u->spell_dmax) {
+                    for (int k = 0; k < 3; k++) {
+                        int element = u->el[k].elem, chance = u->el[k].pct;
+                        if (u->el[k].anim != anim || element < ELEM_FIRE || element > ELEM_MAG ||
+                            (mi->elem && mi->elem != element) || chance <= 0 ||
+                            (chance < 100 && (int)(rnd(u) % 100u) >= chance))
+                            continue;
+                        int lo = u->el[k].min * inherit / 128, hi = u->el[k].max * inherit / 128;
+                        if (element == ELEM_POIS) {
+                            int len = u->el[k].dur * 2;
+                            if (len <= 0)
+                                continue;
+                            lo = (int)(10LL * lo * len / 256);
+                            hi = (int)(10LL * hi * len / 256);
+                            if (mi->elen < len)
+                                mi->elen = len;
+                        } else if (element == ELEM_COLD && mi->elen < u->el[k].dur) {
+                            mi->elen = u->el[k].dur;
+                        }
+                        mi->elem = element;
+                        mi->emin += lo;
+                        mi->emax += hi;
+                    }
+                }
                 /* Las pociones de las felinas van en arco y caen donde estaba el blanco */
                 if (missiles_is_lob(mi))
                     missiles_lob_to(mi, t->x, t->y);
-                if (HAS_MOD(u, MOD_STRONG) && pl[u->target].amplified) {
-                    mi->dmin *= 2;
-                    mi->dmax *= 2;
-                }
                 if (u->curse_ticks > 0) { /* Grito de batalla, Provocar */
                     mi->dmin = mi->dmin * (100 + u->curse_dmg_pct) / 100;
                     mi->dmax = mi->dmax * (100 + u->curse_dmg_pct) / 100;
@@ -4751,6 +4841,11 @@ static struct {
 } s_shots[MAX_SHOTS];
 static int s_num_shots;
 
+int units_hostile_missile_group(void)
+{
+    return s_mon_group--;
+}
+
 int units_pop_shot(int *unit, int *target)
 {
     if (s_num_shots <= 0)
@@ -5225,6 +5320,7 @@ int units_pet_summon(int owner, const char *id, float x, float y, const PetSpec 
     u->pet_ticks = ps->ticks;
     u->pet_slow = ps->slow;
     u->pet_ias = ps->ias;
+    u->pet_formation = ps->formation;
     u->pet_pdr = ps->pdr;
     u->war_goat = ps->war_goat;
     u->pet_steal = ps->steal;
@@ -5772,15 +5868,38 @@ void units_merc_warp(int i, float x, float y)
     Unit *u = &s_units[i];
     u->hidden = 0;
     /* Al lado del dueño, en un lugar libre */
+    float fallback_x = x, fallback_y = y;
+    int have_fallback = 0;
     for (int k = 0; k < 16; k++) {
         float a = (float)k * 0.785f, r = 1.5f + (float)(k / 8);
         float nx = x + cosf(a) * r, ny = y + sinf(a) * r;
         if (!s_map || !wall_foot(s_map, nx, ny, u->foot, u->move_mask)) {
-            x = nx;
-            y = ny;
+            if (!have_fallback) {
+                fallback_x = nx;
+                fallback_y = ny;
+                have_fallback = 1;
+            }
+            if (u->pet_formation) {
+                int occupied = 0;
+                for (int j = 0; j < s_num_units && !occupied; j++) {
+                    const Unit *other = &s_units[j];
+                    if (other == u || !other->pet_formation || other->owner != u->owner ||
+                        other->hidden || other->state >= ST_DYING || other->zone == ZONE_FREE)
+                        continue;
+                    float dx = other->x - nx, dy = other->y - ny;
+                    float radius = u->radius + other->radius;
+                    occupied = dx * dx + dy * dy < radius * radius;
+                }
+                if (occupied)
+                    continue;
+            }
+            fallback_x = nx;
+            fallback_y = ny;
             break;
         }
     }
+    x = fallback_x;
+    y = fallback_y;
     u->x = u->prev_x = x;
     u->y = u->prev_y = y;
     grid_moved(u);
@@ -6278,6 +6397,32 @@ int units_find_melee(float x, float y, float range)
     return best;
 }
 
+int units_find_aimed(float x, float y, float range, float aim_x, float aim_y, int melee)
+{
+    int best = -1;
+    float best_score = 1e30f;
+    float aim_len = sqrtf(aim_x * aim_x + aim_y * aim_y);
+    for (int i = 0; i < s_num_units; i++) {
+        const Unit *u = &s_units[i];
+        if (!units_alive_enemy(i))
+            continue;
+        float dx = u->x - x, dy = u->y - y;
+        float distance = sqrtf(dx * dx + dy * dy);
+        float reach = melee ? range + u->melee_bonus + u->radius - UNIT_RADIUS : range;
+        if (distance > reach)
+            continue;
+        float facing = distance > 0.01f && aim_len > 0.01f ? (dx * aim_x + dy * aim_y) / (distance * aim_len) : 1.0f;
+        if (facing < (melee ? 0.0f : 0.88f))
+            continue;
+        float score = melee ? distance : (1.0f - facing) * range * 2.0f + distance;
+        if (score < best_score) {
+            best = i;
+            best_score = score;
+        }
+    }
+    return best;
+}
+
 int units_find_reviver(float x, float y, float range)
 {
     int best = -1;
@@ -6286,7 +6431,8 @@ int units_find_reviver(float x, float y, float range)
         const Unit *u = &s_units[i];
         /* (también la madre vil mientras le queden crías por parir: si no,
            los bots mataban una cría tras otra sin llegar a ella) */
-        int spawner = u->ai == AI_VILEMOTHER && u->ai_p[0] < u->aip[0];
+        int spawner = (u->ai == AI_VILEMOTHER && u->ai_p[0] < u->aip[0]) ||
+                      (u->ai == AI_SARCOPHAGUS && u->ai_p[0] < u->aip[2]);
         if (!u->enemy || u->state >= ST_DYING || !(u->resurrect || u->raiser || spawner))
             continue;
         float dx = u->x - x, dy = u->y - y, d = dx * dx + dy * dy;
@@ -6352,6 +6498,52 @@ int units_alive_enemy(int i)
 {
     return i >= 0 && i < s_num_units && s_units[i].enemy && s_units[i].state < ST_DYING && !s_units[i].hidden &&
            s_units[i].killable;
+}
+
+int units_engaged_enemy(int i)
+{
+    return units_alive_enemy(i) && (s_units[i].state == ST_CHASE || s_units[i].state == ST_ATTACK);
+}
+
+int units_find_melee_attacker(int player, int zone, float x, float y, float range)
+{
+    int best = -1;
+    float nearest = range * range;
+    for (int i = 0; i < s_num_units; i++) {
+        const Unit *u = &s_units[i];
+        if (u->target != player || u->zone != zone || u->ranged || !units_engaged_enemy(i))
+            continue;
+        float dx = u->x - x, dy = u->y - y;
+        float distance = dx * dx + dy * dy;
+        if (distance < nearest) {
+            nearest = distance;
+            best = i;
+        }
+    }
+    return best;
+}
+
+int units_player_engaged(int player)
+{
+    for (int i = 0; i < s_num_units; i++)
+        if (s_units[i].target == player && units_engaged_enemy(i))
+            return 1;
+    return 0;
+}
+
+AutomapRank units_automap_rank(int i)
+{
+    const Unit *u = &s_units[i];
+    if (u->no_bind && (u->unique || u->spawn_boss))
+        return AUTOMAP_BOSS;
+    if (u->champion)
+        return AUTOMAP_CHAMPION;
+    return u->unique || u->spawn_boss ? AUTOMAP_UNIQUE : AUTOMAP_NORMAL;
+}
+
+int units_friendly_npc(int i)
+{
+    return i >= 0 && i < s_num_units && s_units[i].npc && !s_units[i].enemy && units_visible(i);
 }
 
 /* Lo que reciben los otros del grupo de almas unidas */
@@ -6451,6 +6643,13 @@ int units_damage(int i, int amount)
 const char *units_display_name(int i)
 {
     return s_units[i].display ? s_units[i].display : s_units[i].name;
+}
+
+int units_base_life(int i)
+{
+    if (i < 0 || i >= s_num_units)
+        return 0;
+    return s_units[i].base_life > 0 ? s_units[i].base_life : 1;
 }
 
 void units_health(int i, int *hp, int *max_hp)
@@ -6627,12 +6826,22 @@ static int in_radius(const Unit *u, float x, float y, float radius)
     return in_radius_xy(u, x, y, radius + u->radius - UNIT_RADIUS);
 }
 
+static int cold_status_ticks(const Unit *u, int ticks, int divisor)
+{
+    int resist = unit_res(u, ELEM_COLD);
+    if (ticks <= 0 || resist >= 100)
+        return 0;
+    return (int)((int64_t)ticks * (100 - (resist > 0 ? resist : 0)) / (100 * divisor));
+}
+
 void units_chill(int i, int ticks)
 {
-    if (s_cold_div > 1) /* en Pesadilla la mitad y en Infierno un cuarto (SUNITDMG: MonsterColdDivisor) */
-        ticks = ticks / s_cold_div > 1 ? ticks / s_cold_div : 1;
-    if (units_alive_enemy(i) && ticks > s_units[i].chill_ticks)
-        s_units[i].chill_ticks = ticks;
+    if (!units_alive_enemy(i))
+        return;
+    Unit *u = &s_units[i];
+    int duration = cold_status_ticks(u, ticks, s_cold_div);
+    if (duration > u->chill_ticks)
+        u->chill_ticks = duration;
 }
 
 /* Si ya estaba envenenado, se queda con el veneno más fuerte */
@@ -6787,8 +6996,14 @@ void units_slow(int i, int pct, int ticks)
 /* Congelado: no se mueve ni ataca y se ve azul */
 void units_freeze(int i, int ticks)
 {
-    /* (MonsterFreezeDivisor: la mitad en Pesadilla, un cuarto en Infierno) */
-    units_stun(i, s_freeze_div > 1 ? (ticks / s_freeze_div > 1 ? ticks / s_freeze_div : 1) : ticks);
+    if (!units_alive_enemy(i))
+        return;
+    const Unit *u = &s_units[i];
+    if (!u->unique && !u->spawn_boss && !u->champion) {
+        int duration = cold_status_ticks(u, ticks, s_freeze_div);
+        if (duration > 0)
+            units_stun(i, duration);
+    }
     units_chill(i, ticks);
 }
 

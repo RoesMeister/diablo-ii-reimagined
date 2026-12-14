@@ -1,0 +1,233 @@
+
+915	MODO DIOS
+920	FILTRO DE BOTÍN
+921	MOSTRAR SIEMPRE EQUIPO CON ENGARCES
+922	CAPTURAR PANTALLA
+923	GRABAR PARTIDA
+924	GUARDANDO GRABACIÓN
+925	SUBTÍTULOS
+926	LÍNEAS DE BARRIDO
+927	CURVATURA CRT
+928	BRILLO
+929	CREAR PERSONAJE
+930	NUEVO PERSONAJE
+931	NO HAY PERSONAJES DISPONIBLES
+932	Elegir símbolo de pestaña
+933	Editar pestaña del alijo
+934	Nombre predeterminado
+935	Número predeterminado
+936	A: Usar símbolo   B: Atrás
+937	A: Elegir   B: Cancelar   X: Símbolo
+
+938	ACTIVO
+939	INACTIVO
+940	CONTINUAR
+941	AJUSTES
+942	JUGABILIDAD
+943	VÍDEO
+944	SONIDO
+945	DIÁLOGOS
+946	MAPA E INTERFAZ
+947	DETENER GRABACIÓN
+948	REGLAS DE BOTÍN
+949	PERFIL
+950	FILTRO ACTIVO
+951	EDITAR REGLAS
+952	RECARGAR PERFIL
+953	REGLA
+954	ACCIÓN
+955	TIPO DE OBJETO
+956	RAREZA
+957	ENGARCES
+958	PILA
+959	EN PAUSA
+960	RESTABLECER FILTROS
+961	CONTRASTE DE COLOR
+962	ROJO/VERDE
+963	AZUL/AMARILLO
+964	EFECTOS DE SONIDO
+965	MOSTRAR RENDIMIENTO
+966	RESISTENCIA ILIMITADA
+967	MANÁ ILIMITADO
+968	DURABILIDAD DE OBJETOS
+969	APILAR PERGAMINOS
+970	TAMAÑO DE ETIQUETAS DE BOTÍN
+971	TAMAÑO DE DETALLES
+972	OCULTAR BOTÍN EN COMBATE
+973	COLORES ALTERNATIVOS DEL MAPA
+974	GUÍA DEL CUBO
+975	NIVEL BASE
+976	LLENAR MARCO CRT
+977	RECOGER ORO AUTOMÁTICAMENTE
+978	RECOGER OBJETOS DE MISIÓN
+979	REPONER POCIONES
+980	REPONER PERGAMINOS
+981	REPONER LLAVES
+982	MOSTRAR NORMALES
+983	MOSTRAR MÁGICOS
+984	MOSTRAR RAROS
+985	MOSTRAR DE CONJUNTO
+986	MOSTRAR ÚNICOS
+987	TERMINAR EL ECO
+
+988	No se pudo guardar el nombre de la pestaña
+989	Arma rota
+990	No quedan espacios para personajes.
+991	El Eco del Odio requiere un personaje existente.
+992	No hay espacio para esa poción en esta ranura del cinturón
+993	Alijo compartido no disponible. Revisa el almacenamiento.
+994	No hay espacio en esta pestaña compartida.
+995	No hay espacio en ese lugar de la pestaña compartida.
+996	Los objetos de misión se quedan con su personaje.
+997	Este objeto de misión pertenece al anfitrión.
+998	Espera a que el anfitrión suelte el objeto que tiene en la mano.
+999	No se pudo guardar el alijo compartido. El objeto sigue en la mano.
+1000	No se pudo guardar el alijo compartido. El objeto sigue en su lugar.
+1001	Se omitió la partida dañada y se cargó un punto de guardado válido.
+
+1002	Volver al juego.
+1003	Guardar el personaje y volver al menú principal.
+1004	Mostrar la distribución de botones del mando.
+1005	Guardar la imagen actual del juego en la carpeta screenshots.
+1006	Grabar la partida y su audio en MP4. La grabación se detiene a los 50 MB.
+1007	Pulsa A para detener y guardar el vídeo.
+1008	Finalizando el MP4. El vídeo aparecerá en recordings.
+1009	MP4 guardado en recordings. Pulsa A para grabar otro vídeo.
+1010	Se alcanzó el límite de tamaño. El MP4 se guardó en recordings.
+1011	No se pudo guardar la grabación. Comprueba FFmpeg y el espacio disponible.
+1012	Captura guardada en screenshots. Pulsa A para hacer otra.
+1013	No se pudo guardar la captura. Pulsa A para reintentar.
+1014	A: Elegir   Izq./der.: Ajustar   B: Atrás
+1015	Ajusta los filtros, el brillo y la salida de color.
+1016	Ajusta la intensidad de las líneas de barrido. El 100% — equivale al filtro CRT anterior.
+1017	Ajusta la curvatura de la pantalla en renderizadores acelerados compatibles.
+1018	Mantiene toda la imagen dentro del marco al curvar el interior.
+1019	Ajusta hasta que el pentagrama apenas se vea. Pulsa A para volver al 100%.
+1020	Prueba más contraste entre rojo y verde o entre azul y amarillo.
+1021	Restablece los filtros de pantalla y el brillo.
+1022	Usa una salida de color de 16 bits.
+1023	La grabación se detuvo antes de tiempo porque el codificador no pudo seguir el ritmo. Se guardó el MP4.
+
+1024	Personaliza las etiquetas del botín y la recogida automática.
+1025	Recoge el oro cercano al pasar. Siempre activo en LAN.
+1026	Completa una pila del mismo tipo en la mochila. Disponible en solitario.
+1027	Completa una pila de pergaminos de portal o de identificación. Disponible en solitario.
+1028	Completa una pila de llaves. Disponible en solitario.
+1029	Recoge objetos de misión cercanos si hay espacio. Disponible en solitario.
+1030	Muestra el equipo con engarces aunque su rareza esté oculta. Las reglas personalizadas tienen prioridad.
+1031	Se aplica la primera regla que coincida. Usa Mostrar, Ocultar o Resaltar. Los objetos de misión siempre se ven.
+
+1032	Ajusta el volumen de los efectos.
+1033	Ajusta el volumen de la música.
+1034	Ajusta el volumen de las voces.
+1035	Ajusta el volumen de la música y los efectos.
+1036	Muestra subtítulos de las reacciones breves del personaje.
+1037	Muestra tus coordenadas.
+1038	Muestra información de rendimiento.
+1039	Cambia el tamaño de los nombres de objetos en el suelo.
+1040	Cambia el tamaño del texto en los detalles de objetos y habilidades.
+1041	Cambia el tamaño del minimapa.
+1042	Cambia los colores del minimapa.
+1043	Corre por defecto.
+1044	Mantiene el maná al máximo.
+
+1045	Muestra las etiquetas de equipo normal, superior y de baja calidad.
+1046	Muestra las etiquetas del equipo mágico.
+1047	Muestra las etiquetas del equipo raro.
+1048	Muestra las etiquetas del equipo de conjunto.
+1049	Muestra las etiquetas del equipo único.
+1050	Alterna entre tres perfiles del personaje. Los archivos están en save/loot-filters.
+1051	Activa o desactiva reglas y filtros de rareza. La recogida y el tamaño de las etiquetas se mantienen.
+1052	Vuelve a cargar el perfil tras editar su archivo de texto.
+1053	Elige qué regla editar. Los números menores tienen prioridad.
+1054	Coincide con el número exacto de engarces.
+
+1055	Muestra, oculta o marca las etiquetas coincidentes. En LAN solo afecta a tu pantalla.
+1056	Elige un tipo de objeto. Poción incluye las de rejuvenecimiento.
+1057	Elige una rareza. Para ocultar pociones, selecciona Poción o Rejuvenecimiento.
+1058	Elige bases de equipo normales, excepcionales o de élite.
+1059	Filtra objetos apilables, pilas con varios objetos o botín que cabe en una pila de la mochila.
+1060	Abre los ajustes de vídeo, sonido, controles, jugabilidad, botín e interfaz.
+1061	Ajusta el minimapa, el texto de los detalles y la información en pantalla.
+1062	Consulta las recetas del Cubo Horádrico.
+1063	Oculta los indicadores de botín mientras te atacan. Puedes seguir recogiendo objetos.
+
+1064	Abre ajustes del mundo de juego. En multijugador los decide el anfitrión.
+1065	Cambia la velocidad al caminar de jugadores y monstruos.
+1066	Cambia la velocidad al correr de jugadores y monstruos.
+1067	Corre sin gastar aguante. Dejan de caer pociones de aguante.
+1068	Los objetos caen identificados y dejan de aparecer pergaminos de identificación.
+1069	Impide que el daño mate a tu personaje durante las pruebas.
+1070	Las armas y armaduras se desgastan. Los herreros pueden repararlas.
+1071	Activo: los pergaminos se apilan y los vendedores ocultan los tomos. Inactivo: los pergaminos llenan los tomos que venden los comerciantes.
+
+1072	ASIGNAR BOTONES
+1073	Restablecer valores
+1074	Pulsa un botón
+1075	Pulsa otro botón. Cruceta a la izquierda: cancelar
+1076	Arriba/abajo: elegir    A: cambiar    B: atrás
+1077	Izquierda/derecha: cambiar pestaña    B: atrás
+1078	ELEGIR PERSONAJE
+1079	NOMBRA A TU PERSONAJE
+1080	Izq./der.: clase     A: nombre     B: atrás
+1081	Arriba/abajo: recorrer     A: elegir     X: borrar     B: atrás
+1082	BORRAR
+1083	CREAR
+1084	Compartido %d
+1085	Alijo %d
+
+1086	JUGADOR %d
+1087	ESPACIO %d
+1088	Guardar
+1089	Borrar
+1090	Espacio
+1091	Interactuar / Habilidad A
+1092	Atrás / Habilidad B
+1093	Soltar / Habilidad X
+1094	Habilidad Y
+1095	Poción de vida
+1096	Poción de aguante
+1097	Cambiar conjunto de armas
+
+1098	Y: Editar
+1099	2-15 caracteres     A: elegir     B: clase
+
+1100	Portal al pueblo
+1101	No hay pergaminos de portal
+1102	Cambiar conjunto de habilidades
+1103	Ranuras principales
+1104	Ranuras secundarias
+1105	%s   Pulsa %s para cambiar
+
+1106	CAMBIAR RANURAS
+1107	Mantener
+1108	Alternar
+1109	%s   Mantén %s para las secundarias
+1110	Mantener: suelta el botón para volver a las ranuras principales. Alternar: pulsa otra vez para volver.
+
+1111	COOPERATIVO LOCAL
+1112	TRES JUGADORES
+1113	CUATRO JUGADORES
+1114	JUGADOR %d - ELIGE PERSONAJE
+1115	MENÚ DEL JUGADOR
+1116	Hasta 8 jugadores en total, con hasta 4 en esta pantalla.
+1117	Guarda el objeto que tienes en la mano antes de salir
+1118	No se pudo guardar tu personaje
+1119	JUGADOR %d - PRESIONA UN BOTÓN PARA UNIRTE
+1120	Enter: teclado y ratón
+1121	Reconectar control
+1122	PERDER ORO AL MORIR
+1123	EQUIPO EN EL CADÁVER
+1124	PERDER EXPERIENCIA AL MORIR
+1125	A: Recuperar cadáver
+1126	A: Mover   X: Vender   RB: Tirar   Start: Tienda
+1127	X: Vender objeto en mano   Start: Inventario
+1128	LB: Pestañas   B: Volver
+1129	RELLENO DE POCIONES
+1130	Mismo nivel
+1131	Más fuerte
+1132	Repone una poción por ranura cada 10 segundos, o todas tras 30 segundos sin combatir. Más fuerte usa la mejor del mismo tipo. Mismo nivel usa tu última elección manual. Coloca una poción para activar una ranura vacía.
+1133	Activado aplica las reglas originales de Diablo II. Puedes perder oro en Normal. En un jugador se protegen el oro del alijo y 500 de oro llevado por nivel del personaje.
+1134	Activado aplica las reglas originales de Diablo II. El equipo que llevas puesto queda en tu cadáver y lo puedes recuperar.
+1135	Activado aplica las reglas originales de Diablo II. En Normal no pierdes experiencia. En Pesadilla pierdes el 5 por ciento y en Infierno el 10 por ciento de la experiencia necesaria para subir de nivel.
+1136	Confirmar a la derecha

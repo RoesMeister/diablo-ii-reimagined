@@ -739,7 +739,7 @@
 738	Habilidade 2 / voltar
 739	Atacar, pegar e falar
 740	Frases (Socorro!, Obrigado...)
-741	Pausa (com Select: sair)
+741	Pausa (com Start: sair)
 742	NO INVENTÁRIO, NAS LOJAS E NO BAÚ
 743	Pegar ou deixar um item
 744	Para a mochila, o cubo ou o baú
@@ -838,11 +838,11 @@
 837	O anfitrião mandou um começo que não dá para entender
 838	A: comprar   LB/RB: abas   B: voltar
 839	LB/RB: abas   B: voltar
-840	A: vender   Select: comprar   B: voltar
-841	Select: vender da mochila
+840	A: vender   Start: comprar   B: voltar
+841	Start: vender da mochila
 842	Isso não pode ser vendido
 843	Atributos
-844	Select + X: atributos   Select + Y: habilidades
+844	Start + X: atributos   Start + Y: habilidades
 845	HISTÓRIA
 846	VOLTAR
 847	Os cinco atos da história, do Normal ao Tormento.
@@ -894,3 +894,236 @@
 893	PRONTO
 894	Esperando o jogador %d
 895	Para a rede local, abra o jogo com o d2port-servidor
+
+915	MODO DEUS
+920	FILTRO DE SAQUE
+921	SEMPRE MOSTRAR EQUIPAMENTO COM ENGASTES
+922	CAPTURAR TELA
+923	GRAVAR PARTIDA
+924	SALVANDO GRAVAÇÃO
+925	LEGENDAS
+926	LINHAS DE VARREDURA
+927	CURVATURA CRT
+928	BRILHO
+929	CRIAR PERSONAGEM
+930	NOVO PERSONAGEM
+931	NENHUM PERSONAGEM DISPONÍVEL
+932	Escolher símbolo da aba
+933	Editar aba do baú
+934	Nome padrão
+935	Número padrão
+936	A: Usar símbolo   B: Voltar
+937	A: Selecionar   B: Cancelar   X: Símbolo
+
+938	ATIVO
+939	INATIVO
+940	CONTINUAR
+941	CONFIGURAÇÕES
+942	JOGABILIDADE
+943	VÍDEO
+944	SOM
+945	DIÁLOGOS
+946	MAPA E INTERFACE
+947	PARAR GRAVAÇÃO
+948	REGRAS DE SAQUE
+949	PERFIL
+950	FILTRO ATIVO
+951	EDITAR REGRAS
+952	RECARREGAR PERFIL
+953	REGRA
+954	AÇÃO
+955	TIPO DE ITEM
+956	RARIDADE
+957	ENGASTES
+958	PILHA
+959	PAUSADO
+960	REDEFINIR FILTROS
+961	CONTRASTE DE CORES
+962	VERMELHO/VERDE
+963	AZUL/AMARELO
+964	EFEITOS SONOROS
+965	EXIBIR DESEMPENHO
+966	VIGOR ILIMITADO
+967	MANA ILIMITADO
+968	DURABILIDADE DOS ITENS
+969	EMPILHAR PERGAMINHOS
+970	TAMANHO DOS NOMES DE SAQUE
+971	TAMANHO DAS DICAS
+972	OCULTAR SAQUE EM COMBATE
+973	CORES ALTERNATIVAS DO MAPA
+974	GUIA DO CUBO
+975	NÍVEL BASE
+976	PREENCHER A MOLDURA CRT
+977	COLETAR OURO AUTOMATICAMENTE
+978	COLETAR ITENS DE MISSÃO
+979	COMPLETAR PILHAS DE POÇÕES
+980	COMPLETAR PILHAS DE PERGAMINHOS
+981	COMPLETAR PILHAS DE CHAVES
+982	MOSTRAR NORMAIS
+983	MOSTRAR MÁGICOS
+984	MOSTRAR RAROS
+985	MOSTRAR DE CONJUNTO
+986	MOSTRAR ÚNICOS
+987	ENCERRAR O ECO
+
+988	Não foi possível salvar o nome da aba
+989	Arma quebrada
+990	Nenhum espaço livre para personagens.
+991	O Eco do Ódio requer um personagem existente.
+992	Não há espaço para essa poção neste espaço do cinto
+993	Baú compartilhado indisponível. Verifique o armazenamento.
+994	Não há espaço nesta aba compartilhada.
+995	Não há espaço aqui nesta aba compartilhada.
+996	Os itens de missão ficam com seu personagem.
+997	Este item de missão pertence ao anfitrião.
+998	Espere o anfitrião largar o item que está segurando.
+999	Falha ao salvar o baú compartilhado. O item ainda está na mão.
+1000	Falha ao salvar o baú compartilhado. O item permaneceu no lugar.
+1001	Arquivo salvo danificado ignorado. Um ponto de controle válido foi carregado.
+
+1002	Voltar ao jogo.
+1003	Salvar o personagem e voltar ao menu principal.
+1004	Exibir a configuração do controle.
+1005	Salvar a imagem atual do jogo na pasta screenshots.
+1006	Gravar o jogo e o áudio em MP4. A gravação para ao chegar a 50 MB.
+1007	Pressione A para parar e salvar o clipe.
+1008	Finalizando o MP4. O clipe aparecerá em recordings.
+1009	MP4 salvo em recordings. Pressione A para gravar outro clipe.
+1010	Limite de tamanho atingido. O MP4 foi salvo em recordings.
+1011	Não foi possível salvar a gravação. Verifique o FFmpeg e o espaço livre.
+1012	Captura salva em screenshots. Pressione A para tirar outra.
+1013	Não foi possível salvar a captura. Pressione A para tentar de novo.
+1014	A: Selecionar   Esquerda/Direita: Ajustar   B: Voltar
+1015	Ajuste os filtros, o brilho e a saída de cor.
+1016	Ajuste a intensidade das linhas de varredura. 100% — equivale ao filtro CRT anterior.
+1017	Ajuste a curvatura da tela em renderizadores acelerados compatíveis.
+1018	Mantenha toda a imagem dentro da moldura ao curvar o interior.
+1019	Ajuste até o pentagrama ficar pouco visível. Pressione A para voltar a 100%.
+1020	Experimente mais contraste entre vermelho e verde ou azul e amarelo.
+1021	Redefina os filtros de tela e o brilho.
+1022	Use a saída de cor de 16 bits.
+1023	A gravação terminou antes porque o codificador não acompanhou. O MP4 foi salvo.
+
+1024	Personalize os nomes do saque e a coleta automática.
+1025	Colete ouro próximo ao passar. Sempre ativo em LAN.
+1026	Complete uma pilha do mesmo tipo no inventário. Disponível no modo solo.
+1027	Complete uma pilha de pergaminhos de portal ou identificação. Disponível no modo solo.
+1028	Complete uma pilha de chaves. Disponível no modo solo.
+1029	Colete itens de missão próximos se houver espaço. Disponível no modo solo.
+1030	Mostre equipamentos com engastes mesmo com a raridade oculta. Regras personalizadas têm prioridade.
+1031	A primeira regra compatível vale. Use Mostrar, Ocultar ou Destacar. Itens de missão sempre aparecem.
+
+1032	Ajuste o volume dos efeitos sonoros.
+1033	Ajuste o volume da música.
+1034	Ajuste o volume das vozes.
+1035	Ajuste o volume da música e dos efeitos sonoros.
+1036	Exiba legendas para reações breves do personagem durante o jogo.
+1037	Exiba suas coordenadas.
+1038	Exiba informações de desempenho.
+1039	Altere o tamanho dos nomes dos itens no chão.
+1040	Altere o tamanho do texto nos detalhes de itens e habilidades.
+1041	Altere o tamanho do minimapa.
+1042	Altere as cores do minimapa.
+1043	Corra por padrão.
+1044	Mantenha a mana cheia.
+
+1045	Exiba os nomes de equipamentos normais, superiores e de baixa qualidade.
+1046	Exiba os nomes de equipamentos mágicos.
+1047	Exiba os nomes de equipamentos raros.
+1048	Exiba os nomes de equipamentos de conjunto.
+1049	Exiba os nomes de equipamentos únicos.
+1050	Alterne entre três perfis do personagem. Os arquivos ficam em save/loot-filters.
+1051	Ative ou desative regras e filtros de raridade. A coleta e o tamanho dos nomes são mantidos.
+1052	Recarregue o perfil após editar seu arquivo de texto.
+1053	Escolha a regra a editar. Números menores têm prioridade.
+1054	Corresponda ao número exato de engastes.
+
+1055	Mostre, oculte ou destaque os nomes correspondentes. Em LAN, o efeito é local.
+1056	Escolha um tipo de item. Poção inclui poções de rejuvenescimento.
+1057	Escolha uma raridade. Para ocultar poções, selecione Poção ou Rejuvenescimento.
+1058	Escolha bases normais, excepcionais ou de elite.
+1059	Filtre itens empilháveis, pilhas com vários itens ou saque que cabe em uma pilha do inventário.
+1060	Abra as configurações de vídeo, som, controles, jogo, saque e interface.
+1061	Ajuste o minimapa, as dicas e as informações na tela.
+1062	Consulte as receitas do Cubo Horádrico.
+1063	Oculte os indicadores de saque sob ataque. Ainda é possível coletar itens.
+
+1064	Abra as configurações do mundo. No multijogador, o anfitrião as define.
+1065	Altere a velocidade de caminhada de jogadores e monstros.
+1066	Altere a velocidade de corrida de jogadores e monstros.
+1067	Corra sem gastar vigor. Poções de vigor deixam de cair.
+1068	Itens caem identificados e pergaminhos de identificação deixam de aparecer.
+1069	Durante os testes, o dano não mata seu personagem.
+1070	Armas e armaduras se desgastam. Ferreiros podem repará-las.
+1071	Ativo: pergaminhos empilham e comerciantes ocultam tomos. Inativo: pergaminhos vão para os tomos correspondentes à venda.
+
+1072	MAPEAMENTO DE BOTÕES
+1073	Restaurar padrões
+1074	Pressione um botão
+1075	Pressione outro botão. Direcional para a esquerda: cancelar
+1076	Cima/baixo: escolher    A: mudar    B: voltar
+1077	Esquerda/direita: trocar aba    B: voltar
+1078	ESCOLHER PERSONAGEM
+1079	NOMEIE SEU PERSONAGEM
+1080	Esquerda/direita: classe     A: nome     B: voltar
+1081	Cima/baixo: navegar     A: escolher     X: excluir     B: voltar
+1082	EXCLUIR
+1083	CRIAR
+1084	Partilhado %d
+1085	Baú %d
+
+1086	JOGADOR %d
+1087	ESPAÇO %d
+1088	Salvar
+1089	Apag.
+1090	Espaço
+1091	Interagir / Habilidade A
+1092	Voltar / Habilidade B
+1093	Soltar / Habilidade X
+1094	Habilidade Y
+1095	Poção de cura
+1096	Poção de vigor
+1097	Trocar conjunto de armas
+
+1098	Y: Editar
+1099	2 a 15 caracteres     A: escolher     B: classe
+
+1100	Portal da cidade
+1101	Sem pergaminhos de portal
+1102	Trocar conjunto de habilidades
+1103	Espaços primários
+1104	Espaços secundários
+1105	%s   Pressione %s para trocar
+
+1106	TROCA DE ESPAÇOS
+1107	Segurar
+1108	Alternar
+1109	%s   Segure %s para os espaços secundários
+1110	Segurar: solte para voltar aos espaços primários. Alternar: pressione de novo para voltar.
+
+1111	COOPERATIVO LOCAL
+1112	TRÊS JOGADORES
+1113	QUATRO JOGADORES
+1114	JOGADOR %d – ESCOLHA O PERSONAGEM
+1115	MENU DO JOGADOR
+1116	Até 8 jogadores no total, com até 4 nesta tela.
+1117	Guarde o item que está segurando antes de sair
+1118	Não foi possível salvar seu personagem
+1119	JOGADOR %d - PRESSIONE UM BOTÃO PARA ENTRAR
+1120	Enter: teclado e mouse
+1121	Reconectar controle
+1122	PERDER OURO AO MORRER
+1123	EQUIPAMENTO NO CORPO
+1124	PERDER EXPERIÊNCIA AO MORRER
+1125	A: Recuperar corpo
+1126	A: Mover   X: Vender   RB: Largar   Start: Loja
+1127	X: Vender item na mão   Start: Inventário
+1128	LB: Abas   B: Voltar
+1129	REPOR POÇÕES
+1130	Mesmo nível
+1131	Mais forte
+1132	Repõe uma poção por espaço a cada 10 segundos, ou todas após 30 segundos fora de combate. Mais forte usa o melhor nível do mesmo tipo. Mesmo nível segue a última escolha manual. Preencha espaços vazios à mão.
+1133	Ativado aplica as regras originais de Diablo II. Podes perder ouro no Normal. A solo, o ouro do baú e 500 de ouro transportado por nível estão protegidos.
+1134	Ativado aplica as regras originais de Diablo II. O equipamento usado fica no cadáver e pode ser recuperado.
+1135	Ativado aplica as regras originais de Diablo II. Não se perde XP no Normal. Pesadelo custa 5 por cento e Inferno 10 por cento da XP necessária para o nível seguinte.
+1136	Confirmar à direita

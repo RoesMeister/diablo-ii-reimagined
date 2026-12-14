@@ -59,10 +59,25 @@ static int a3_orb_smashed(void)
     return party_max(offsetof(Player, will_q)) >= 3;
 }
 
+static int a3_part_stashed(const Player *p, const char *code)
+{
+    /* A guest's progress must not depend on items in the host's stash. */
+    if (s_net_local && p != &s_pl[0])
+        return 0;
+    for (int tab = 0; tab < STASH_TABS; tab++)
+        for (int i = 0; i < p->stash_count[tab]; i++) {
+            const ItemType *type = p->stash[tab][i].type;
+            if (type && strcmp(type->code, code) == 0)
+                return 1;
+        }
+    return 0;
+}
+
 /* ¿Le falta esa parte de Khalim? (no la tiene, ni la Voluntad, ni rompió el Orbe) */
 static int a3_needs_part(const Player *p, const char *code)
 {
-    return p->will_q < 3 && !player_has(p, code) && !player_has(p, "qf2");
+    return p->will_q < 3 && !player_has(p, code) && !a3_part_stashed(p, code) &&
+           !player_has(p, "qf2") && !a3_part_stashed(p, "qf2");
 }
 
 /* Las que el registro pide ahora (qstsa3q11...) */
@@ -80,10 +95,19 @@ static const char *quest_goal3(const Player *p, int q, int *state)
             return (p->a3_flags & A3F_GM) ? "qstsa3q21a" : "qstsa3q21";
         if (player_has(p, "qf2"))
             return "qstsa3q26";
-        if (player_has(p, "qey") && player_has(p, "qbr") && player_has(p, "qhr") && player_has(p, "qf1"))
-            return "qstsa3q25";
-        return !player_has(p, "qey") ? "qstsa3q21" : !player_has(p, "qbr") ? "qstsa3q22" : !player_has(p, "qf1") ? "qstsa3q23"
-                                                                                                                  : "qstsa3q24";
+        if (a3_part_stashed(p, "qf2"))
+            return "Take Khalim's Will from your stash and use it to destroy the Compelling Orb.";
+        static const char *const parts[] = { "qey", "qbr", "qf1", "qhr" };
+        static const char *const goals[] = { "qstsa3q21", "qstsa3q22", "qstsa3q23", "qstsa3q24" };
+        int stored = 0;
+        for (int i = 0; i < 4; i++) {
+            if (player_has(p, parts[i]))
+                continue;
+            if (!a3_part_stashed(p, parts[i]))
+                return goals[i];
+            stored = 1;
+        }
+        return stored ? "Take Khalim's parts from your stash and combine them in the Horadric Cube." : "qstsa3q25";
     }
     case 2: /* la Gidbinn */
         *state = p->blade_q >= 3 ? 2 : p->blade_q > 0 ? 1 : 0;

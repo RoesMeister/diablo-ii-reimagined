@@ -25,6 +25,7 @@ LIT = r'"((?:[^"\\\n]|\\.)*)"'
 SPEC = re.compile(r'%[-+ #0]*(\d+|\*)?(\.(\d+|\*))?(hh|h|ll|l|z|j|t|L)?([diouxXeEfgGcspn%])')
 # idioma -> (archivo .inc, nombre)
 LANGS = {
+    'es_mx': 'español de Latinoamérica',
     'es_es': 'español de España', 'de': 'alemán', 'fr': 'francés', 'it': 'italiano', 'pt': 'portugués de Brasil',
     'pl': 'polaco', 'ru': 'ruso', 'ja': 'japonés', 'ko': 'coreano', 'zh_cn': 'chino simplificado',
     'zh_tw': 'chino tradicional',

@@ -70,7 +70,7 @@ static int cow_recipe_scrolls(const Player *p)
         const char *code = p->cube[k].type ? p->cube[k].type->code : "";
         if (strcmp(code, "leg") == 0)
             leg = k;
-        else if (strcmp(code, "tsc") == 0)
+        else if (items_scroll_kind(p->cube[k].type) == 1)
             tsc = k;
     }
     return leg >= 0 && tsc >= 0 ? tsc : -1;
@@ -84,7 +84,9 @@ static int cow_recipe(Player *p)
     if (tsc < 0)
         return 0;
     const char *why = NULL;
-    if (s_cow_open)
+    if (p->cube[tsc].amount < TP_STACK)
+        why = "Use a full Town Portal tome or a full stack of Town Portal scrolls";
+    else if (s_cow_open)
         why = "El portal ya se abrió en esta partida";
     else if (p->cow_king)
         why = "Ya mataste al Rey Vaca: el portal no se abre más";
@@ -104,10 +106,7 @@ static int cow_recipe(Player *p)
         x = p->x;
         y = p->y;
     }
-    if (p->cube[tsc].amount > 1)
-        p->cube[tsc].amount--;
-    else
-        cube_remove(p, tsc);
+    cube_remove(p, tsc);
     for (int k = 0; k < p->cube_count; k++)
         if (strcmp(p->cube[k].type->code, "leg") == 0) {
             cube_remove(p, k);

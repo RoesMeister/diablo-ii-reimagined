@@ -158,6 +158,13 @@ void ui_frame_part(const char *path, int frame, int x, int y, int sx, int sy, in
         fb_blit_spans_part(f->pixels, f->spans, f->width, sx, sy, w, h, x, y);
 }
 
+void ui_frame_stretch_strip(const char *path, int frame, int x, int y, int sx, int w, int dw)
+{
+    const SpriteFrame *f = frame_of(path, frame);
+    if (f && sx >= 0 && w > 0 && sx + w <= f->width && dw > 0)
+        fb_blit_scaled_region(f->pixels + sx, f->width, w, f->height, x, y, dw, f->height, -1);
+}
+
 /* Los pedazos de una fila miden lo que el más ancho de su columna y los de
    una columna lo que el más alto de su fila (256, salvo los del borde) */
 void ui_grid(const char *path, int first, int count, int cols, int x, int y)
@@ -220,10 +227,25 @@ void ui_loading(int step, int steps)
     int frames = ui_frame_count("loading/loadingscreen_blank");
     int f = steps > 1 ? step * (frames - 1) / (steps - 1) : frames - 1;
     f = f < 0 ? 0 : f >= frames ? frames - 1 : f;
+    const SpriteFrame *frame = frame_of("loading/loadingscreen_blank", f);
+    if (frame && frame->width > 0 && frame->height > 0 &&
+        video_loading_frame(frame->pixels, frame->width, frame->height, g_fb.pal)) {
+        SDL_PumpEvents();
+        memcpy(g_fb.pal, saved, sizeof saved);
+        return;
+    }
     fb_fill_rect(0, 0, SCREEN_W, SCREEN_H, 0);
     int w = 256, h = 256;
     ui_frame_size("loading/loadingscreen_blank", f, &w, &h);
-    ui_frame("loading/loadingscreen_blank", f, (SCREEN_W - w) / 2, (SCREEN_H - h) / 2);
+    if (frames > 0 && w > 0 && h > 0) {
+        int dw = w * SCREEN_H / h, dh = SCREEN_H;
+        if (dw > SCREEN_W) {
+            dw = SCREEN_W;
+            dh = h * SCREEN_W / w;
+        }
+        ui_frame_scaled("loading/loadingscreen_blank", f, (SCREEN_W - dw) / 2,
+                        (SCREEN_H - dh) / 2, dw, dh, LIGHT_LEVELS - 1);
+    }
     video_present();
     SDL_PumpEvents(); /* que el sistema no lo dé por colgado mientras carga */
     memcpy(g_fb.pal, saved, sizeof saved);

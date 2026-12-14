@@ -30,6 +30,8 @@ uint64_t game_state_hash(void); /* el resumen del estado (la red compara el de t
 int  game_local_inputs(const InputState *in, PlayerInput *out);
 void game_set_frame(const PlayerInput *all);
 struct NetStart;
+struct GameplaySettings;
+struct GameplaySettings game_local_gameplay_settings(void);
 /* Antes de game_start_slots en red: lo que mandó el anfitrión (net.h), las partidas guardadas de los
    jugadores de esta máquina; llena slots y classes. game_net_started después; game_net_end al salir. */
 void game_net_begin(const struct NetStart *ns, const int *local_slots, int *slots, int *classes);
@@ -39,6 +41,7 @@ int  game_local_player(int k); /* el jugador de la partida que maneja el joystic
 int  game_num_local(void);
 void game_perf_line(char *out, size_t cap); /* D2_TICK_PERF: zonas armadas, unidades y jugadores */
 char *game_slot_text(int slot, size_t *len); /* el texto de una partida guardada (hay que liberarlo), NULL = no hay */
+char *game_pending_character_text(int slot, size_t *len);
 void game_render(float alpha);
 void game_bench_parts(char *out, size_t cap); /* el desglose del dibujo desde la última vez (y lo reinicia) */
 /* Rendimiento medido por main (cada segundo), para la opción VER RENDIMIENTO */
@@ -76,10 +79,13 @@ int  game_demo_rotation_count(void);
 
 /* Partidas guardadas: seis lugares (slot1.sav ... slot6.sav) en `dir`
    (NULL o "" = no se guarda) */
-#define SAVE_SLOTS  6
+#define SAVE_SLOTS 64
+#define CHARACTER_NAME_MAX 15
 #define NUM_CLASSES 8 /* 0 Bárbaro, 1 Amazona, 2 Hechicera, 3 Paladín, 4 Nigromante, 5 Asesina, 6 Druida, 7 Brujo */
 typedef struct {
+    char name[CHARACTER_NAME_MAX + 1];
     int used;
+    int damaged;
     int cls;
     int level;
     int gold;
@@ -96,7 +102,12 @@ const char *game_class_name(int cls);
 const char *game_class_voice(int cls); /* "barbarian", "amazon", "sorceress": sus sonidos */
 /* El personaje de la partida (con su equipo) o el de la clase, quieto en (x, y) */
 void        game_draw_slot_hero(int slot, int x, int y, int tick);
+void        game_draw_lobby_hero(int slot, int x, int y, int tick, int gesture_tick);
 void        game_draw_class_hero(int cls, int x, int y, int tick);
+enum { CREATION_IDLE, CREATION_WALK, CREATION_GESTURE };
+void        game_draw_creation_hero(int cls, int x, int y, int sector, int pose, int tick, int light);
+void        game_set_creation_name(int slot, const char *name);
+void        game_clear_creation_names(void);
 void        game_previews_changed(void); /* se borró o se creó una partida */
 
 #endif

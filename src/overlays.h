@@ -10,6 +10,7 @@ enum { OV_AT_POINT, OV_AT_UNIT, OV_AT_PLAYER };
 
 int  overlays_init(void);               /* lee overlay.txt; 0 si salió bien */
 void overlays_preload(const char *name); /* carga el gráfico ya (para no trabar al usarlo) */
+int overlays_draw_at(const char *name, int x, int y, unsigned age);
 
 /* Uno de overlay.txt sobre `at` (OV_AT_UNIT: el monstruo `id`, OV_AT_PLAYER:
    el jugador `id`, OV_AT_POINT: el punto x, y). Con `ticks` > 0 se repite

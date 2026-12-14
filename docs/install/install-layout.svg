@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="324" viewBox="0 0 900 324" role="img" aria-labelledby="title">
+<title id="title">Folder layout for handheld and Windows installations</title>
+<rect width="900" height="324" rx="14" fill="#17181d"/>
+<g fill="#ceb585" font-family="Segoe UI, sans-serif" font-size="23" font-weight="bold">
+<text x="30" y="49">PortMaster handheld</text><text x="450" y="49">Windows PC</text>
+</g>
+<g fill="#24262e"><rect x="30" y="70" width="382" height="226" rx="9"/><rect x="450" y="70" width="420" height="226" rx="9"/></g>
+<g fill="#f3eadc" font-family="Consolas, monospace" font-size="18">
+<text x="50" y="106">ports/</text><text x="72" y="136">Diablo II.sh</text><text x="72" y="166">diablo-ii/</text><text x="94" y="196">data/</text><text x="116" y="226">global/</text><text x="116" y="252">local/</text><text x="116" y="278">hd/</text>
+<text x="470" y="106">Diablo II Reimagined/</text><text x="492" y="136">Diablo II Reimagined.exe</text><text x="492" y="166">SDL2.dll</text><text x="492" y="196">data/</text><text x="514" y="226">global/</text><text x="514" y="252">local/</text><text x="514" y="278">hd/</text>
+</g></svg>

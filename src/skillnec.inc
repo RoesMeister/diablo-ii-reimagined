@@ -398,6 +398,7 @@ static int nec_summon(Player *p, const SkillDef *s, int lvl)
         for (int k = 0; k < NEC_PETS; k++)
             if (p->pet_kind[k] == PK_GOLEM)
                 nec_pet_drop(p, k);
+    ps.formation = kind == PK_SKELETON || kind == PK_MAGE;
     int slot = nec_pet_slot(p, kind, most);
     if (slot < 0)
         return 0;

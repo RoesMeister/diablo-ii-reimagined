@@ -758,7 +758,7 @@ static int nav_step(BotNav *n, const Map *m, uint32_t tick, float px, float py, 
         n->have_goal = 0; /* se desvió: se busca de nuevo desde acá */
     }
     float g0x = x - reach, g0y = y - reach, g1x = x + reach, g1y = y + reach;
-    int box_a = cur, box_b = dest, box_c = -1, use = 0, walk_in = 0;
+    int box_a = cur, box_b = dest, box_c = -1, use = 0;
     const Warp *use_warp = NULL;
     /* Cerca de un pasillo, la búsqueda también entra a la zona vecina: en la
        selva del Acto 3 el camino de un lado al otro del borde puede dar la
@@ -815,14 +815,10 @@ static int nav_step(BotNav *n, const Map *m, uint32_t tick, float px, float py, 
                     float cx = (w->x0 + w->x1) / 2, cy = (w->y0 + w->y1) / 2;
                     g0x = cx - 1.5f, g0y = cy - 1.5f, g1x = cx + 1.5f, g1y = cy + 1.5f;
                     use = 1;
-                } else if (w->margin > 0) { /* la escalera: dentro de su margen y usarla */
-                    float mg = w->margin - 0.3f;
+                } else { /* Cave entrances and stairs both use the action button. */
+                    float mg = (w->margin > 0 ? w->margin : 3.0f) - 0.3f;
                     g0x = w->x0 - mg, g0y = w->y0 - mg, g1x = w->x1 + mg, g1y = w->y1 + mg;
                     use = 1;
-                } else { /* la boca de la cueva: entrar caminando */
-                    float t = WARP_TOUCH * 0.5f;
-                    g0x = w->x0 - t, g0y = w->y0 - t, g1x = w->x1 + t, g1y = w->y1 + t;
-                    walk_in = 1;
                 }
             }
             if (!found)
@@ -841,12 +837,7 @@ static int nav_step(BotNav *n, const Map *m, uint32_t tick, float px, float py, 
             *dy = (use_warp->y0 + use_warp->y1) / 2 - py;
             return BOT_MOVING;
         }
-        if (!walk_in)
-            return BOT_ARRIVED;
-        /* Encima de la entrada y no saltó (recién llegó por ella): seguir al medio */
-        *dx = (g0x + g1x) / 2 - px;
-        *dy = (g0y + g1y) / 2 - py;
-        return BOT_MOVING;
+        return BOT_ARRIVED;
     }
 
     /* Buscar de nuevo si cambió el destino o las zonas, cada tanto, o si

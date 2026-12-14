@@ -206,6 +206,29 @@ void overlays_clear(void)
         s_ov[i].def = -1;
 }
 
+static int draw_overlay(OverlayDef *def, int x, int y, unsigned age)
+{
+    const Sprite *sp = def_sprite(def);
+    if (!sp || sp->frames_per_dir <= 0)
+        return 0;
+    int frame = ((uint64_t)age * def->anim_rate / 16) % sp->frames_per_dir;
+    const SpriteFrame *f = sprite_frame(sp, 0, frame);
+    if (!f || !f->pixels)
+        return 0;
+    int px = x + f->off_x, py = y + f->off_y;
+    if (def->trans)
+        fb_blit_blend_spans(f->pixels, f->spans, f->width, f->height, px, py, BLEND_ADD);
+    else
+        fb_blit(f->pixels, f->width, f->height, px, py);
+    return 1;
+}
+
+int overlays_draw_at(const char *name, int x, int y, unsigned age)
+{
+    int def = find_def(name);
+    return def >= 0 && draw_overlay(&s_defs[def], x, y, age);
+}
+
 static void draw_pass(float cam_x, float cam_y, OverlayPos pos, int back)
 {
     for (int i = 0; i < MAX_OVERLAYS; i++) {
@@ -223,21 +246,10 @@ static void draw_pass(float cam_x, float cam_y, OverlayPos pos, int back)
             o->x = x;
             o->y = y;
         }
-        const Sprite *sp = def_sprite(&s_defs[o->def]);
-        if (!sp || sp->frames_per_dir <= 0)
-            continue;
-        int frame = (o->age * s_defs[o->def].anim_rate / 16) % sp->frames_per_dir;
-        const SpriteFrame *f = sprite_frame(sp, 0, frame);
-        if (!f->pixels)
-            continue;
         float sx, sy;
         iso_to_screen(x, y, &sx, &sy);
-        int px = SCREEN_W / 2 + (int)lroundf(sx - cam_x) + f->off_x;
-        int py = SCREEN_H / 2 + (int)lroundf(sy - cam_y) + f->off_y;
-        if (s_defs[o->def].trans)
-            fb_blit_blend_spans(f->pixels, f->spans, f->width, f->height, px, py, BLEND_ADD);
-        else
-            fb_blit(f->pixels, f->width, f->height, px, py);
+        draw_overlay(&s_defs[o->def], SCREEN_W / 2 + (int)lroundf(sx - cam_x),
+                     SCREEN_H / 2 + (int)lroundf(sy - cam_y), o->age);
     }
 }
 

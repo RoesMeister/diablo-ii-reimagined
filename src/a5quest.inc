@@ -54,7 +54,12 @@ enum { A5F_Q1_TOLD = 32, A5F_Q2_TOLD = 64, A5F_Q3_TOLD = 128, A5F_Q5_TOLD = 256 
 static float s_a5_hell_x[3] = { -1, -1, -1 }, s_a5_hell_y[3];
 
 /* Lo de esta partida */
-static float s_a5_doors[3][2]; /* las puertas de las prisiones ya rotas (su lugar) */
+enum { A5_PRISONERS = 5, A5_PRISON_MARKER = 58, A5_ESCAPE_TIMEOUT = 12 * TICK_RATE };
+typedef struct {
+    float x, y, portal_x, portal_y;
+    int zone, portal, prisoners[A5_PRISONERS], count, ticks;
+} A5PrisonEscape;
+static A5PrisonEscape s_a5_doors[3];
 static int   s_a5_ndoors;
 static int   s_a5_shenk = -1, s_a5_nihl = -1, s_a5_baal = -1; /* sus unidades (-1 = no se sabe) */
 static int   s_a5_ancient[3] = { -1, -1, -1 };
@@ -221,9 +226,100 @@ static int a5_marker(const char *cls, int z, float *x, float *y)
 static int a5_door_broken(float x, float y)
 {
     for (int k = 0; k < s_a5_ndoors; k++)
-        if (fabsf(s_a5_doors[k][0] - x) < 3.0f && fabsf(s_a5_doors[k][1] - y) < 3.0f)
+        if (fabsf(s_a5_doors[k].x - x) < 3.0f && fabsf(s_a5_doors[k].y - y) < 3.0f)
             return 1;
     return 0;
+}
+
+/* The cage's CagedWussie1 preset is an invisible DS1 marker. Invisible
+   presets are deliberately not spawned as units. */
+static const MapObject *a5_prison_marker(int zone, float x, float y)
+{
+    const MapObject *best = NULL;
+    float nearest = 225.0f;
+    for (int i = 0; i < s_map.num_objects; i++) {
+        const MapObject *o = &s_map.objects[i];
+        if (o->act != 5 || o->type != 2 || o->id != A5_PRISON_MARKER ||
+            world_zone_at(&s_map, o->x, o->y) != zone)
+            continue;
+        float dx = o->x - x, dy = o->y - y, distance = dx * dx + dy * dy;
+        if (distance < nearest) {
+            nearest = distance;
+            best = o;
+        }
+    }
+    return best;
+}
+
+static int a5_escape_unit(int unit, int zone, const char *name)
+{
+    return unit >= 0 && unit < units_count() && units_zone(unit) == zone &&
+           strcmp(units_id(unit), name) == 0;
+}
+
+static void a5_start_prison_escape(A5PrisonEscape *escape, int zone, float x, float y)
+{
+    *escape = (A5PrisonEscape){ .x = x, .y = y, .portal_x = x + 2.0f, .portal_y = y,
+                                .zone = zone, .portal = -1 };
+    const MapObject *marker = a5_prison_marker(zone, x, y);
+    if (!marker)
+        return;
+    int ids[A5_PRISONERS * 3];
+    int count = units_find_all("act5pow", ids, A5_PRISONERS * 3);
+    for (int i = 0; i < count && escape->count < A5_PRISONERS; i++) {
+        float px, py;
+        if (units_zone(ids[i]) != zone)
+            continue;
+        units_position(ids[i], 1.0f, &px, &py);
+        float dx = px - marker->x, dy = py - marker->y;
+        if (dx * dx + dy * dy <= 36.0f)
+            escape->prisoners[escape->count++] = ids[i];
+    }
+    if (!escape->count)
+        return;
+    units_zone_begin(zone);
+    escape->portal = units_spawn_object("CainPortal", escape->portal_x, escape->portal_y, "on");
+    units_zone_end();
+    escape->ticks = 1;
+}
+
+static void a5_prison_escapes_tick(void)
+{
+    for (int d = 0; d < s_a5_ndoors; d++) {
+        A5PrisonEscape *escape = &s_a5_doors[d];
+        if (!escape->ticks)
+            continue;
+        if (!world_zone_loaded(escape->zone)) {
+            escape->ticks = 0;
+            continue;
+        }
+        int remaining = 0;
+        for (int i = 0; i < escape->count; i++) {
+            int unit = escape->prisoners[i];
+            if (!a5_escape_unit(unit, escape->zone, "act5pow"))
+                continue;
+            int leave_tick = 1 + i * (TICK_RATE / 4);
+            if (escape->ticks == leave_tick)
+                units_walk_to(unit, escape->portal_x, escape->portal_y);
+            float x, y;
+            units_position(unit, 1.0f, &x, &y);
+            float dx = x - escape->portal_x, dy = y - escape->portal_y;
+            if ((escape->ticks > leave_tick && dx * dx + dy * dy <= 2.25f) ||
+                escape->ticks >= A5_ESCAPE_TIMEOUT) {
+                units_remove(unit);
+                escape->prisoners[i] = -1;
+            } else {
+                remaining++;
+            }
+        }
+        if (remaining) {
+            escape->ticks++;
+        } else {
+            if (a5_escape_unit(escape->portal, escape->zone, "CainPortal"))
+                units_remove(escape->portal);
+            escape->ticks = 0;
+        }
+    }
 }
 
 /* El portal rojo de Anya (ACT5Q4_AnyaOpenPortal: a su lado) y el de vuelta en el templo */
@@ -675,15 +771,20 @@ static void a5_zone_loaded(int z)
             if (units_zone(ids[i]) == z && (a5_door_broken(x, y) || rescue >= 2))
                 units_play_death(ids[i]);
         }
-        n = units_find_all("CagedWussie1", ids, 8);
         for (int i = 0; i < n && rescue < 2; i++) {
-            units_position(ids[i], 1.0f, &x, &y);
-            if (units_zone(ids[i]) != z || a5_door_broken(x, y))
+            if (units_zone(ids[i]) != z)
                 continue;
-            const Level *lv = world_level_at(x, y);
+            units_position(ids[i], 1.0f, &x, &y);
+            if (a5_door_broken(x, y))
+                continue;
+            const MapObject *marker = a5_prison_marker(z, x, y);
+            if (!marker)
+                continue;
+            const Level *lv = world_level_at(marker->x, marker->y);
             units_zone_begin(z);
-            for (int k = 0; k < 5; k++)
-                units_spawn_neutral("act5pow", x + (float)(k % 3 - 1) * 1.5f, y + (float)(k / 3) * 1.5f, lv ? lv->mon_level : 25);
+            for (int k = 0; k < A5_PRISONERS; k++)
+                units_spawn_neutral("act5pow", marker->x + (float)(k % 3 - 1) * 1.5f,
+                                    marker->y + (float)(k / 3) * 1.5f, lv ? lv->mon_level : 25);
             units_zone_end();
         }
     }
@@ -772,32 +873,16 @@ static void a5_quest_tick(void)
         quest_banner("Shenk murió: hablá con Larzuk", "music_quest_shenk");
         save_party();
     }
-    /* Las puertas de las prisiones: al romperse sale un portal al lado de la puerta (OBJECT_CAINPORTAL, a
-       2 subtiles: ACT5Q2_UpdateQuestState) y los presos de adentro (a menos de 15) caminan hasta él y se
-       van (Fn131_Wussie). Se cuentan al romper la puerta: si la zona se desarma antes de que lleguen, no
-       se pierden. */
+    /* The rescue is credited when the door breaks. The prisoners then
+       walk to the portal even though the quest progress is already saved. */
     n = units_find_all("prisondoor", ids, 8);
-    for (int i = 0; i < n && s_a5_ndoors < 3; i++) {
+    for (int i = 0; i < n && s_a5_ndoors < 3 && party_max(offsetof(Player, rescue_q)) < 2; i++) {
         if (!units_is_corpse(ids[i]))
             continue;
         units_position(ids[i], 1.0f, &x, &y);
         if (a5_door_broken(x, y))
             continue;
-        s_a5_doors[s_a5_ndoors][0] = x;
-        s_a5_doors[s_a5_ndoors][1] = y;
-        s_a5_ndoors++;
-        int freed = 0, pows[16], np = units_find_all("act5pow", pows, 16);
-        units_zone_begin(units_zone(ids[i]));
-        units_spawn_object("CainPortal", x + 2.0f, y, "on");
-        units_zone_end();
-        for (int k = 0; k < np; k++) {
-            float px, py;
-            units_position(pows[k], 1.0f, &px, &py);
-            if ((px - x) * (px - x) + (py - y) * (py - y) < 225.0f) {
-                units_walk_to(pows[k], x + 2.0f, y);
-                freed++;
-            }
-        }
+        a5_start_prison_escape(&s_a5_doors[s_a5_ndoors++], units_zone(ids[i]), x, y);
         for (int j = 0; j < s_num_players; j++) {
             s_pl[j].rescued = s_pl[j].rescued + 5 > 15 ? 15 : s_pl[j].rescued + 5;
             if (s_pl[j].rescue_q == 1 && s_pl[j].rescued >= 15)
@@ -807,21 +892,10 @@ static void a5_quest_tick(void)
         snprintf(msg, sizeof msg, s_pl[0].rescued >= 15 ? tr("Liberaste a los 15 soldados: hablá con Qual-Kehk") : tr("Liberaste a %d soldados"),
                  s_pl[0].rescued);
         quest_banner(msg, NULL);
-        (void)freed;
         save_party();
     }
-    /* Los presos que llegaron a su portal (a menos de 4) se van */
-    if (s_a5_ndoors > 0 && (n = units_find_all("act5pow", ids, 8)) > 0)
-        for (int k = n - 1; k >= 0; k--) {
-            units_position(ids[k], 1.0f, &x, &y);
-            for (int d = 0; d < s_a5_ndoors; d++) {
-                float dx = x - (s_a5_doors[d][0] + 2.0f), dy = y - s_a5_doors[d][1];
-                if (dx * dx + dy * dy < 16.0f) {
-                    units_remove(ids[k]);
-                    break;
-                }
-            }
-        }
+    a5_prison_escapes_tick();
+
     /* Nihlathak */
     if (a5_still(s_a5_nihl, "Nihlathak Boss") && units_is_corpse(s_a5_nihl)) {
         s_a5_nihl = -1;

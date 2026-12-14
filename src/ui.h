@@ -24,6 +24,7 @@ void ui_frame_rotated(const char *path, int frame, int cx, int cy, int size, flo
 void ui_frame_rows(const char *path, int frame, int x, int y, int from_y);
 /* Solo el rectángulo (sx, sy, w, h) del cuadro, dibujado con su esquina en (x, y) */
 void ui_frame_part(const char *path, int frame, int x, int y, int sx, int sy, int w, int h);
+void ui_frame_stretch_strip(const char *path, int frame, int x, int y, int sx, int w, int dw);
 /* `count` cuadros desde `first`, puestos en una grilla de `cols` columnas */
 void ui_grid(const char *path, int first, int count, int cols, int x, int y);
 int  ui_frame_size(const char *path, int frame, int *w, int *h); /* 0 si no existe */

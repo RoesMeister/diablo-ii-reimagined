@@ -75,6 +75,17 @@ static uint32_t s_rng = 0x2545F491u;
 static int   s_num_listeners;
 static float s_lx[4], s_ly[4];
 static int   s_sfx_volume = 7, s_music_volume = 6;
+static int   s_voice_volume = -1; /* Existing settings inherit the effects volume. */
+
+void audio_set_voice_volume(int volume)
+{
+    s_voice_volume = volume < 0 ? -1 : volume > 10 ? 10 : volume;
+}
+
+int audio_get_voice_volume(void)
+{
+    return s_voice_volume < 0 ? s_sfx_volume : s_voice_volume;
+}
 
 /* Lo que se lee de a pedazos mientras suena: la música y la voz de los NPC.
    El mezclador usa f, loop, gain y target; audio_tick maneja el resto. */
@@ -106,6 +117,9 @@ static float   s_acc[MIX_MAX * 2];
 static int16_t      s_movie_ring[MOVIE_RING * 2];
 static volatile int s_movie_on;
 static int          s_movie_read, s_movie_write; /* cuadros (el anillo nunca se llena del todo) */
+enum { RECORD_AUDIO_RING = AUDIO_RATE / 2 };
+static int16_t s_record_audio[RECORD_AUDIO_RING * 2];
+static int s_record_audio_active, s_record_audio_read, s_record_audio_count;
 
 static uint32_t rnd(void)
 {
@@ -250,6 +264,44 @@ static void callback(void *ud, Uint8 *stream, int len)
 {
     (void)ud;
     mix((int16_t *)stream, len / 4);
+    if (s_record_audio_active) {
+        int frames = len / 4, room = RECORD_AUDIO_RING - s_record_audio_count;
+        if (frames > room)
+            frames = room;
+        int tail = (s_record_audio_read + s_record_audio_count) % RECORD_AUDIO_RING;
+        int first = frames < RECORD_AUDIO_RING - tail ? frames : RECORD_AUDIO_RING - tail;
+        memcpy(s_record_audio + 2 * tail, stream, (size_t)first * 4);
+        memcpy(s_record_audio, stream + first * 4, (size_t)(frames - first) * 4);
+        s_record_audio_count += frames;
+    }
+}
+
+void audio_record_start(void)
+{
+    lock();
+    s_record_audio_read = s_record_audio_count = 0;
+    s_record_audio_active = 1;
+    unlock();
+}
+
+void audio_record_stop(void)
+{
+    lock();
+    s_record_audio_active = 0;
+    unlock();
+}
+
+void audio_record_read(int16_t *samples, int frames)
+{
+    lock();
+    int take = frames < s_record_audio_count ? frames : s_record_audio_count;
+    int first = take < RECORD_AUDIO_RING - s_record_audio_read ? take : RECORD_AUDIO_RING - s_record_audio_read;
+    memcpy(samples, s_record_audio + 2 * s_record_audio_read, (size_t)first * 4);
+    memcpy(samples + 2 * first, s_record_audio, (size_t)(take - first) * 4);
+    s_record_audio_read = (s_record_audio_read + take) % RECORD_AUDIO_RING;
+    s_record_audio_count -= take;
+    unlock();
+    memset(samples + 2 * take, 0, (size_t)(frames - take) * 4);
 }
 
 int audio_movie_begin(void)
@@ -911,7 +963,7 @@ int audio_voice(const char *path)
     s_voice_st.f = f;
     s_voice_st.loop = 0;
     s_voice_st.ended = 0;
-    s_voice_st.gain = s_voice_st.target = (float)s_sfx_volume / 10.0f;
+    s_voice_st.gain = s_voice_st.target = (float)audio_get_voice_volume() / 10.0f;
     unlock();
     flac_close(old);
     return ticks;
@@ -980,10 +1032,10 @@ void audio_tick(void)
     if (++s_clock % TICK_RATE == 0)
         trim_samples();
 
-    /* Voz: sigue el volumen de los efectos; al terminar se cierra */
+    /* Close the dialogue stream once playback finishes. */
     lock();
     int voice_done = s_voice_st.f && s_voice_st.ended;
-    s_voice_st.target = (float)s_sfx_volume / 10.0f;
+    s_voice_st.target = (float)audio_get_voice_volume() / 10.0f;
     unlock();
     if (voice_done)
         audio_voice_stop();

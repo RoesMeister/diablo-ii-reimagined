@@ -172,6 +172,7 @@ void map_fill_floor(Map *m, const char *dt1_path, int style, int seq, int x0, in
 /* Igual, con las marcas de la celda para sus 25 subtiles (COLL_*: el
    bUnwalkable de la baldosa es COLL_WALL) */
 void map_fill_floor_coll(Map *m, const char *dt1_path, int style, int seq, uint8_t coll, int x0, int y0, int w, int h);
+void map_fill_floor_gaps(Map *m, const char *dt1_path, int style, int seq, uint8_t coll, int x0, int y0, int w, int h);
 
 /* Calcula las colisiones de los pedazos de la zona; va después de estampar */
 void map_build_collision(Map *m, int zone);
@@ -187,6 +188,7 @@ int  map_load(Map *m, const char *ds1_path);
 
 void map_free(Map *m);
 uint16_t map_coll(const Map *m, int sx, int sy);        /* los COLL_* del subtile (fuera del mapa: COLL_MASK_INVALID) */
+void map_dt1_path(const char *ds1_ref, char *out, size_t cap);
 int  map_blocked(const Map *m, int sx, int sy);          /* para caminar (COLL_MASK_PLAYER_PATH) */
 /* El cuadrado de la distancia del punto (x, y) al subtile más cercano que
    no se camina o que tapa el grosor de una pared (COLL_VOLUME), hasta

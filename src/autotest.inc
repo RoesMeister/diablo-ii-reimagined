@@ -1860,7 +1860,7 @@ void game_autotest_close_ui(void)
         p->stash_open = p->chat_open = p->map_open = p->inv_page = 0;
         p->reading = NULL;
     }
-    s_paused = s_controls_open = s_guide_open = 0;
+    s_pause->paused = s_pause->controls_open = s_pause->guide_open = 0;
 }
 
 int game_autotest_input(InputState *in, double last_tick_ms)

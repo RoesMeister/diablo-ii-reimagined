@@ -871,12 +871,28 @@ int skill_calc(const SkillDef *s, int which, int lvl, const SkillCtx *c)
     return skill_has(s, which) ? skill_eval(s, s->formula[which], lvl, c) : 0;
 }
 
+static void skill_elem_scaled(const SkillDef *s, int lvl, const SkillCtx *c, int shift, int frames, int mastery,
+                              int *min, int *max)
+{
+    int lo, hi;
+    by_level(lvl, s->emin, s->emax, s->eminlev, s->emaxlev, 5, &lo, &hi);
+    int64_t scale = (int64_t)1 << shift;
+    int pct = 100 + skill_calc(s, SC_EDMGSYM, lvl, c);
+    int64_t low = (int64_t)lo * scale * pct / 100;
+    int64_t high = (int64_t)hi * scale * pct / 100;
+    *min = (int)(low * (100 + mastery) / 100 * frames / 256);
+    *max = (int)(high * (100 + mastery) / 100 * frames / 256);
+}
+
+void skill_elem_mastery(const SkillDef *s, int lvl, const SkillCtx *c, int mastery, int *min, int *max)
+{
+    /* Zero-shift callers use raw poison rate units; keep that interface. */
+    skill_elem_scaled(s, lvl, c, s->hitshift > 0 ? s->hitshift : 8, 1, mastery, min, max);
+}
+
 void skill_elem_syn(const SkillDef *s, int lvl, const SkillCtx *c, int *min, int *max)
 {
-    skill_elem(s, lvl, min, max);
-    int pct = skill_calc(s, SC_EDMGSYM, lvl, c);
-    *min = *min * (100 + pct) / 100;
-    *max = *max * (100 + pct) / 100;
+    skill_elem_mastery(s, lvl, c, 0, min, max);
 }
 
 int skill_elen_syn(const SkillDef *s, int lvl, const SkillCtx *c)
@@ -894,21 +910,18 @@ void skill_phys_syn(const SkillDef *s, int lvl, const SkillCtx *c, int *min, int
 
 void skill_elem_rate(const SkillDef *s, int lvl, const SkillCtx *c, int frames, int *min, int *max)
 {
-    int lo, hi;
-    by_level(lvl, s->emin, s->emax, s->eminlev, s->emaxlev, 5, &lo, &hi);
-    int shift = s->hitshift > 0 ? s->hitshift : 8, pct = skill_calc(s, SC_EDMGSYM, lvl, c);
-    *min = (int)((int64_t)(lo << shift) * frames / 256 * (100 + pct) / 100);
-    *max = (int)((int64_t)(hi << shift) * frames / 256 * (100 + pct) / 100);
+    skill_elem_scaled(s, lvl, c, s->hitshift, frames, 0, min, max);
     if (*max < *min)
         *max = *min;
 }
 
 void skill_poison_syn(const SkillDef *s, int lvl, const SkillCtx *c, int *min, int *max)
 {
-    skill_poison_total(s, lvl, min, max);
-    int pct = skill_calc(s, SC_EDMGSYM, lvl, c);
-    *min = *min * (100 + pct) / 100;
-    *max = *max * (100 + pct) / 100;
+    skill_elem_scaled(s, lvl, c, s->hitshift, skill_elen(s, lvl), 0, min, max);
+    if (*min < 1)
+        *min = 1;
+    if (*max < *min)
+        *max = *min;
 }
 
 const char *skill_effect_text(const SkillDef *s, int lvl, const SkillCtx *c, char *buf, size_t cap)

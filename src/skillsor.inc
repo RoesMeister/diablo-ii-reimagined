@@ -78,10 +78,7 @@ static int mastery_pct(const Player *p, int elem)
 static void spell_damage(const Player *p, const SkillDef *s, int lvl, int elem, int *lo, int *hi)
 {
     SkillCtx c = pctx(p);
-    skill_elem_syn(s, lvl, &c, lo, hi);
-    int pct = mastery_pct(p, elem);
-    *lo = *lo * (100 + pct) / 100;
-    *hi = *hi * (100 + pct) / 100;
+    skill_elem_mastery(s, lvl, &c, mastery_pct(p, elem), lo, hi);
     if (*hi < *lo)
         *hi = *lo;
 }
@@ -267,10 +264,11 @@ static int static_field(Player *p, const SkillDef *s, int lvl)
         units_health(ids[k], &hp, &max);
         if (s_dl_static_min > 0 && hp <= max * s_dl_static_min / 100)
             continue; /* (en Pesadilla no baja de un tercio y en Infierno de la mitad: StaticFieldMin) */
-        int dmg = hp * pct / 100;
+        int received_pct = spell_resist((int)(p - s_pl), ids[k], ELEM_LTNG, 100);
+        int64_t scaled = (int64_t)hp * pct * received_pct;
+        int dmg = scaled > 0 ? (scaled >= 10000 ? (int)(scaled / 10000) : 1) : 0;
         if (dmg > hp - 1)
             dmg = hp - 1;
-        dmg = spell_resist((int)(p - s_pl), ids[k], ELEM_LTNG, dmg);
         float x, y;
         units_position(ids[k], 1.0f, &x, &y);
         overlays_add("lightning", OV_AT_UNIT, ids[k], x, y, 0);
@@ -434,6 +432,7 @@ static int enchant(Player *p, const SkillDef *s, int lvl)
     spell_damage(p, s, lvl, ELEM_FIRE, &lo, &hi);
     best->enchant_min = lo;
     best->enchant_max = hi;
+    best->enchant_ar = skill_calc(s, SC_AURASTAT3, lvl, &c);
     best->enchant_ticks = skill_calc(s, SC_AURALEN, lvl, &c);
     refresh_stats(best);
     overlays_add("enchant", OV_AT_PLAYER, (int)(best - s_pl), best->x, best->y, 0);
@@ -556,6 +555,7 @@ static int sorc_effect(Player *p, const SkillDef *s, int lvl)
     case SK_BLAZE:
         p->blaze_ticks = skill_calc(s, SC_AURALEN, lvl, &c);
         p->blaze_skill = (int)(s - skills_get(p->cls, 0));
+        p->blaze_speed = skill_calc(s, SC_PASSIVE1, lvl, &c);
         p->blaze_x = p->blaze_y = -1000.0f;
         return 1;
     case SK_INFERNO: /* llamas mientras dure: calc1 es el alcance (cuadros) */

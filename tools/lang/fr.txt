@@ -739,7 +739,7 @@
 738	Compétence 2 / retour
 739	Attaquer, prendre et parler
 740	Phrases (À l'aide !, Merci...)
-741	Pause (avec Select : quitter)
+741	Pause (avec Start : quitter)
 742	DANS L'INVENTAIRE, LES BOUTIQUES ET LE COFFRE
 743	Prendre ou poser un objet
 744	Au sac, au cube ou au coffre
@@ -838,11 +838,11 @@
 837	L'hôte a envoyé un lancement incompréhensible
 838	A : acheter   LB/RB : onglets   B : retour
 839	LB/RB : onglets   B : retour
-840	A : vendre   Select : acheter   B : retour
-841	Select : vendre depuis le sac
+840	A : vendre   Start : acheter   B : retour
+841	Start : vendre depuis le sac
 842	Cela ne se vend pas
 843	Attributs
-844	Select + X : attributs   Select + Y : compétences
+844	Start + X : attributs   Start + Y : compétences
 845	HISTOIRE
 846	RETOUR
 847	Les cinq actes de l'histoire, de Normal à Enfer.
@@ -894,3 +894,236 @@
 893	PRÊT
 894	En attente du joueur %d
 895	Pour le réseau local, ouvrez le jeu avec d2port-servidor
+
+915	MODE DIEU
+920	FILTRE DE BUTIN
+921	TOUJOURS AFFICHER LES OBJETS À CHÂSSES
+922	PRENDRE UNE CAPTURE D’ÉCRAN
+923	ENREGISTRER LA PARTIE
+924	ENREGISTREMENT EN COURS DE SAUVEGARDE
+925	SOUS-TITRES
+926	LIGNES DE BALAYAGE
+927	COURBURE CRT
+928	LUMINOSITÉ
+929	CRÉER UN PERSONNAGE
+930	NOUVEAU PERSONNAGE
+931	AUCUN PERSONNAGE DISPONIBLE
+932	Choisir le symbole de l’onglet
+933	Modifier l’onglet du coffre
+934	Nom par défaut
+935	Numéro par défaut
+936	A : Utiliser   B : Retour
+937	A : Choisir   B : Annuler   X : Symbole
+
+938	ACTIF
+939	INACTIF
+940	REPRENDRE
+941	PARAMÈTRES
+942	JOUABILITÉ
+943	VIDÉO
+944	SON
+945	DIALOGUES
+946	CARTE ET INTERFACE
+947	ARRÊTER L’ENREGISTREMENT
+948	RÈGLES DE BUTIN
+949	PROFIL
+950	FILTRE ACTIF
+951	MODIFIER LES RÈGLES
+952	RECHARGER LE PROFIL
+953	RÈGLE
+954	ACTION
+955	TYPE D’OBJET
+956	RARETÉ
+957	CHÂSSES
+958	PILE
+959	EN PAUSE
+960	RÉINITIALISER LES FILTRES
+961	CONTRASTE DES COULEURS
+962	ROUGE/VERT
+963	BLEU/JAUNE
+964	EFFETS SONORES
+965	AFFICHAGE DES PERFORMANCES
+966	ENDURANCE ILLIMITÉE
+967	MANA ILLIMITÉ
+968	DURABILITÉ DES OBJETS
+969	EMPILER LES PARCHEMINS
+970	TAILLE DES NOMS DE BUTIN
+971	TAILLE DES INFOBULLES
+972	MASQUER LE BUTIN EN COMBAT
+973	COULEURS DE CARTE ALTERNATIVES
+974	GUIDE DU CUBE
+975	NIVEAU DE BASE
+976	REMPLIR LE CADRE CRT
+977	RAMASSER L’OR AUTOMATIQUEMENT
+978	RAMASSER LES OBJETS DE QUÊTE
+979	COMPLÉTER LES PILES DE POTIONS
+980	COMPLÉTER LES PILES DE PARCHEMINS
+981	COMPLÉTER LES PILES DE CLÉS
+982	AFFICHER LES OBJETS NORMAUX
+983	AFFICHER LES OBJETS MAGIQUES
+984	AFFICHER LES OBJETS RARES
+985	AFFICHER LES OBJETS D’ENSEMBLE
+986	AFFICHER LES OBJETS UNIQUES
+987	TERMINER L’ÉCHO
+
+988	Impossible d’enregistrer le nom de l’onglet
+989	Arme brisée
+990	Aucun emplacement de personnage libre.
+991	L’Écho de la Haine nécessite un personnage existant.
+992	Cette case de ceinture n’a pas de place pour cette potion
+993	Coffre partagé indisponible. Vérifiez le stockage.
+994	Cet onglet partagé est plein.
+995	Pas de place à cet endroit dans l’onglet partagé.
+996	Les objets de quête restent avec leur personnage.
+997	Cet objet de quête appartient à l’hôte.
+998	Attendez que l’hôte dépose l’objet qu’il tient.
+999	Impossible d’enregistrer le coffre partagé. L’objet est toujours tenu.
+1000	Impossible d’enregistrer le coffre partagé. L’objet est resté en place.
+1001	Sauvegarde endommagée ignorée. Point de contrôle valide chargé.
+
+1002	Reprendre la partie.
+1003	Sauvegarder le personnage et revenir au menu principal.
+1004	Afficher la configuration de la manette.
+1005	Enregistrer l’image du jeu dans le dossier screenshots.
+1006	Enregistrer le jeu et son audio en MP4. L’enregistrement s’arrête à 50 Mo.
+1007	Appuyez sur A pour arrêter et sauvegarder le clip.
+1008	Finalisation du MP4. Le clip apparaîtra dans le dossier recordings.
+1009	MP4 sauvegardé dans recordings. Appuyez sur A pour un nouveau clip.
+1010	Taille maximale atteinte. Le MP4 a été sauvegardé dans recordings.
+1011	Impossible de sauvegarder le clip. Vérifiez FFmpeg et l’espace disponible.
+1012	Capture enregistrée dans screenshots. Appuyez sur A pour en prendre une autre.
+1013	Impossible d’enregistrer la capture. Appuyez sur A pour réessayer.
+1014	A : Choisir   Gauche/Droite : Régler   B : Retour
+1015	Réglez les filtres, la luminosité et le rendu des couleurs.
+1016	Réglez l’intensité des lignes de balayage. 100% — correspond à l’ancien filtre CRT.
+1017	Réglez la courbure de l’écran avec un moteur de rendu accéléré compatible.
+1018	Gardez l’image entière dans le cadre pendant la courbure.
+1019	Ajustez jusqu’à ce que le pentagramme soit à peine visible. A rétablit 100%.
+1020	Essayez un contraste renforcé pour le rouge et le vert ou le bleu et le jaune.
+1021	Réinitialisez les filtres d’affichage et la luminosité.
+1022	Utilisez une sortie couleur 16 bits.
+1023	L’encodeur ne suivait plus. L’enregistrement a été arrêté et le MP4 sauvegardé.
+
+1024	Personnalisez les étiquettes du butin et le ramassage automatique.
+1025	Ramassez l’or à proximité en passant. Toujours actif en LAN.
+1026	Complétez une pile correspondante dans l’inventaire. Disponible en solo.
+1027	Complétez une pile de parchemins de portail ou d’identification. Disponible en solo.
+1028	Complétez une pile de clés. Disponible en solo.
+1029	Ramassez les objets de quête proches s’il reste de la place. Disponible en solo.
+1030	Affichez les objets à châsses même si leur rareté est masquée. Les règles personnalisées restent prioritaires.
+1031	La première règle correspondante s’applique. Choisissez Afficher, Masquer ou Mettre en évidence. Les objets de quête restent visibles.
+
+1032	Réglez le volume des effets sonores.
+1033	Réglez le volume de la musique.
+1034	Réglez le volume des voix.
+1035	Réglez le volume de la musique et des effets sonores.
+1036	Affichez les sous-titres des réactions brèves du personnage en jeu.
+1037	Affichez vos coordonnées.
+1038	Affichez les données de performances.
+1039	Changez la taille des noms d’objets au sol.
+1040	Changez la taille du texte des détails d’objets et de compétences.
+1041	Changez la taille de la mini-carte.
+1042	Changez les couleurs de la mini-carte.
+1043	Courez par défaut.
+1044	Gardez votre mana au maximum.
+
+1045	Affichez les étiquettes des équipements normaux, supérieurs et de qualité inférieure.
+1046	Affichez les étiquettes des équipements magiques.
+1047	Affichez les étiquettes des équipements rares.
+1048	Affichez les étiquettes des équipements d’ensemble.
+1049	Affichez les étiquettes des équipements uniques.
+1050	Passez entre trois profils du personnage. Les fichiers sont dans save/loot-filters.
+1051	Activez ou désactivez les règles et filtres de rareté. Le ramassage et la taille des étiquettes sont conservés.
+1052	Rechargez le profil après avoir modifié son fichier texte.
+1053	Sélectionnez la règle à modifier. Les petits numéros sont prioritaires.
+1054	Vérifiez le nombre exact de châsses.
+
+1055	Affichez, masquez ou marquez les étiquettes correspondantes. En LAN, l’effet est local.
+1056	Choisissez un type d’objet. Potion inclut les potions de régénération.
+1057	Choisissez une rareté. Pour masquer les potions, sélectionnez Potion ou Régénération.
+1058	Choisissez des bases normales, exceptionnelles ou d’élite.
+1059	Filtrez les objets empilables, les piles multiples ou le butin qui tient dans une pile de l’inventaire.
+1060	Ouvrez les paramètres vidéo, audio, commandes, jeu, butin et interface.
+1061	Réglez la mini-carte, le texte des infobulles et les informations à l’écran.
+1062	Consultez les recettes du Cube horadrique.
+1063	Masquez les indicateurs de butin sous les attaques. Les objets restent ramassables.
+
+1064	Ouvrez les paramètres du monde. En multijoueur, l’hôte les définit.
+1065	Changez la vitesse de marche des joueurs et des monstres.
+1066	Changez la vitesse de course des joueurs et des monstres.
+1067	Courez sans consommer d’endurance. Les potions d’endurance ne tombent plus.
+1068	Les objets tombent identifiés et les parchemins d’identification disparaissent.
+1069	Pendant les tests, les dégâts ne peuvent pas tuer votre personnage.
+1070	Les armes et armures s’usent. Les forgerons peuvent les réparer.
+1071	Actif : les parchemins s’empilent et les marchands masquent les tomes. Inactif : ils remplissent les tomes vendus par les marchands.
+
+1072	CONFIGURATION DES TOUCHES
+1073	Rétablir les réglages
+1074	Appuyez sur une touche
+1075	Appuyez sur une autre touche. Croix à gauche : annuler
+1076	Haut/bas : choisir    A : modifier    B : retour
+1077	Gauche/droite : changer d’onglet    B : retour
+1078	CHOISIR UN PERSONNAGE
+1079	NOMMER VOTRE PERSONNAGE
+1080	Gauche/droite : classe     A : nom     B : retour
+1081	Haut/bas : parcourir     A : choisir     X : supprimer     B : retour
+1082	EFFACER
+1083	CRÉER
+1084	Partagé %d
+1085	Coffre %d
+
+1086	JOUEUR %d
+1087	EMPLACEMENT %d
+1088	Sauver
+1089	Eff.
+1090	Espace
+1091	Interagir / Compétence A
+1092	Retour / Compétence B
+1093	Jeter / Compétence X
+1094	Compétence Y
+1095	Potion de soin
+1096	Potion d’endurance
+1097	Changer de jeu d’armes
+
+1098	Y : Modifier
+1099	2 à 15 caractères     A : choisir     B : classe
+
+1100	Portail de ville
+1101	Aucun parchemin de portail
+1102	Changer de jeu de compétences
+1103	Emplacements principaux
+1104	Emplacements secondaires
+1105	%s   Appuyez sur %s pour changer
+
+1106	BASCULE DES EMPLACEMENTS
+1107	Maintenir
+1108	Basculer
+1109	%s   Maintenez %s pour les emplacements secondaires
+1110	Maintenir : relâchez pour revenir aux emplacements principaux. Basculer : appuyez de nouveau pour revenir.
+
+1111	COOP LOCALE
+1112	TROIS JOUEURS
+1113	QUATRE JOUEURS
+1114	JOUEUR %d – CHOISIR UN PERSONNAGE
+1115	MENU DU JOUEUR
+1116	Jusqu’à 8 joueurs au total, dont 4 sur cet écran.
+1117	Rangez l’objet tenu avant de quitter
+1118	Impossible de sauvegarder votre personnage
+1119	JOUEUR %d - APPUYEZ SUR UN BOUTON POUR REJOINDRE
+1120	Entrée : clavier et souris
+1121	Reconnecter la manette
+1122	PERTE D’OR À LA MORT
+1123	ÉQUIPEMENT SUR LE CORPS
+1124	PERTE D’EXPÉRIENCE À LA MORT
+1125	A : Récupérer le corps
+1126	A : Déplacer   X : Vendre   RB : Jeter   Start : Boutique
+1127	X : Vendre l’objet tenu   Start : Inventaire
+1128	LB : Onglets   B : Retour
+1129	RECHARGE DES POTIONS
+1130	Même niveau
+1131	Plus forte
+1132	Une potion par case toutes les 10 secondes, ou toutes après 30 secondes hors combat. Plus forte prend le meilleur niveau du même type. Même niveau suit le dernier choix manuel. Remplissez les cases vides à la main.
+1133	Activé applique les règles originales de Diablo II. La perte d’or est possible en Normal. En solo, l’or du coffre et 500 pièces portées par niveau sont protégés.
+1134	Activé applique les règles originales de Diablo II. L’équipement porté reste sur le corps et peut être récupéré.
+1135	Activé applique les règles originales de Diablo II. Aucune perte d’XP en Normal. Cauchemar coûte 5 pour cent et Enfer 10 pour cent de l’XP requise pour le niveau suivant.
+1136	Valider à droite

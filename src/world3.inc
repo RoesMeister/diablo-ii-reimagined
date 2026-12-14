@@ -494,6 +494,9 @@ static void build_jungle(Map *m, int z)
                                     JB);
         }
     }
+    /* Close unfilled cells after the presets have stamped their paths and entrances. */
+    map_fill_floor_gaps(m, TILES3 "ground/darkmud.dt1", 0, 0, COLL_WALL,
+                        zone->x0, zone->y0, JUNGLE_W, JUNGLE_H);
 }
 
 /* ---- Kurast ---- */

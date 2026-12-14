@@ -139,13 +139,13 @@ static ssize_t sock_recv(int fd, void *b, size_t n)
 #ifndef D2_VERSION
 #define D2_VERSION "dev"
 #endif
-#define NET_MAGIC_TEXT "D2PN2 " D2_VERSION
+#define NET_MAGIC_TEXT "D2PN7 " D2_VERSION
 /* (entera en el ejecutable: package-release.sh revisa que la Pi y Windows sean de la misma versión) */
 const char d2_net_magic[] = NET_MAGIC_TEXT;
 #define NET_MAGIC d2_net_magic
 #define NET_RING    256 /* ticks de controles guardados (10 segundos) */
 #define NET_HRING   64  /* resúmenes del estado guardados */
-#define NET_TIMEOUT 60  /* segundos sin noticias de una máquina: se cortó (armar zonas en la Pi tarda) */
+#define NET_TIMEOUT 15  /* Seconds without a complete message during a game. */
 
 enum { M_HELLO = 1, M_WELCOME, M_LOBBY, M_START, M_INPUT, M_FRAME, M_HASH, M_ERROR };
 
@@ -171,6 +171,7 @@ static int      s_npeers;
 static char     s_err[160];
 static int      s_has_err;
 static NetStart s_start;
+static unsigned s_departed_players;
 static int      s_started;
 static int      s_lobby_n, s_lobby_cls[MAX_PLAYERS], s_lobby_level[MAX_PLAYERS], s_lobby_owner[MAX_PLAYERS], s_lobby_diff[MAX_PLAYERS];
 /* Los controles de cada tick: los repartidos (todas) y, el anfitrión, los que va juntando */
@@ -427,6 +428,7 @@ static void reset_state(void)
     for (int i = 0; i < NET_RING; i++)
         s_pend_tick[i] = s_frame_tick[i] = UINT32_MAX;
     s_next_build = 0;
+    s_departed_players = 0;
     s_lobby_n = 0;
 }
 
@@ -493,6 +495,15 @@ int net_host(int port, const NetLocal *mine)
     return 0;
 }
 
+static int join_failed(const char *host, int port, const char *detail)
+{
+    char message[sizeof s_err];
+    snprintf(message, sizeof message, "%s (%s:%d, %s)",
+             tr("No pude conectarme a esa partida"), host, port, detail);
+    fail(message);
+    return -1;
+}
+
 int net_join(const char *host, int port, const NetLocal *mine)
 {
     net_close();
@@ -505,10 +516,8 @@ int net_join(const char *host, int port, const NetLocal *mine)
         snprintf(path, sizeof path, "/red/conectar?a=%.64s&p=%d", host, port);
         fd = web_net_open(path, 0); /* (el servidor espera hasta 3 segundos a que conteste) */
     }
-    if (fd < 0) {
-        fprintf(stderr, "red: no pude conectarme a %s:%d (d2port-servidor)\n", host, port);
-        return -1;
-    }
+    if (fd < 0)
+        return join_failed(host, port, "d2port-servidor");
 #else
     struct addrinfo hints, *res = NULL;
     memset(&hints, 0, sizeof hints);
@@ -516,9 +525,11 @@ int net_join(const char *host, int port, const NetLocal *mine)
     hints.ai_socktype = SOCK_STREAM;
     char ps[16];
     snprintf(ps, sizeof ps, "%d", port);
-    if (getaddrinfo(host, ps, &hints, &res) != 0 || !res) {
-        fprintf(stderr, "red: no encuentro %s\n", host);
-        return -1;
+    int resolved = getaddrinfo(host, ps, &hints, &res);
+    if (resolved != 0 || !res) {
+        char detail[32];
+        snprintf(detail, sizeof detail, "DNS %d", resolved);
+        return join_failed(host, port, detail);
     }
     /* Sin bloquear el menú más de 3 segundos si no hay nadie en esa IP */
     int fd = (int)socket(res->ai_family, res->ai_socktype, res->ai_protocol), ok = 0, why = 0;
@@ -535,21 +546,23 @@ int net_join(const char *host, int port, const NetLocal *mine)
             struct timeval tv = { 3, 0 };
             int err = 0, sel = select(fd + 1, NULL, &w, &e, &tv);
             socklen_t el = sizeof err;
-            if (sel == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&err, &el) != 0)
+            if (sel < 0 || (sel > 0 && getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&err, &el) != 0))
                 err = sock_err();
-            ok = sel == 1 && FD_ISSET(fd, &w) && err == 0;
-            why = sel == 0 ? -1 : err; /* (el motivo de verdad: el connect sin bloquear siempre dice "en curso") */
+            ok = sel > 0 && FD_ISSET(fd, &w) && !FD_ISSET(fd, &e) && err == 0;
+            why = sel == 0 ? -1 : err;
         } else {
             why = sock_err();
         }
+    } else {
+        why = sock_err();
     }
     freeaddrinfo(res);
     if (!ok) {
-        fprintf(stderr, "red: no pude conectarme a %s:%d (%s)\n", host, port,
-                why < 0 ? "no contesta" : sock_strerror(why ? why : sock_err()));
         if (fd >= 0)
             sock_close(fd);
-        return -1;
+        char detail[32];
+        snprintf(detail, sizeof detail, "TCP %d", why);
+        return join_failed(host, port, why == -1 ? tr("El anfitrión no contesta") : detail);
     }
 #endif
     set_socket(fd);
@@ -609,6 +622,12 @@ static void build_frames(void)
         }
         if (!all)
             return;
+        for (int p = 0; p < s_start.num_players; p++) {
+            if (s_pend[i][p].disconnected)
+                s_departed_players |= 1u << p;
+            if (s_departed_players & (1u << p))
+                s_pend[i][p] = (PlayerInput){ .disconnected = 1 };
+        }
         put_frame(t, s_pend[i], s_start.num_players);
         Msg m;
         m_begin(&m, M_FRAME);
@@ -634,8 +653,10 @@ static void host_input(int peer, uint32_t tick, const PlayerInput *in, int n)
         memset(s_pend_have[i], 0, sizeof s_pend_have[i]);
     }
     Peer *p = &s_peer[peer];
-    for (int k = 0; k < n && k < p->num; k++)
+    for (int k = 0; k < n && k < p->num; k++) {
         s_pend[i][p->first + k] = in[k];
+        s_pend[i][p->first + k].disconnected = p->first + k != 0 && in[k].disconnected != 0;
+    }
     s_pend_have[i][peer] = 1;
     build_frames();
 }
@@ -758,6 +779,16 @@ static void on_hello(int pi, Rd *r)
 static void on_start(Rd *r)
 {
     NetStart *s = &s_start;
+    s->gameplay.walk_pct = r_u8(r);
+    s->gameplay.run_pct = r_u8(r);
+    s->gameplay.no_stamina = r_u8(r);
+    s->gameplay.identification = r_u8(r);
+    s->gameplay.god_mode = r_u8(r);
+    s->gameplay.unlimited_mana = r_u8(r);
+    s->gameplay.durability = r_u8(r);
+    s->gameplay.scroll_stacks = r_u8(r);
+    s->gameplay.death_penalties = r_u8(r);
+    s->gameplay.potion_match_tier = r_u8(r);
     s->seed = r_u32(r);
     s->epoch = (long long)r_u64(r);
     s->diff = (int)r_u8(r);
@@ -871,9 +902,12 @@ static void peer_closed(int pi)
     int was = p->hello;
     sock_close(p->fd);
     p->fd = -1;
-    if (s_role == NET_HOST && !s_started) { /* (en el lobby se va y listo) */
+    if (s_role == NET_HOST && pi > 0) {
+        if (s_started)
+            for (int k = 0; k < p->num; k++)
+                s_departed_players |= 1u << (p->first + k);
         peer_free(p);
-        if (was)
+        if (was && !s_started)
             send_lobby();
         return;
     }
@@ -982,9 +1016,9 @@ void net_poll(void)
         if (s_has_err)
             break;
         if (s_peer[i].used && s_peer[i].fd >= 0 && time(NULL) - s_peer[i].seen > NET_TIMEOUT && s_started) {
-            char msg[96];
-            snprintf(msg, sizeof msg, tr(s_role == NET_CLIENT ? "El anfitrión no contesta" : "La máquina %d no contesta"), i + 1);
-            fail(msg);
+            peer_closed(i);
+            if (s_has_err)
+                break;
         }
     }
     build_frames();
@@ -1021,11 +1055,12 @@ int net_lobby(int *cls, int *level, int *owner, int *diffmax, int max)
     return n;
 }
 
-int net_start(int diff, int mode, int terror, uint32_t seed, long long epoch)
+int net_start(int diff, int mode, int terror, uint32_t seed, long long epoch, GameplaySettings gameplay)
 {
     if (s_role != NET_HOST || s_started)
         return -1;
     NetStart *s = &s_start;
+    s->gameplay = gameplay;
     s->seed = seed;
     s->epoch = epoch;
     s->diff = diff;
@@ -1056,6 +1091,16 @@ int net_start(int diff, int mode, int terror, uint32_t seed, long long epoch)
             continue;
         Msg m;
         m_begin(&m, M_START);
+        m_u8(&m, s->gameplay.walk_pct);
+        m_u8(&m, s->gameplay.run_pct);
+        m_u8(&m, s->gameplay.no_stamina);
+        m_u8(&m, s->gameplay.identification);
+        m_u8(&m, s->gameplay.god_mode);
+        m_u8(&m, s->gameplay.unlimited_mana);
+        m_u8(&m, s->gameplay.durability);
+        m_u8(&m, s->gameplay.scroll_stacks);
+        m_u8(&m, s->gameplay.death_penalties);
+        m_u8(&m, s->gameplay.potion_match_tier);
         m_u32(&m, s->seed);
         m_u64(&m, (uint64_t)s->epoch);
         m_u8(&m, (unsigned)s->diff);

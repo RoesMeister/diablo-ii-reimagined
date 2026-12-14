@@ -739,7 +739,7 @@
 738	Abilità 2 / indietro
 739	Attaccare, prendere e parlare
 740	Frasi (Aiuto!, Grazie...)
-741	Pausa (con Select: esci)
+741	Pausa (con Start: esci)
 742	NELL'INVENTARIO, NEI NEGOZI E NEL FORZIERE
 743	Prendere o posare un oggetto
 744	Allo zaino, al cubo o al forziere
@@ -838,11 +838,11 @@
 837	L'host ha inviato un avvio incomprensibile
 838	A: compra   LB/RB: schede   B: indietro
 839	LB/RB: schede   B: indietro
-840	A: vendi   Select: compra   B: indietro
-841	Select: vendi dallo zaino
+840	A: vendi   Start: compra   B: indietro
+841	Start: vendi dallo zaino
 842	Questo non si può vendere
 843	Attributi
-844	Select + X: attributi   Select + Y: abilità
+844	Start + X: attributi   Start + Y: abilità
 845	STORIA
 846	INDIETRO
 847	I cinque atti della storia, da Normale a Inferno.
@@ -894,3 +894,236 @@
 893	PRONTO
 894	In attesa del giocatore %d
 895	Per la rete locale, apri il gioco con d2port-servidor
+
+915	MODALITÀ DIO
+920	FILTRO BOTTINO
+921	MOSTRA SEMPRE EQUIPAGGIAMENTO CON INCASTRI
+922	CATTURA SCHERMATA
+923	REGISTRA PARTITA
+924	SALVATAGGIO REGISTRAZIONE
+925	SOTTOTITOLI
+926	LINEE DI SCANSIONE
+927	CURVATURA CRT
+928	LUMINOSITÀ
+929	CREA PERSONAGGIO
+930	NUOVO PERSONAGGIO
+931	NESSUN PERSONAGGIO DISPONIBILE
+932	Scegli simbolo scheda
+933	Modifica scheda del forziere
+934	Nome predefinito
+935	Numero predefinito
+936	A: Usa simbolo   B: Indietro
+937	A: Scegli   B: Annulla   X: Simbolo
+
+938	ATTIVO
+939	DISATTIVO
+940	RIPRENDI
+941	IMPOSTAZIONI
+942	GIOCABILITÀ
+943	VIDEO
+944	AUDIO
+945	DIALOGHI
+946	MAPPA E INTERFACCIA
+947	INTERROMPI REGISTRAZIONE
+948	REGOLE BOTTINO
+949	PROFILO
+950	FILTRO ATTIVO
+951	MODIFICA REGOLE
+952	RICARICA PROFILO
+953	REGOLA
+954	AZIONE
+955	TIPO DI OGGETTO
+956	RARITÀ
+957	INCASTRI
+958	PILA
+959	IN PAUSA
+960	RIPRISTINA FILTRI
+961	CONTRASTO COLORI
+962	ROSSO/VERDE
+963	BLU/GIALLO
+964	EFFETTI SONORI
+965	INDICATORE PRESTAZIONI
+966	VIGORE ILLIMITATO
+967	MANA ILLIMITATO
+968	DURATA DEGLI OGGETTI
+969	IMPILA PERGAMENE
+970	DIMENSIONE NOMI BOTTINO
+971	DIMENSIONE DESCRIZIONI
+972	NASCONDI BOTTINO IN COMBATTIMENTO
+973	COLORI MAPPA ALTERNATIVI
+974	GUIDA AL CUBO
+975	GRADO BASE
+976	RIEMPI L’AREA CRT
+977	RACCOGLI ORO AUTOMATICAMENTE
+978	RACCOGLI OGGETTI MISSIONE
+979	RABBOCCA POZIONI
+980	RABBOCCA PERGAMENE
+981	RABBOCCA CHIAVI
+982	MOSTRA NORMALI
+983	MOSTRA MAGICI
+984	MOSTRA RARI
+985	MOSTRA OGGETTI DI COMPLETO
+986	MOSTRA UNICI
+987	TERMINA L’ECO
+
+988	Impossibile salvare il nome della scheda
+989	Arma rotta
+990	Nessuno slot personaggio libero.
+991	L’Eco dell’Odio richiede un personaggio esistente.
+992	Non c’è spazio per questa pozione nella cintura
+993	Forziere condiviso non disponibile. Controlla lo spazio di archiviazione.
+994	Non c’è spazio in questa scheda condivisa.
+995	Non c’è spazio qui nella scheda condivisa.
+996	Gli oggetti missione restano al loro personaggio.
+997	Questo oggetto missione appartiene all’host.
+998	Attendi che l’host posi l’oggetto che tiene.
+999	Salvataggio del forziere condiviso non riuscito. L’oggetto è ancora in mano.
+1000	Salvataggio del forziere condiviso non riuscito. L’oggetto è rimasto al suo posto.
+1001	Salvataggio danneggiato ignorato. Caricato un punto di controllo valido.
+
+1002	Torna alla partita.
+1003	Salva il personaggio e torna al menu principale.
+1004	Mostra la configurazione del controller.
+1005	Salva l’immagine di gioco nella cartella screenshots.
+1006	Registra il gioco e l’audio in MP4. La registrazione si ferma a 50 MB.
+1007	Premi A per interrompere e salvare il filmato.
+1008	Finalizzazione del file MP4. Il filmato apparirà in recordings.
+1009	MP4 salvato in recordings. Premi A per registrare un altro filmato.
+1010	Limite raggiunto. Il file MP4 è stato salvato in recordings.
+1011	Impossibile salvare la registrazione. Controlla FFmpeg e lo spazio disponibile.
+1012	Schermata salvata in screenshots. Premi A per catturarne un’altra.
+1013	Impossibile salvare la schermata. Premi A per riprovare.
+1014	A: Scegli   Sinistra/Destra: Regola   B: Indietro
+1015	Regola filtri, luminosità e colori.
+1016	Regola l’intensità delle linee di scansione. Il 100% — corrisponde al filtro CRT precedente.
+1017	Regola la curvatura dello schermo sui renderer accelerati compatibili.
+1018	Mantieni tutta l’immagine nella cornice durante la curvatura.
+1019	Regola finché il pentagramma è appena visibile. Premi A per tornare al 100%.
+1020	Prova un contrasto maggiore tra rosso e verde o blu e giallo.
+1021	Ripristina filtri video e luminosità.
+1022	Usa l’uscita colore a 16 bit.
+1023	La registrazione è terminata in anticipo perché il codificatore non teneva il ritmo. Il file MP4 è stato salvato.
+
+1024	Personalizza i nomi del bottino e la raccolta automatica.
+1025	Raccogli l’oro vicino quando passi. Sempre attivo in LAN.
+1026	Completa una pila dello stesso tipo nell’inventario. Disponibile in singolo.
+1027	Completa una pila di pergamene del portale o d’identificazione. Disponibile in singolo.
+1028	Completa una pila di chiavi. Disponibile in singolo.
+1029	Raccogli gli oggetti missione vicini se hai spazio. Disponibile in singolo.
+1030	Mostra l’equipaggiamento con incastri anche se la rarità è nascosta. Le regole personalizzate hanno priorità.
+1031	Vale la prima regola corrispondente. Usa Mostra, Nascondi o Evidenzia. Gli oggetti missione sono sempre visibili.
+
+1032	Regola il volume degli effetti sonori.
+1033	Regola il volume della musica.
+1034	Regola il volume dei dialoghi.
+1035	Regola il volume di musica ed effetti sonori.
+1036	Mostra i sottotitoli delle brevi reazioni del personaggio.
+1037	Mostra le tue coordinate.
+1038	Mostra i dati sulle prestazioni.
+1039	Cambia le dimensioni dei nomi degli oggetti a terra.
+1040	Cambia le dimensioni del testo nei dettagli di oggetti e abilità.
+1041	Cambia le dimensioni della minimappa.
+1042	Cambia i colori della minimappa.
+1043	Corri per impostazione predefinita.
+1044	Mantieni il mana al massimo.
+
+1045	Mostra i nomi dell’equipaggiamento normale, superiore e di bassa qualità.
+1046	Mostra i nomi dell’equipaggiamento magico.
+1047	Mostra i nomi dell’equipaggiamento raro.
+1048	Mostra i nomi degli oggetti di completo.
+1049	Mostra i nomi dell’equipaggiamento unico.
+1050	Passa tra i tre profili del personaggio. I file sono in save/loot-filters.
+1051	Attiva o disattiva regole e filtri di rarità. Raccolta e dimensione delle etichette restano invariate.
+1052	Ricarica il profilo dopo aver modificato il suo file di testo.
+1053	Scegli la regola da modificare. I numeri più bassi hanno priorità.
+1054	Corrispondenza con il numero esatto di incastri.
+
+1055	Mostra, nascondi o evidenzia i nomi corrispondenti. In LAN l’effetto è solo locale.
+1056	Scegli un tipo di oggetto. Pozione include le pozioni di ringiovanimento.
+1057	Scegli una rarità. Per nascondere le pozioni, seleziona Pozione o Ringiovanimento.
+1058	Scegli basi normali, eccezionali o élite.
+1059	Filtra oggetti impilabili, pile multiple o bottino che entra in una pila dell’inventario.
+1060	Apri le impostazioni di video, audio, comandi, gioco, bottino e interfaccia.
+1061	Regola minimappa, testi delle descrizioni e informazioni a schermo.
+1062	Consulta le ricette del Cubo Horadrim.
+1063	Nascondi gli indicatori del bottino quando sei sotto attacco. Puoi ancora raccogliere oggetti.
+
+1064	Apri le impostazioni del mondo di gioco. In multigiocatore decide l’host.
+1065	Cambia la velocità di camminata di giocatori e mostri.
+1066	Cambia la velocità di corsa di giocatori e mostri.
+1067	Corri senza consumare vigore. Le pozioni di vigore non vengono più lasciate cadere.
+1068	Gli oggetti cadono già identificati e le pergamene d’identificazione non compaiono più.
+1069	Durante i test i danni non possono uccidere il personaggio.
+1070	Armi e armature si usurano. I fabbri possono ripararle.
+1071	Attivo: le pergamene si impilano e i mercanti nascondono i tomi. Disattivo: le pergamene riempiono i tomi venduti dai mercanti.
+
+1072	ASSEGNAZIONE TASTI
+1073	Ripristina predefiniti
+1074	Premi un tasto
+1075	Premi un altro tasto. Croce a sinistra: annulla
+1076	Su/giù: scegli    A: cambia    B: indietro
+1077	Sinistra/destra: cambia scheda    B: indietro
+1078	SCEGLI PERSONAGGIO
+1079	DAI UN NOME AL PERSONAGGIO
+1080	Sinistra/destra: classe     A: nome     B: indietro
+1081	Su/giù: sfoglia     A: scegli     X: elimina     B: indietro
+1082	ELIMINA
+1083	CREA
+1084	Condiviso %d
+1085	Forziere %d
+
+1086	GIOCATORE %d
+1087	SLOT %d
+1088	Salva
+1089	Canc
+1090	Spazio
+1091	Interagisci / Abilità A
+1092	Indietro / Abilità B
+1093	Lascia / Abilità X
+1094	Abilità Y
+1095	Pozione curativa
+1096	Pozione di vigore
+1097	Cambia set di armi
+
+1098	Y: Modifica
+1099	2-15 caratteri     A: scegli     B: classe
+
+1100	Portale cittadino
+1101	Nessuna pergamena del portale
+1102	Cambia set di abilità
+1103	Slot primari
+1104	Slot secondari
+1105	%s   Premi %s per cambiare
+
+1106	CAMBIO SLOT ABILITÀ
+1107	Tieni premuto
+1108	Alterna
+1109	%s   Tieni %s per gli slot secondari
+1110	Tieni premuto: rilascia per tornare agli slot primari. Alterna: premi di nuovo per tornare.
+
+1111	CO-OP LOCALE
+1112	TRE GIOCATORI
+1113	QUATTRO GIOCATORI
+1114	GIOCATORE %d – SCEGLI PERSONAGGIO
+1115	MENU GIOCATORE
+1116	Fino a 8 giocatori in totale, di cui 4 su questo schermo.
+1117	Riponi l’oggetto in mano prima di uscire
+1118	Impossibile salvare il personaggio
+1119	GIOCATORE %d - PREMI UN TASTO PER UNIRTI
+1120	Invio: tastiera e mouse
+1121	Ricollega il controller
+1122	PERDITA DI ORO ALLA MORTE
+1123	EQUIPAGGIAMENTO SUL CORPO
+1124	PERDITA DI ESPERIENZA ALLA MORTE
+1125	A: Recupera il corpo
+1126	A: Sposta   X: Vendi   RB: Lascia   Start: Negozio
+1127	X: Vendi oggetto in mano   Start: Inventario
+1128	LB: Schede   B: Indietro
+1129	RICARICA POZIONI
+1130	Stesso grado
+1131	Più forte
+1132	Una pozione per slot ogni 10 secondi, o tutte dopo 30 secondi fuori combattimento. Più forte usa il grado migliore dello stesso tipo. Stesso grado segue la scelta manuale. Riempi a mano gli slot vuoti.
+1133	Attivo applica le regole originali di Diablo II. Puoi perdere oro anche in modalità Normale. In solitaria sono protetti l’oro del forziere e 500 unità trasportate per livello.
+1134	Attivo applica le regole originali di Diablo II. L’equipaggiamento indossato rimane sul cadavere e si può recuperare.
+1135	Attivo applica le regole originali di Diablo II. Nessuna perdita di PE in Normale. Incubo costa il 5 per cento e Inferno il 10 per cento dei PE necessari per il prossimo livello.
+1136	Conferma a destra

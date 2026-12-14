@@ -20,6 +20,17 @@ int compat_replace(const char *from, const char *to)
     return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? 0 : -1;
 }
 
+int compat_sync_file(FILE *file)
+{
+    return _commit(_fileno(file));
+}
+
+int compat_sync_directory(const char *path)
+{
+    (void)path;
+    return 0; /* compat_replace uses MOVEFILE_WRITE_THROUGH */
+}
+
 /* (el tmpfile de Windows lo crea en la raíz del disco, donde a veces no se puede escribir) */
 FILE *compat_tmpfile(void)
 {
@@ -50,6 +61,8 @@ void compat_start(void)
 
 #else
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 int compat_mkdir(const char *path)
 {
@@ -59,6 +72,31 @@ int compat_mkdir(const char *path)
 int compat_replace(const char *from, const char *to)
 {
     return rename(from, to);
+}
+
+int compat_sync_file(FILE *file)
+{
+#ifdef __EMSCRIPTEN__
+    (void)file;
+    return 0;
+#else
+    return fsync(fileno(file));
+#endif
+}
+
+int compat_sync_directory(const char *path)
+{
+#ifdef __EMSCRIPTEN__
+    (void)path;
+    return 0;
+#else
+    int fd = open(path, O_RDONLY | O_DIRECTORY);
+    if (fd < 0)
+        return -1;
+    int result = fsync(fd);
+    close(fd);
+    return result;
+#endif
 }
 
 FILE *compat_tmpfile(void)

@@ -420,7 +420,7 @@ static int ass_trap_shot(int unit, int target)
             switch (s->kind) {
             case SK_CB_SENTRY: { /* centellas: ln12 + Campo de choque / par6 */
                 int sf = skills_find(p->cls, "Shock Field");
-                int n = 5 + (sf >= 0 && s->param[6] > 0 ? p->skill_lvl[sf] / s->param[6] : 0);
+                int n = s->param[3] + (lvl - 1) * s->param[4] + (sf >= 0 && s->param[6] > 0 ? p->skill_lvl[sf] / s->param[6] : 0);
                 for (int b = 0; b < n && b < 12; b++) {
                     float a = base + ((float)(rnd() % 100) / 100.0f - 0.5f) * 1.2f;
                     Missile *mi = spell_missile(p, "sentrychargedbolt", x, y, cosf(a), sinf(a), ELEM_LTNG, lo, hi, 0);
@@ -465,23 +465,41 @@ static int ass_trap_shot(int unit, int target)
                 }
                 break;
             }
-            case SK_DEATH_SENTRY: { /* hace explotar los cadáveres de alrededor y tira un relámpago */
-                int ids[16], n = units_corpses_near(x, y, 10.0f, ids, 16);
-                for (int b = 0; b < n && b < 3; b++) {
+            case SK_DEATH_SENTRY: {
+                /* mon death sentry: radii are rounded down to whole subtiles. */
+                int physical_radius = (9 + lvl) / 2;
+                int fire_radius = (10 + lvl) / 2;
+                int ids[16], n = units_corpses_near(tx, ty, fire_radius, ids, 16);
+                int b;
+                for (b = 0; b < n; b++) {
                     float cx, cy;
-                    int hp, mhp;
                     units_position(ids[b], 1.0f, &cx, &cy);
-                    units_health(ids[b], &hp, &mhp);
-                    int dmg = mhp * roll(40, 80) / 100; /* calc1..calc2 de mon death sentry, mitad fuego */
+                    float ox = cx - x, oy = cy - y;
+                    if (ox * ox + oy * oy > 16.0f * 16.0f)
+                        continue;
+                    int life = units_base_life(ids[b]);
+                    int dmg = roll((int)((int64_t)life * 40 / 100), (int)((int64_t)life * 80 / 100));
                     units_consume_corpse(ids[b]);
                     missiles_effect("deathsentryexplode", cx, cy);
                     audio_play_name("necromancer_corpseexp_1", cx, cy);
-                    int en[32], m = units_enemies_near(cx, cy, 3.0f, en, 32);
+                    int en[32], m = units_enemies_near(cx, cy, fire_radius, en, 32);
                     for (int e = 0; e < m; e++) {
-                        ass_damage(p, en[e], ELEM_NONE, dmg / 2);
-                        ass_damage(p, en[e], ELEM_FIRE, dmg - dmg / 2);
+                        float ex, ey;
+                        units_position(en[e], 1.0f, &ex, &ey);
+                        float edx = ex - cx, edy = ey - cy;
+                        int mlvl = units_level(en[e]);
+                        int scaled = mlvl > p->level_num ? (int)((int64_t)dmg * p->level_num / mlvl) : dmg;
+                        if (edx * edx + edy * edy <= physical_radius * physical_radius)
+                            ass_damage(p, en[e], ELEM_NONE, scaled / 2);
+                        ass_damage(p, en[e], ELEM_FIRE, scaled - scaled / 2);
                     }
+                    break;
                 }
+                /* The sentry spends this shot on either the corpse or lightning. */
+                if (b < n)
+                    break;
+                int base_hi;
+                skill_elem(s, lvl, &lo, &base_hi); /* synergy only increases the maximum */
                 Missile *mi = spell_missile(p, "chainlightning", x, y, dx, dy, ELEM_LTNG, lo, hi, 0);
                 if (mi) {
                     mi->flags |= MF_PIERCE;
@@ -669,6 +687,11 @@ static int ass_start(Player *p, int skill, int cost)
 
 /* ---- El efecto (en el cuadro del lanzamiento) ---- */
 
+static int fade_duration(const Player *p, int ticks)
+{
+    return p->fade_ticks > 0 ? ticks * (100 - p->fade_curse) / 100 : ticks;
+}
+
 static int ass_effect(Player *p, const SkillDef *s, int lvl)
 {
     SkillCtx c = pctx(p);
@@ -730,12 +753,21 @@ static int ass_effect(Player *p, const SkillDef *s, int lvl)
         return 1;
     }
     case SK_QUICKNESS: /* más velocidad (dm12) y velocidad de ataque (dm34) */
+        if (p->fade_ticks > 0) {
+            p->fade_ticks = 0;
+            overlays_remove("fade", OV_AT_PLAYER, me);
+            refresh_stats(p);
+        }
         p->quick_ticks = skill_calc(s, SC_AURALEN, lvl, &c);
         p->quick_speed = skill_calc(s, SC_AURASTAT1, lvl, &c);
         p->quick_ias = skill_calc(s, SC_AURASTAT2, lvl, &c);
         overlays_add("quickness", OV_AT_PLAYER, me, p->x, p->y, p->quick_ticks);
         return 1;
-    case SK_FADE: /* resistencias (dm12) */
+    case SK_FADE:
+        p->quick_ticks = p->quick_speed = p->quick_ias = 0;
+        overlays_remove("quickness", OV_AT_PLAYER, me);
+        p->fade_pdr = lvl;
+        p->fade_curse = skill_dm(s, 3, 4, lvl);
         p->fade_ticks = skill_calc(s, SC_AURALEN, lvl, &c);
         p->fade_res = skill_calc(s, SC_AURASTAT1, lvl, &c);
         overlays_add("fade", OV_AT_PLAYER, me, p->x, p->y, p->fade_ticks);
@@ -757,6 +789,8 @@ static int ass_effect(Player *p, const SkillDef *s, int lvl)
         float r = (float)skill_calc(s, SC_AURARANGE, lvl, &c);
         r = r > 20.0f ? 20.0f : r < 4.0f ? 4.0f : r;
         int ticks = skill_calc(s, SC_AURALEN, lvl, &c), def = skill_calc(s, SC_AURASTAT1, lvl, &c);
+        p->cloak_ticks = ticks;
+        p->cloak_def = skill_calc(s, SC_PASSIVE1, lvl, &c);
         int ids[64], n = units_enemies_near(p->x, p->y, r, ids, 64), done = 0;
         audio_play_name("assassin_cloakofdarkness", p->x, p->y);
         for (int k = 0; k < n; k++) {
@@ -960,6 +994,8 @@ static void ass_tick(Player *p)
         p->fade_res = 0;
         refresh_stats(p);
     }
+    if (p->cloak_ticks > 0)
+        p->cloak_ticks--;
     if (p->venom_ticks > 0)
         p->venom_ticks--;
     /* Escudo de cuchillas: corta a los que están al lado */
@@ -1006,5 +1042,6 @@ static void ass_clear(Player *p)
     p->shadow_unit = -1;
     p->quick_ticks = p->quick_speed = p->quick_ias = 0;
     p->fade_ticks = p->fade_res = 0;
+    p->cloak_ticks = p->cloak_def = 0;
     p->venom_ticks = p->bshield_ticks = 0;
 }

@@ -46,7 +46,10 @@ static int ai_cast(Unit *u, int t, int k, int shots, int ring, int flags)
     int elem, lo, hi, dmin, dmax;
     missiles_base_damage(mis, &elem, &lo, &hi, &dmin, &dmax);
     missiles_level_damage(mis, ai_sklvl(u, k), &lo, &hi);
-    if (!lo && !hi && !dmin && !dmax) { /* el de la habilidad (la Nova helada de Izual: EType y EMin/EMax de skills.txt) */
+    if (lo || hi) {
+        if (elem != ELEM_POIS)
+            missiles_level_damage_hp(mis, ai_sklvl(u, k), &lo, &hi);
+    } else if (!dmin && !dmax) { /* el de la habilidad (la Nova helada de Izual: EType y EMin/EMax de skills.txt) */
         static const char *const k_types[] = { "fire", "cold", "ltng", "pois", "mag" };
         int row = txt_find_row(&s_skilltab, txt_col(&s_skilltab, "skill"), u->skill[k]);
         const char *type = row >= 0 ? txt_get(&s_skilltab, row, txt_col(&s_skilltab, "EType")) : "";

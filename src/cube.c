@@ -203,16 +203,15 @@ int cube_init(void)
         return 0;
     }
     for (int r = 1; r < t.rows && s_nrec < MAX_RECIPES; r++) {
-        /* La del portal a las vacas, solo para la guía (game.c la hace): el port
-           no tiene el Tomo de Portal, así que lleva los pergaminos */
+        /* Display the full tome recipe; gameplay also accepts a full scroll stack. */
         if (strcmp(txt_get(&t, r, txt_col(&t, "output")), "Cow Portal") == 0 && txt_get_int(&t, r, "enabled", 0) == 1) {
             Recipe rc;
             memset(&rc, 0, sizeof rc);
-            snprintf(rc.desc, sizeof rc.desc, "%s", txt_get(&t, r, txt_col(&t, "description")));
+            snprintf(rc.desc, sizeof rc.desc, "Wirt's Leg + full Town Portal tome or scroll stack");
             rc.cat = CUBE_CAT_OTHER;
             rc.portal = 1;
             snprintf(rc.in[0].code, sizeof rc.in[0].code, "leg");
-            snprintf(rc.in[1].code, sizeof rc.in[1].code, "tsc");
+            snprintf(rc.in[1].code, sizeof rc.in[1].code, "tbk");
             rc.in[0].qty = rc.in[1].qty = 1;
             rc.nin = rc.total = 2;
             rc.nout = 1;
@@ -387,6 +386,7 @@ static int make_output(const CubeOut *o, const Item *first, int clvl, Item *out)
             it.amount = it.type->max_stack;
     } else {
         const ItemType *t;
+        const ItemType *unique_type = NULL;
         if (!strcmp(o->code, "usetype"))
             t = first ? first->type : NULL;
         else if (items_itype_exists(o->code) && !items_find(o->code))
@@ -394,10 +394,17 @@ static int make_output(const CubeOut *o, const Item *first, int clvl, Item *out)
         else
             t = items_find(o->code);
         if (!t)
+            t = unique_type = items_unique_base(o->code);
+        if (!t)
             return 0;
         it = items_make(t);
         it.ilvl = (uint8_t)ilvl;
-        items_quest_unique(&it);
+        if (unique_type) {
+            if (!items_make_unique_named(&it, o->code))
+                return 0;
+        } else {
+            items_quest_unique(&it);
+        }
         if (o->qty > 0 && t->stackable)
             it.amount = o->qty > t->max_stack ? t->max_stack : o->qty;
         if (o->flags & OUT_MAG)

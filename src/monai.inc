@@ -512,6 +512,15 @@ static int ai_think(Unit *u, const Map *m, UnitTarget *pl, int t, float d)
         }
         ai_attack12(u, t, 3);
         return 1;
+    case AI_SARCOPHAGUS:
+        if (tp && u->minion[0] && u->ai_p[0] < u->aip[2] &&
+            (int)s_unit_ticks >= u->ai_p[1] && u->gfx->anim[ANIM_SKILL].ok) {
+            ai_attack(u, t, ANIM_SKILL);
+            u->ai_p[1] = (int)s_unit_ticks + u->aip[0];
+        } else {
+            ai_stall(u, 5);
+        }
+        return 1;
     case AI_GMUMMY: { /* aip: pegar o echar el aliento, revivir, (curar), (disparar), distancia para revivir */
         if (!tp)
             return 0;
@@ -758,7 +767,7 @@ static void scarab_bolts(Unit *u)
     if (getenv("D2_AI_DEBUG"))
         printf("IA: %s suelta rayos\n", u->name);
     int lo, hi;
-    missiles_level_damage("buglightning", u->level > 0 ? u->level : 1, &lo, &hi);
+    missiles_level_damage_hp("buglightning", u->level > 0 ? u->level : 1, &lo, &hi);
     for (int k = 0; k < 8; k++) {
         float a = atan2f(k_dir[k / 2][1], k_dir[k / 2][0]) + (k % 2 ? 0.25f : -0.25f);
         Missile *mi = missiles_spawn("buglightning", u->x, u->y, cosf(a), sinf(a));

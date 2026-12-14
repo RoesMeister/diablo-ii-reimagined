@@ -6,6 +6,7 @@
 #include "font.h"
 #include "jobs.h"
 #include "strings.h"
+#include "skills.h"
 #include "video.h"
 #include "lang.h"
 
@@ -17,7 +18,6 @@
 #define MAX_TYPES  1200
 #define MAX_GROUND 2048 /* (con los cofres cae mucho más; lleno, se pisa el más viejo) */
 #define MAX_GFX    640
-#define POTION_DROP_CUT 35 /* % de las pociones del botín que no salen */
 #define POTION_NECK     35 /* % de arriba del dibujo de una poción que es el cuello (sin líquido) */
 #define POTION_EMPTY_LIGHT 9 /* qué tan oscuro queda lo que ya se tomó (tabla de luz) */
 
@@ -47,6 +47,7 @@ typedef struct {
    ("axe" -> "mele" -> "weap") */
 typedef struct {
     char code[5], equiv[2][5];
+    char staffmods[4];
     char cls[4]; /* Class de itemtypes.txt: solo esa clase lo puede usar ("ama", "bar"...) */
     int  normal, magic, rare; /* Normal, Magic y Rare: siempre normal, al menos mágico, puede ser raro */
     int  max_sock[3], sock_lvl[2];
@@ -79,7 +80,8 @@ typedef struct {
     char    code[5];  /* el objeto base */
     int     lvl, lvl_req, rarity;
     int     tc_only;  /* spawnable vacío (Resurrected: las Joyas colosales, los Sunder): solo si un TC lo nombra */
-    char    invfile[16];
+    char    invfile[16], flippy[16];
+    int     inv_color, world_color;
     int     nprop;
     PropRow prop[12];
 } UniqueDef;
@@ -90,7 +92,8 @@ typedef struct {
     int     set;      /* su conjunto en s_sets */
     char    code[5];
     int     lvl, lvl_req, rarity;
-    char    invfile[16];
+    char    invfile[16], flippy[16];
+    int     inv_color, world_color;
     int     nprop;
     PropRow prop[9];
     PropRow aprop[5][2]; /* las verdes: con 2, 3, 4, 5 y 6 piezas puestas */
@@ -158,6 +161,48 @@ static GemDef      s_gems[MAX_GEMS];
 static int         s_num_gems;
 static Ratio       s_ratio[2][2]; /* [uber][de clase] */
 static TxtTable    s_tc;
+static int s_no_stamina_drops;
+static int s_identification;
+
+void items_set_identification(int enabled)
+{
+    s_identification = enabled;
+}
+
+int items_unidentified(const Item *it)
+{
+    return s_identification && it && it->type && it->unidentified;
+}
+
+int items_scroll_kind(const ItemType *type)
+{
+    if (!type)
+        return 0;
+    if (!strcmp(type->code, "tsc") || !strcmp(type->code, "tbk"))
+        return 1;
+    return !strcmp(type->code, "isc") || !strcmp(type->code, "ibk") ? 2 : 0;
+}
+
+int items_is_tome(const ItemType *type)
+{
+    return type && (!strcmp(type->code, "tbk") || !strcmp(type->code, "ibk"));
+}
+
+static int drop_disabled(const char *code)
+{
+    if (!strcmp(code, "tbk") || !strcmp(code, "ibk"))
+        return 1;
+    if (!s_identification && strcmp(code, "isc") == 0)
+        return 1;
+    const ItemType *type = s_no_stamina_drops ? items_find(code) : NULL;
+    return type && type->stamina_ticks;
+}
+
+void items_set_no_stamina_drops(int disabled)
+{
+    s_no_stamina_drops = disabled;
+}
+
 static int         s_drop_players = 1; /* items_set_drop_players: los jugadores que cuentan para el NoDrop */
 static int         s_potion_bonus;     /* items_set_potion_bonus: % más pociones (el Eco del Odio) */
 static GroundItem  s_ground[MAX_GROUND];
@@ -189,6 +234,49 @@ static int load_table(TxtTable *t, const char *name)
     if (r != 0)
         fprintf(stderr, "falta %s\n", path);
     return r;
+}
+
+enum { ITEM_COLOR_COUNT = 21, ITEM_PALETTE_COUNT = 9 };
+static const char *const s_color_codes[ITEM_COLOR_COUNT] = {
+    "whit", "lgry", "dgry", "blac", "lblu", "dblu", "cblu",
+    "lred", "dred", "cred", "lgrn", "dgrn", "cgrn", "lyel",
+    "dyel", "lgld", "dgld", "lpur", "dpur", "oran", "bwht",
+};
+static uint8_t s_item_palettes[ITEM_PALETTE_COUNT][ITEM_COLOR_COUNT][256];
+static uint8_t s_palette_available[ITEM_PALETTE_COUNT];
+
+static void load_item_palettes(void)
+{
+    static const char *const files[ITEM_PALETTE_COUNT] = {
+        NULL, "grey", "grey2", "gold", "brown", "greybrown", "invgrey", "invgrey2", "invgreybrown",
+    };
+    memset(s_palette_available, 0, sizeof s_palette_available);
+    for (int i = 1; i < ITEM_PALETTE_COUNT; i++) {
+        char path[96];
+        snprintf(path, sizeof path, "data/global/items/palette/%s.dat", files[i]);
+        size_t size;
+        uint8_t *data = fs_read(path, &size);
+        if (data && size >= sizeof s_item_palettes[i]) {
+            memcpy(s_item_palettes[i], data, sizeof s_item_palettes[i]);
+            s_palette_available[i] = 1;
+        }
+        free(data);
+    }
+}
+
+static int item_color(const TxtTable *table, int row, const char *column)
+{
+    const char *code = txt_get(table, row, txt_col(table, column));
+    for (int i = 0; code[0] && i < ITEM_COLOR_COUNT; i++)
+        if (strcmp(s_color_codes[i], code) == 0)
+            return i;
+    return -1;
+}
+
+static const uint8_t *item_palette(unsigned palette, int color)
+{
+    return palette < ITEM_PALETTE_COUNT && s_palette_available[palette] &&
+           color >= 0 && color < ITEM_COLOR_COUNT ? s_item_palettes[palette][color] : NULL;
 }
 
 static void copy_lower(char *dst, size_t cap, const char *src)
@@ -233,12 +321,18 @@ static void load_kind(const TxtTable *t, ItemKind kind)
         it->rarity = txt_get_int(t, r, "rarity", 1);
         it->spawnable = txt_get_int(t, r, "spawnable", 0);
         it->req_str = txt_get_int(t, r, "reqstr", 0);
+        it->durability = txt_get_int(t, r, "nodurability", 0) ? 0 : txt_get_int(t, r, "durability", 0);
         it->req_dex = txt_get_int(t, r, "reqdex", 0);
         it->quest = txt_col(t, "quest") >= 0 ? txt_get_int(t, r, "quest", 0) : 0;
         it->inv_w = txt_get_int(t, r, "invwidth", 1);
         it->inv_h = txt_get_int(t, r, "invheight", 1);
         copy_lower(it->flippy, sizeof it->flippy, txt_get(t, r, txt_col(t, "flippyfile")));
         copy_lower(it->invfile, sizeof it->invfile, txt_get(t, r, txt_col(t, "invfile")));
+        copy_lower(it->unique_invfile, sizeof it->unique_invfile, txt_get(t, r, txt_col(t, "uniqueinvfile")));
+        copy_lower(it->set_invfile, sizeof it->set_invfile, txt_get(t, r, txt_col(t, "setinvfile")));
+        it->inv_palette = (uint8_t)txt_get_int(t, r, "InvTrans", 0);
+        it->world_palette = (uint8_t)txt_get_int(t, r, "Transform", 0);
+        it->throw_missile = strcmp(it->type, "tpot") == 0 ? txt_get_int(t, r, "missiletype", 0) : 0;
         copy_lower(it->gfx, sizeof it->gfx, txt_get(t, r, txt_col(t, "alternategfx")));
         if (!it->gfx[0]) {
             memcpy(it->gfx, it->code, sizeof it->gfx - 1);
@@ -301,6 +395,7 @@ static void load_kind(const TxtTable *t, ItemKind kind)
         if (kind == ITEM_WEAPON) {
             it->slot = SLOT_WEAPON;
             it->two_handed = txt_get_int(t, r, "2handed", 0) == 1;
+            it->one_or_two_handed = txt_get_int(t, r, "1or2handed", 0) == 1;
             it->min_dmg = txt_get_int(t, r, "mindam", 0);
             it->max_dmg = txt_get_int(t, r, "maxdam", 0);
             if (it->max_dmg == 0) {
@@ -367,6 +462,7 @@ static void load_itypes(const TxtTable *t)
         copy_lower(it->equiv[0], sizeof it->equiv[0], txt_get(t, r, txt_col(t, "Equiv1")));
         copy_lower(it->equiv[1], sizeof it->equiv[1], txt_get(t, r, txt_col(t, "Equiv2")));
         copy_lower(it->cls, sizeof it->cls, txt_col(t, "Class") >= 0 ? txt_get(t, r, txt_col(t, "Class")) : "");
+        copy_lower(it->staffmods, sizeof it->staffmods, txt_get(t, r, txt_col(t, "StaffMods")));
         it->normal = txt_get_int(t, r, "Normal", 0);
         it->magic = txt_get_int(t, r, "Magic", 0);
         it->rare = txt_get_int(t, r, "Rare", 0);
@@ -485,7 +581,8 @@ int items_ammo_for(const ItemType *weapon)
 
 int items_can_throw(const ItemType *weapon)
 {
-    return weapon && weapon->stackable && weapon->max_mis_dmg > 0 && items_type_is(weapon, "thro");
+    return weapon && weapon->stackable &&
+           (weapon->throw_missile > 0 || (weapon->max_mis_dmg > 0 && items_type_is(weapon, "thro")));
 }
 
 int items_offhand_ok(const ItemType *weapon, const ItemType *offhand)
@@ -607,6 +704,9 @@ static void load_uniques(void)
         u->lvl_req = txt_get_int(&t, r, "lvl req", 1);
         u->rarity = txt_get_int(&t, r, "rarity", 1);
         copy_lower(u->invfile, sizeof u->invfile, txt_get(&t, r, txt_col(&t, "invfile")));
+        copy_lower(u->flippy, sizeof u->flippy, txt_get(&t, r, txt_col(&t, "flippyfile")));
+        u->inv_color = item_color(&t, r, "invtransform");
+        u->world_color = item_color(&t, r, "chrtransform");
         for (int k = 1; k <= 12; k++) {
             char c[8], p[8], mn[8], mx[8];
             snprintf(c, sizeof c, "prop%d", k);
@@ -680,6 +780,9 @@ static void load_sets(void)
         d->lvl_req = txt_get_int(&t, r, "lvl req", 1);
         d->rarity = txt_get_int(&t, r, "rarity", 1);
         copy_lower(d->invfile, sizeof d->invfile, txt_get(&t, r, txt_col(&t, "invfile")));
+        copy_lower(d->flippy, sizeof d->flippy, txt_get(&t, r, txt_col(&t, "flippyfile")));
+        d->inv_color = item_color(&t, r, "invtransform");
+        d->world_color = item_color(&t, r, "chrtransform");
         for (int k = 1; k <= 9; k++) {
             char c[8], p[8], mn[8], mx[8];
             snprintf(c, sizeof c, "prop%d", k);
@@ -838,6 +941,7 @@ int items_init(void)
     txt_free(&pre);
     txt_free(&suf);
     txt_free(&am);
+    load_item_palettes();
     load_uniques();
     load_sets();
     load_runewords();
@@ -857,7 +961,7 @@ const ItemType *items_find(const char *code)
 
 int items_is_potion(const ItemType *t)
 {
-    return t && (t->heal_life || t->heal_mana || t->heal_pct || t->stamina_ticks);
+    return t && (t->heal_life || t->heal_mana || t->heal_pct || t->stamina_ticks || t->antidote_ticks || t->thaw_ticks);
 }
 
 Item items_make(const ItemType *t)
@@ -873,8 +977,10 @@ Item items_make(const ItemType *t)
         it.amount = t->spawn_stack > 0 ? t->spawn_stack : t->max_stack;
     if (items_is_potion(t)) /* las pociones tienen varios tragos */
         it.amount = POTION_CHARGES;
-    if (t && strcmp(t->code, "tsc") == 0) /* un Pergamino de Portal (se apilan: amount es cuántos) */
+    if (t && (strcmp(t->code, "tsc") == 0 || strcmp(t->code, "isc") == 0)) /* un Pergamino de Portal (se apilan: amount es cuántos) */
         it.amount = 1;
+    if (items_is_tome(t))
+        it.amount = 0;
     if (t && t->var_inv > 0) /* anillos, amuletos, joyas y talismanes: uno de sus dibujos */
         it.gfx = (uint8_t)(1 + rnd() % (uint32_t)t->var_inv);
     return it;
@@ -994,6 +1100,55 @@ void items_add_automagic(Item *it, int ilvl)
         }
         if (total == 0)
             return;
+    }
+}
+
+void items_add_staffmods(Item *it, int ilvl)
+{
+    if (!it->type || (it->quality != QUALITY_NORMAL && it->quality != QUALITY_SUPERIOR &&
+                      it->quality != QUALITY_MAGIC && it->quality != QUALITY_RARE))
+        return;
+    const IType *type = itype_of(it->type->type);
+    if (!type || !type->staffmods[0])
+        return;
+    static const char *const classes[] = { "bar", "ama", "sor", "pal", "nec", "ass", "dru", "war" };
+    int cls = 0;
+    while (cls < (int)(sizeof classes / sizeof classes[0]) && strcmp(type->staffmods, classes[cls]) != 0)
+        cls++;
+    if (cls == (int)(sizeof classes / sizeof classes[0]))
+        return;
+
+    int tier = ilvl < 12 ? 0 : ilvl < 19 ? 1 : ilvl < 25 ? 2 : ilvl < 37 ? 3 : 4;
+    int roll = (int)(rnd() % 100);
+    int count = roll < 30 ? 0 : roll < 70 ? 1 : roll < 90 ? 2 : 3;
+    int picked[3], used = 0;
+    for (int j = 0; j < count; j++) {
+        int drift = (int)(rnd() % 100);
+        int wanted = tier + (drift < 20 ? -1 : drift < 70 ? 0 : drift < 90 ? 1 : 2);
+        if (wanted < 0) wanted = 0;
+        if (wanted > 5) wanted = 5;
+        int candidates[MAX_CLASS_SKILLS], n = 0;
+        for (int k = 0; k < skills_count(cls) && n < MAX_CLASS_SKILLS; k++) {
+            const SkillDef *skill = skills_get(cls, k);
+            int req = skill->reqlevel;
+            int skill_tier = req <= 1 ? 0 : req <= 6 ? 1 : req <= 12 ? 2 : req <= 18 ? 3 : req <= 24 ? 4 : 5;
+            if (skill->kind == SK_NONE || skill_tier != wanted || skill->global_id < 0)
+                continue;
+            int duplicate = 0;
+            for (int m = 0; m < used; m++)
+                duplicate |= picked[m] == skill->global_id;
+            if (!duplicate)
+                candidates[n++] = skill->global_id;
+        }
+        if (!n)
+            continue;
+        int id = candidates[rnd() % (uint32_t)n];
+        picked[used++] = id;
+        char param[16];
+        snprintf(param, sizeof param, "%d", id);
+        int strength = (int)(rnd() % 100);
+        int bonus = strength < 60 ? 1 : strength < 90 ? 2 : 3;
+        items_apply_prop(it, "skill", param, bonus, bonus);
     }
 }
 
@@ -1165,6 +1320,14 @@ int items_make_crafted(Item *it, int ilvl)
         it->num_stats--;
     it->quality = QUALITY_CRAFTED;
     return 1;
+}
+
+const ItemType *items_unique_base(const char *key)
+{
+    for (int i = 0; i < s_num_uniques; i++)
+        if (strcmp(s_uniques[i].key, key) == 0)
+            return items_find(s_uniques[i].code);
+    return NULL;
 }
 
 int items_make_unique_named(Item *it, const char *key)
@@ -1368,7 +1531,7 @@ static int match_runeword(const Item *it)
 
 int items_socket(Item *host, const Item *filler)
 {
-    if (!items_can_socket(host, filler))
+    if (items_unidentified(host) || items_unidentified(filler) || !items_can_socket(host, filler))
         return 0;
     snprintf(host->socketed[host->nsocketed], sizeof host->socketed[0], "%.4s", filler->type->code);
     host->nsocketed++;
@@ -1803,7 +1966,7 @@ static void gamble_load(void)
     txt_free(&d);
 }
 
-int items_gamble_roll(int k, int clvl, Item *out)
+int items_gamble_roll(int k, int clvl, Item *offer, Item *out)
 {
     if (s_num_gamble < 0)
         gamble_load();
@@ -1819,6 +1982,7 @@ int items_gamble_roll(int k, int clvl, Item *out)
         t = items_find("rin");
     else if (k == 1 && items_find("amu"))
         t = items_find("amu");
+    *offer = items_make(t);
     /* La versión excepcional, o si no la de élite: más probable cuanto más
        nivel le sobra al objeto */
     const ItemType *uber = t->ubercode[0] ? items_find(t->ubercode) : NULL;
@@ -1843,6 +2007,7 @@ int items_gamble_roll(int k, int clvl, Item *out)
         items_make_magic(&it, ilvl);
     }
     items_add_automagic(&it, ilvl);
+    it.unidentified = 0;
     *out = it;
     return 1;
 }
@@ -1883,7 +2048,7 @@ int items_price(const Item *it, int selling)
         price = price * it->amount / POTION_CHARGES;
     else if (it->type && strcmp(it->type->code, "key") == 0)
         price = price * it->amount / 12;
-    else if (it->type && strcmp(it->type->code, "tsc") == 0 && it->amount > 1) /* una pila de pergaminos */
+    else if (items_scroll_kind(it->type) && !items_is_tome(it->type) && it->amount > 1)
         price = price * it->amount;
     if (selling)
         price /= 4;
@@ -1901,15 +2066,13 @@ int items_supported(const ItemType *t)
 
 static int supported(const ItemType *t)
 {
-    if (t->kind == ITEM_WEAPON) /* sin pociones para arrojar todavía */
-        return strcmp(t->type, "tpot") != 0;
+    if (t->kind == ITEM_WEAPON)
+        return strcmp(t->type, "tpot") != 0 || items_can_throw(t);
     if (t->kind == ITEM_ARMOR)
         return t->slot != SLOT_NONE;
     if (t->slot == SLOT_RING1 || t->slot == SLOT_AMULET || t->charm || t->socket_filler)
         return 1;
-    /* las llaves (para los cofres cerrados) y el Pergamino de Portal (el
-       tomo no: pedido del usuario, los pergaminos se apilan de a TP_STACK) */
-    if (strcmp(t->code, "key") == 0 || strcmp(t->code, "tsc") == 0)
+    if (strcmp(t->code, "key") == 0 || items_scroll_kind(t))
         return 1;
     /* el endgame: las llaves y los órganos del evento Pandemonium, el Estandarte de los
        héroes, las esencias y el Token of Absolution, las estatuas de los Ancianos colosales y
@@ -1920,7 +2083,7 @@ static int supported(const ItemType *t)
         if (strcmp(t->code, k_endgame[k]) == 0)
             return 1;
     return strcmp(t->type, "hpot") == 0 || strcmp(t->type, "mpot") == 0 || strcmp(t->type, "rpot") == 0 ||
-           strcmp(t->type, "spot") == 0 || t->ammo || strcmp(t->code, "box") == 0;
+           strcmp(t->type, "spot") == 0 || t->antidote_ticks || t->thaw_ticks || t->ammo || strcmp(t->code, "box") == 0;
 }
 
 /* "weap3", "armo6"...: un arma o armadura al azar de nivel N-2..N, según su rareza */
@@ -2036,9 +2199,9 @@ static void add_drop(const char *code, int mlvl, const TcMods *m, Item *out, int
         t = items_find(code);
     if (!t || !supported(t))
         return;
-    /* menos pociones que el original (cada una tiene varios tragos); en el Eco, de esas un s_potion_bonus % más */
-    int cut = 100 - (100 - POTION_DROP_CUT) * (100 + s_potion_bonus) / 100;
-    if (items_is_potion(t) && (int)(rnd() % 100) < cut)
+    /* Keep the established potion supply in the optional Echo mode. */
+    int cut = s_potion_bonus > 0 ? 100 - 65 * (100 + s_potion_bonus) / 100 : 0;
+    if (cut > 0 && items_is_potion(t) && (int)(rnd() % 100) < cut)
         return;
     Item it = items_make(t);
     it.ilvl = (uint8_t)(mlvl > 0 && mlvl < 256 ? mlvl : 1);
@@ -2071,6 +2234,7 @@ static void add_drop(const char *code, int mlvl, const TcMods *m, Item *out, int
         break;
     }
     items_add_automagic(&it, mlvl);
+    items_add_staffmods(&it, mlvl);
     out[(*n)++] = it;
 }
 
@@ -2081,6 +2245,8 @@ static void roll(const char *name, int mlvl, TcMods m, Item *out, int *n, int ma
         return;
     int row = txt_find_row(&s_tc, 0, name);
     if (row < 0) {
+        if (drop_disabled(name))
+            return;
         add_drop(name, mlvl, &m, out, n, max);
         return;
     }
@@ -2100,7 +2266,7 @@ static void roll(const char *name, int mlvl, TcMods m, Item *out, int *n, int ma
         const char *item = txt_get(&s_tc, row, txt_col(&s_tc, col));
         snprintf(col, sizeof col, "Prob%d", i);
         int prob = txt_get_int(&s_tc, row, col, 0);
-        if (item[0] && prob > 0) {
+        if (item[0] && prob > 0 && !drop_disabled(item)) {
             items[count] = item;
             probs[count++] = prob;
             sum += prob;
@@ -2175,6 +2341,12 @@ int items_roll_drop(const char *treasure_class, int monster_level, int mf, Item 
     s_mf = mf;
     if (treasure_class)
         roll(treasure_class, monster_level, m, out, &n, max, 0);
+    if (s_identification)
+        for (int i = 0; i < n; i++) {
+            int quality = out[i].quality;
+            out[i].unidentified = quality == QUALITY_MAGIC || quality == QUALITY_RARE ||
+                                  quality == QUALITY_SET || quality == QUALITY_UNIQUE;
+        }
     return n;
 }
 
@@ -2192,6 +2364,8 @@ const char *items_label(const Item *it, char *buf, size_t cap)
         snprintf(buf, cap, "?");
     else if (strcmp(it->type->code, "gld") == 0)
         snprintf(buf, cap, tr("%d de oro"), it->amount);
+    else if (items_unidentified(it))
+        snprintf(buf, cap, "%s", it->type->name);
     else if (it->quality == QUALITY_SUPERIOR)
         str_compose(buf, cap, "HiqualityFormat", str_get_gender("Hiquality", it->type->gender), it->type->name, NULL);
     else if (it->quality != QUALITY_NORMAL && it->name[0])
@@ -2245,6 +2419,10 @@ void items_to_text(const Item *it, char *buf, size_t cap)
         o += (size_t)snprintf(buf + o, cap - o, " %d", it->num_stats);
     for (int i = 0; i < it->num_stats && o < cap; i++)
         o += (size_t)snprintf(buf + o, cap - o, " %d %d %d", it->stat[i], it->param[i], it->value[i]);
+    if (o < cap && it->unidentified)
+        o += (size_t)snprintf(buf + o, cap - o, " ?");
+    if (o < cap && it->wear)
+        o += (size_t)snprintf(buf + o, cap - o, " dur=%u", (unsigned)it->wear);
     if (o < cap)
         snprintf(buf + o, cap - o, " |%s", it->name);
 }
@@ -2274,7 +2452,7 @@ static int items_from_text_v2(const char *text, Item *it)
     it->sockets = (uint8_t)sockets;
     if (items_is_potion(t) && it->amount <= 0)
         it->amount = POTION_CHARGES;
-    if (strcmp(t->code, "tsc") == 0 && it->amount <= 0) /* de antes de las pilas: uno */
+    if ((strcmp(t->code, "tsc") == 0 || strcmp(t->code, "isc") == 0) && it->amount <= 0) /* de antes de las pilas: uno */
         it->amount = 1;
     text += used;
     for (int i = 0; i < nsock; i++) {
@@ -2300,6 +2478,14 @@ static int items_from_text_v2(const char *text, Item *it)
         it->value[it->num_stats] = v;
         it->num_stats++;
     }
+    while (*text == ' ')
+        text++;
+    it->unidentified = *text == '?';
+    if (it->unidentified)
+        text++;
+    unsigned wear = 0;
+    if (sscanf(text, " dur=%u", &wear) == 1 && t->durability > 0)
+        it->wear = (uint16_t)(wear > (unsigned)t->durability ? t->durability : wear);
     const char *bar = strchr(text, '|');
     if (bar) {
         snprintf(it->name, sizeof it->name, "%s", bar + 1);
@@ -2340,7 +2526,7 @@ int items_from_text(const char *text, Item *it)
     it->quality = (uint8_t)(quality == QUALITY_MAGIC || quality == QUALITY_RARE ? quality : QUALITY_NORMAL);
     if (items_is_potion(t) && it->amount <= 0) /* de antes de las cargas: llena */
         it->amount = POTION_CHARGES;
-    if (strcmp(t->code, "tsc") == 0 && it->amount <= 0) /* de antes de las pilas: uno */
+    if ((strcmp(t->code, "tsc") == 0 || strcmp(t->code, "isc") == 0) && it->amount <= 0) /* de antes de las pilas: uno */
         it->amount = 1;
     text += used;
     for (int i = 0; i < n; i++) {
@@ -2436,20 +2622,59 @@ void items_draw_icon(const ItemType *t, int x, int y, int size)
                    h > 0 ? h : 1, LIGHT_LEVELS - 1);
 }
 
+static const UniqueDef *item_unique_def(const Item *it)
+{
+    return it->quality == QUALITY_UNIQUE && it->unique >= 0 && it->unique < s_num_uniques
+        ? &s_uniques[it->unique] : NULL;
+}
+
+static const SetItemDef *item_set_def(const Item *it)
+{
+    return it->quality == QUALITY_SET && it->unique >= 0 && it->unique < s_num_setitems
+        ? &s_setitems[it->unique] : NULL;
+}
+
+const uint8_t *items_world_tint(const Item *it)
+{
+    if (!it->type)
+        return NULL;
+    const UniqueDef *unique = item_unique_def(it);
+    const SetItemDef *set = item_set_def(it);
+    return item_palette(it->type->world_palette, unique ? unique->world_color : set ? set->world_color : -1);
+}
+
+const uint8_t *items_helm_tint(const Item *it)
+{
+    const uint8_t *tint = items_world_tint(it);
+    if (!tint || strcmp(it->type->gfx, "cap") != 0)
+        return tint;
+
+    /* The worn cap sprite uses brown cloth. Its grey-only world transform
+       misses that material; use the brown-aware table with the worn color. */
+    const UniqueDef *unique = item_unique_def(it);
+    const SetItemDef *set = item_set_def(it);
+    int color = unique ? unique->world_color : set ? set->world_color : -1;
+    const uint8_t *cap = item_palette(it->type->inv_palette, color);
+    return cap ? cap : tint;
+}
+
 void items_draw_item(const Item *it, int x, int y)
 {
     const ItemType *t = it->type;
     if (!t)
         return;
-    const char *file = t->invfile;
-    if (it->quality == QUALITY_UNIQUE && it->unique >= 0 && it->unique < s_num_uniques && s_uniques[it->unique].invfile[0])
-        file = s_uniques[it->unique].invfile;
-    else if (it->quality == QUALITY_SET && it->unique >= 0 && it->unique < s_num_setitems &&
-             s_setitems[it->unique].invfile[0])
-        file = s_setitems[it->unique].invfile;
-    else if (it->gfx > 0 && it->gfx <= 6 && t->invgfx[it->gfx - 1][0])
-        file = t->invgfx[it->gfx - 1];
-    const Sprite *s = get_gfx(file);
+    const char *base = it->gfx > 0 && it->gfx <= 6 && t->invgfx[it->gfx - 1][0]
+        ? t->invgfx[it->gfx - 1] : t->invfile;
+    int identified = !items_unidentified(it);
+    const UniqueDef *unique = identified ? item_unique_def(it) : NULL;
+    const SetItemDef *set = identified ? item_set_def(it) : NULL;
+    const char *override = unique ? unique->invfile : set ? set->invfile : "";
+    const char *variant = unique ? t->unique_invfile : set ? t->set_invfile : "";
+    const Sprite *s = get_gfx(override);
+    if (!s)
+        s = get_gfx(variant);
+    if (!s)
+        s = get_gfx(base);
     if (!s)
         s = get_gfx(t->invfile);
     if (!s)
@@ -2459,7 +2684,11 @@ void items_draw_item(const Item *it, int x, int y)
     items_inv_size(t, &bw, &bh);
     const SpriteFrame *f = &s->frames[0];
     int dx = x + (bw - f->width) / 2, dy = y + (bh - f->height) / 2;
-    fb_blit_spans(f->pixels, f->spans, f->width, f->height, dx, dy);
+    const uint8_t *lut = item_palette(t->inv_palette, unique ? unique->inv_color : set ? set->inv_color : -1);
+    if (lut)
+        fb_blit_remap_spans(f->pixels, f->spans, f->width, f->height, dx, dy, lut);
+    else
+        fb_blit_spans(f->pixels, f->spans, f->width, f->height, dx, dy);
     int top = it->amount % POTION_CHARGES; /* (en una pila, la de arriba) */
     if (items_is_potion(t) && it->amount > 0 && top > 0) {
         /* Empezada: la parte del líquido que ya se tomó (de arriba, debajo
@@ -2552,6 +2781,11 @@ const Item *items_ground_item(int i, float *x, float *y)
     return &s_ground[i].item;
 }
 
+uint32_t items_ground_serial(int i)
+{
+    return items_ground_item(i, NULL, NULL) ? s_ground[i].born : 0;
+}
+
 void items_ground_remove(int i)
 {
     if (i >= 0 && i < MAX_GROUND)
@@ -2589,12 +2823,23 @@ int items_ground_nearest(float x, float y, float range, int gold_only)
 void items_ground_draw(int i, int sx, int sy)
 {
     const GroundItem *g = &s_ground[i];
-    const Sprite *s = g->item.type ? get_gfx(g->item.type->flippy) : NULL;
+    if (!g->item.type)
+        return;
+    const UniqueDef *unique = item_unique_def(&g->item);
+    const SetItemDef *set = item_set_def(&g->item);
+    const Sprite *s = get_gfx(unique ? unique->flippy : set ? set->flippy : "");
+    if (!s)
+        s = get_gfx(g->item.type->flippy);
     if (!s)
         return;
     int frame = g->anim_acc < s->frames_per_dir ? g->anim_acc : s->frames_per_dir - 1;
     const SpriteFrame *f = &s->frames[frame];
-    fb_blit_spans(f->pixels, f->spans, f->width, f->height, sx + f->off_x - f->width / 2, sy + f->off_y);
+    int x = sx + f->off_x - f->width / 2, y = sy + f->off_y;
+    const uint8_t *lut = items_world_tint(&g->item);
+    if (lut)
+        fb_blit_remap_spans(f->pixels, f->spans, f->width, f->height, x, y, lut);
+    else
+        fb_blit_spans(f->pixels, f->spans, f->width, f->height, x, y);
 }
 
 int items_ground_label(int i, char *buf, size_t cap, uint8_t *color)

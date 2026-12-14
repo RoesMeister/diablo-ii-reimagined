@@ -1569,6 +1569,79 @@ static void war_icon_frame(SpriteFrame *dst, const SpriteFrame *src, const uint8
             dst->pixels[k] = g_light[14][dst->pixels[k]];
 }
 
+/* SpA1 version 31 contains a horizontal RGBA atlas including both icon states. */
+static int war_icons_hd(Sprite *out, int required)
+{
+    size_t size = 0;
+    uint8_t *data = fs_read("data/hd/global/ui/spells/warlock/waskillicon.lowend.sprite", &size);
+    if (!data)
+        data = fs_read("data/hd/global/ui/spells/warlock/waskillicon.sprite", &size);
+    if (!data)
+        return 0;
+    unsigned side = 0, width = 0, frames = 0;
+    if (size >= 40 && !memcmp(data, "SpA1\037\000", 6)) {
+        side = data[6] | (unsigned)data[7] << 8;
+        width = data[8] | (unsigned)data[9] << 8 | (unsigned)data[10] << 16 | (unsigned)data[11] << 24;
+        frames = data[20] | (unsigned)data[21] << 8 | (unsigned)data[22] << 16 | (unsigned)data[23] << 24;
+    }
+    if (!side || side > 256 || !frames || frames < (unsigned)required || frames > 256 ||
+        width > 65536 || width / frames < side || width % frames ||
+        (size_t)width * side * 4 > size - 40) {
+        free(data);
+        return 0;
+    }
+    unsigned stride = width / frames;
+    out->directions = 1;
+    out->frames_per_dir = (int)frames;
+    out->frames = calloc(frames, sizeof *out->frames);
+    uint8_t *cache = calloc(32768, 1);
+    if (!out->frames || !cache) {
+        free(cache);
+        free(data);
+        sprite_free(out);
+        return 0;
+    }
+    for (unsigned f = 0; f < frames; f++) {
+        SpriteFrame *dst = &out->frames[f];
+        dst->width = dst->height = WAR_ICON;
+        dst->pixels = malloc(WAR_ICON * WAR_ICON);
+        if (!dst->pixels) {
+            free(cache);
+            free(data);
+            sprite_free(out);
+            return 0;
+        }
+        unsigned start = f * stride + (stride - side) / 2;
+        for (unsigned y = 0; y < WAR_ICON; y++)
+            for (unsigned x = 0; x < WAR_ICON; x++) {
+                unsigned sy = ((2 * y + 1) * side) / (2 * WAR_ICON);
+                unsigned sx = start + ((2 * x + 1) * side) / (2 * WAR_ICON);
+                const uint8_t *pixel = data + 40 + ((size_t)sy * width + sx) * 4;
+                unsigned key = ((pixel[0] >> 3) << 10) | ((pixel[1] >> 3) << 5) | (pixel[2] >> 3);
+                uint8_t color = cache[key];
+                if (!color && pixel[3] >= 128) {
+                    int best = 1000000;
+                    for (int i = 1; i < 256; i++) {
+                        uint32_t candidate = g_fb.pal[i];
+                        int dr = pixel[0] - (int)((candidate >> 16) & 255);
+                        int dg = pixel[1] - (int)((candidate >> 8) & 255);
+                        int db = pixel[2] - (int)(candidate & 255);
+                        int score = 2 * dr * dr + 3 * dg * dg + db * db;
+                        if (score < best) {
+                            best = score;
+                            color = (uint8_t)i;
+                        }
+                    }
+                    cache[key] = color;
+                }
+                dst->pixels[y * WAR_ICON + x] = pixel[3] >= 128 ? color : 0;
+            }
+    }
+    free(cache);
+    free(data);
+    return 1;
+}
+
 /* La hoja de íconos del Brujo (frames en el orden de IconCel): su
    waskillicon.dc6 del Resurrected es una copia del del Druida. Si hay una
    hoja editada (data/global/ui/spells/waskillicon.d2rw, que no viene en el
@@ -1590,6 +1663,8 @@ static int war_icons_build(Sprite *out)
             most = skills_get(cls, i)->icon + 2;
     if (most <= 0)
         return 0;
+    if (war_icons_hd(out, most))
+        return 1;
     out->directions = 1;
     out->frames_per_dir = most;
     out->frames = calloc((size_t)most, sizeof *out->frames);
@@ -1620,4 +1695,104 @@ static int war_icons_build(Sprite *out)
             sprite_free(&sp);
     }
     return 1;
+}
+
+/* Original Warlock backgrounds from the optional Resurrected export.
+   The first 48 low-resolution rows contain the HD top tabs. */
+#define WAR_TREE_W 224
+#define WAR_TREE_H 424
+#define WAR_TREE_ICON 38
+static const int k_war_tree_col[3] = { 16, 86, 155 };
+static const int k_war_tree_row[6] = { 26, 98, 167, 239, 310, 380 };
+
+static void war_tree_source_rows(unsigned *rows, unsigned scale, unsigned height)
+{
+    static const int centers[] = { 100, 191, 279, 369, 459, 547 };
+    int from_y = 0, from_src = 48 * scale;
+    for (int i = 0; i <= 2 * (int)(sizeof centers / sizeof centers[0]); i++) {
+        int row = i / 2, edge = i % 2 ? 1 : -1;
+        int to_y = WAR_TREE_H, to_src = height;
+        if (row < (int)(sizeof centers / sizeof centers[0])) {
+            to_y = k_war_tree_row[row] + WAR_TREE_ICON / 2 - 4 + edge * 20;
+            to_src = (centers[row] + edge * 38) * scale;
+            if (to_src >= (int)height)
+                to_src = (int)height - 1;
+        }
+        /* Sockets use equal X/Y scale. Extra vertical space goes to the gaps and arrows. */
+        for (int y = from_y; y < to_y; y++)
+            rows[y] = from_src + (y - from_y) * (to_src - from_src) / (to_y - from_y);
+        from_y = to_y;
+        from_src = to_src;
+    }
+}
+
+static const uint8_t *war_tree_panel(int page)
+{
+    static int loaded;
+    static uint8_t *panels;
+    if (loaded)
+        return panels ? panels + (3 - page) * WAR_TREE_W * WAR_TREE_H : NULL;
+    loaded = 1;
+    static const char *const paths[] = {
+        "data/hd/global/ui/spells/skill_trees/waskilltree.lowend.sprite",
+        "data/hd/global/ui/spells/skill_trees/waskilltree.sprite",
+    };
+    for (int variant = 0; variant < 2; variant++) {
+        size_t size = 0;
+        uint8_t *data = fs_read(paths[variant], &size);
+        if (!data)
+            continue;
+        unsigned width = variant ? 2691 : 1347, height = variant ? 1169 : 584;
+        if (size != 40 + (size_t)width * height * 4 || memcmp(data, "SpA1\037\000", 6) ||
+            data[20] != 3) {
+            free(data);
+            continue;
+        }
+        panels = malloc(3 * WAR_TREE_W * WAR_TREE_H);
+        uint8_t *cache = calloc(32768, 1);
+        if (!panels || !cache) {
+            free(panels);
+            panels = NULL;
+            free(cache);
+            free(data);
+            return NULL;
+        }
+        unsigned scale = variant ? 2 : 1, stride = width / 3;
+        unsigned rows[WAR_TREE_H];
+        war_tree_source_rows(rows, scale, height);
+        for (unsigned f = 0; f < 3; f++) {
+            uint8_t *dst = panels + f * WAR_TREE_W * WAR_TREE_H;
+            for (unsigned y = 0; y < WAR_TREE_H; y++) {
+                unsigned sy = rows[y];
+                for (unsigned x = 0; x < WAR_TREE_W; x++) {
+                    unsigned sx = f * stride + 30 * scale + x * (stride - 30 * scale) / WAR_TREE_W;
+                    const uint8_t *p = data + 40 + ((size_t)sy * width + sx) * 4;
+                    if (p[3] < 48) {
+                        *dst++ = 0;
+                        continue;
+                    }
+                    unsigned key = ((p[0] >> 3) << 10) | ((p[1] >> 3) << 5) | (p[2] >> 3);
+                    if (!cache[key]) {
+                        int best = 1000000;
+                        for (int i = 1; i < 256; i++) {
+                            uint32_t candidate = g_fb.pal[i];
+                            int dr = p[0] - (int)((candidate >> 16) & 255);
+                            int dg = p[1] - (int)((candidate >> 8) & 255);
+                            int db = p[2] - (int)(candidate & 255);
+                            int error = 2 * dr * dr + 3 * dg * dg + db * db;
+                            if (error < best) {
+                                best = error;
+                                cache[key] = (uint8_t)i;
+                            }
+                        }
+                    }
+                    *dst++ = cache[key];
+                }
+            }
+        }
+        free(cache);
+        free(data);
+        break;
+    }
+    return panels ? panels + (3 - page) * WAR_TREE_W * WAR_TREE_H : NULL;
 }

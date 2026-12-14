@@ -21,6 +21,7 @@ void cinema_set_dir(const char *save_dir);
 /* Pasa la cinemática entera, salvo que se apriete A, B, Start o Esc. 0 si
    terminó o se salteó, 1 si pidieron cerrar el juego, -1 si no está. */
 int  cinema_play(const char *name);
+int  cinema_play_intro(void);
 int  cinema_exists(const char *name);
 
 /* Las del menú, en orden */
@@ -28,6 +29,7 @@ int         cinema_count(void);
 const char *cinema_name(int i);
 const char *cinema_title(int i);
 int         cinema_seen(int i);
+int         cinema_intro_pending(void);
 
 /* D2_CINEMA_BENCH: decodifica una entera lo más rápido posible y dice
    cuántos cuadros por segundo da (para medir la Pi sin pantalla) */

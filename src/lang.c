@@ -14,6 +14,9 @@ typedef struct {
 static const Pair k_en[] = {
 #include "lang_en.inc"
     { NULL, NULL } };
+static const Pair k_es_mx[] = {
+#include "lang_es_mx.inc"
+    { NULL, NULL } };
 static const Pair k_es_es[] = {
 #include "lang_es_es.inc"
     { NULL, NULL } };
@@ -56,7 +59,7 @@ static const struct {
     int         to_english; /* lo que falta en la tabla, en inglés (si no, en español) */
     const char *font_dir, *ttf;
 } k_langs[LANG_COUNT] = {
-    [LANG_ES] = { "esMX", "Español (Latinoamérica)", NULL, 0, "latin", TTF_GLOBAL },
+    [LANG_ES] = { "esMX", "Español (Latinoamérica)", k_es_mx, 0, "latin", TTF_GLOBAL },
     [LANG_EN] = { "enUS", "English", k_en, 0, "latin", TTF_GLOBAL },
     [LANG_ES_ES] = { "esES", "Español (España)", k_es_es, 0, "latin", TTF_GLOBAL },
     [LANG_DE] = { "deDE", "Deutsch", k_de, 1, "latin", TTF_GLOBAL },
@@ -153,9 +156,7 @@ void lang_init(const char *pref)
     int l = lang_find(env);
     if (l < 0)
         l = lang_find(pref);
-    if (l < 0)
-        l = lang_find(s_installed);
-    s_lang = l < 0 ? LANG_ES : l;
+    s_lang = l < 0 ? LANG_EN : l;
     map_build(&s_map, k_langs[s_lang].table);
     map_build(&s_map_en, k_langs[s_lang].to_english ? k_en : NULL);
     if (getenv("D2_LANG_DUMP") && !s_dump)
@@ -211,8 +212,6 @@ static const char *find(const char *es)
 
 const char *tr(const char *es)
 {
-    if (s_lang == LANG_ES)
-        return es;
     const char *t = find(es);
     return t ? t : es;
 }
@@ -232,7 +231,7 @@ static void dump_missing(const char *s)
 
 const char *lang_screen(const char *s)
 {
-    if (s_lang == LANG_ES || !s[0])
+    if (!s[0])
         return s;
     const char *t = find(s);
     if (t)

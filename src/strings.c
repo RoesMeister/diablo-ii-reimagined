@@ -321,6 +321,18 @@ static void lower_into(char *dst, size_t cap, const char *src)
 
 int str_voice_path(const char *key, char *out, size_t cap)
 {
+    static const char *const k_flavie_voice[] = {
+        "rog_turnback", "rog_completeakaraquest", "rog_evilstrong",
+        "rog_mortaldanger", "rog_wildernessahead",
+    };
+    static const char prefix[] = "RogueSignpostGossip";
+    if (strncmp(key, prefix, sizeof prefix - 1) == 0) {
+        const char *suffix = key + sizeof prefix - 1;
+        if (suffix[0] >= '1' && suffix[0] <= '5' && suffix[1] == '\0') {
+            snprintf(out, cap, "data/local/sfx/act1/rogue/%s.flac", k_flavie_voice[suffix[0] - '1']);
+            return 0;
+        }
+    }
     const Entry *e = find_entry(key);
     if (!e || e->id < 0 || e->id >= s_vo_count || !s_vo[e->id].file)
         return -1;

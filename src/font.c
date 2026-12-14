@@ -3,6 +3,7 @@
 #include "fmt/formats.h"
 #include "fmt/fs.h"
 #include "lang.h"
+#include "input.h"
 #include "video.h"
 
 #include <ctype.h>
@@ -528,9 +529,56 @@ static void draw_raw(int x, int y, const char *s, int scale, uint8_t color)
 
 /* ---- Interfaz común ---- */
 
+/* Resolve controller prompts after translation so the translation keys stay stable. */
+static const char *screen_text(const char *text, char *out, size_t cap)
+{
+    const char *s = lang_screen(text);
+    if (!strpbrk(s, ":/+") && !strstr(s, "Press "))
+        return s;
+    static const struct { const char *name; int action; } buttons[] = {
+        {"A", 0}, {"B", 1}, {"X", 2}, {"Y", 3}, {"L1", 4}, {"R1", 5},
+        {"LB", 4}, {"RB", 5}, {"L3", 6}, {"R3", 7}, {"Start", 8}, {"Select", 9},
+    };
+    size_t used = 0;
+    for (const char *p = s; *p;) {
+        const char *word = p;
+        size_t count = 1, len = 1;
+        if (p == s || strchr(" (/+", p[-1])) {
+            for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++) {
+                size_t n = strlen(buttons[i].name);
+                if (strncmp(p, buttons[i].name, n))
+                    continue;
+                const char *end = p + n;
+                if (*end == ':' || *end == '/' || !strncmp(end, " / ", 3) ||
+                    !strncmp(end, " + ", 3) || !strncmp(end, " o ", 3) ||
+                    !strncmp(end, " or ", 4) || !strncmp(end, " otra vez:", 10) ||
+                    !strncmp(end, " again:", 7) ||
+                    ((*end == ' ' || *end == '.') && p - s >= 6 && !strncmp(p - 6, "Press ", 6))) {
+                    word = input_mapping_name(buttons[i].action);
+                    if (buttons[i].action == 4 && !strcmp(word, "L1"))
+                        word = buttons[i].name;
+                    if (buttons[i].action == 5 && !strcmp(word, "R1"))
+                        word = buttons[i].name;
+                    count = n;
+                    len = strlen(word);
+                    break;
+                }
+            }
+        }
+        if (len >= cap - used)
+            return s;
+        memcpy(out + used, word, len);
+        used += len;
+        p += count;
+    }
+    out[used] = '\0';
+    return out;
+}
+
 int font_width(const char *s, int scale)
 {
-    s = lang_screen(s);
+    char text[1024];
+    s = screen_text(s, text, sizeof text);
     return s_have_d2 ? d2_width(font_index(scale), s) : builtin_width(s, scale);
 }
 
@@ -541,7 +589,8 @@ int font_height(int scale)
 
 void font_draw(int x, int y, const char *s, int scale, uint8_t color)
 {
-    s = lang_screen(s);
+    char text[1024];
+    s = screen_text(s, text, sizeof text);
     if (s_have_d2) {
         d2_draw(font_index(scale), x, y, s, color, scale == FONT_EXOCET_ENGRAVED);
         return;

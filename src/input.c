@@ -1,4 +1,5 @@
 #include "input.h"
+#include "compat.h"
 #include "video.h"
 #include "lang.h"
 
@@ -7,6 +8,173 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+
+static const SDL_GameControllerButton k_mapping_buttons[INPUT_MAPPING_COUNT] = {
+    SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+    SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
+    SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK,
+    SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_BACK,
+};
+static const char *const k_mapping_names[INPUT_MAPPING_COUNT] = {
+    "A", "B", "X", "Y", "L1", "R1", "L3", "R3", "Start", "Select",
+};
+static int s_mapping[INPUT_MAPPING_COUNT] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+static const int *s_player_mapping[MAX_LOCAL];
+static int s_mapping_view = -1;
+static char s_mapping_path[300];
+static int s_mapping_xbox;
+
+static const int *mapping_for(int player)
+{
+    return player >= 0 && player < MAX_LOCAL && s_player_mapping[player] ? s_player_mapping[player] : s_mapping;
+}
+
+int input_mapping_default_xbox(void)
+{
+    return s_mapping_xbox;
+}
+
+void input_mapping_default(int *out)
+{
+    memcpy(out, s_mapping, sizeof s_mapping);
+}
+
+int input_mapping_valid(const int *mapping)
+{
+    unsigned seen = 0;
+    for (int i = 0; i < INPUT_MAPPING_COUNT; i++) {
+        int physical = mapping[i];
+        if (physical < 0 || physical >= INPUT_MAPPING_COUNT || (seen & (1u << physical)))
+            return 0;
+        seen |= 1u << physical;
+    }
+    return 1;
+}
+
+void input_mapping_bind(int player, const int *mapping)
+{
+    s_player_mapping[player] = mapping;
+}
+
+void input_mapping_clear_bindings(void)
+{
+    memset(s_player_mapping, 0, sizeof s_player_mapping);
+    s_mapping_view = -1;
+}
+
+void input_mapping_view(int player)
+{
+    s_mapping_view = player;
+}
+
+static void save_mapping(void)
+{
+    if (!s_mapping_path[0])
+        return;
+    char tmp[320];
+    snprintf(tmp, sizeof tmp, "%s.tmp", s_mapping_path);
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return;
+    for (int i = 0; i < INPUT_MAPPING_COUNT; i++)
+        fprintf(f, "%d\n", s_mapping[i]);
+    fprintf(f, "%d\n", s_mapping_xbox);
+    int ok = !ferror(f);
+    if (fclose(f) == 0 && ok && compat_replace(tmp, s_mapping_path) == 0)
+        return;
+    remove(tmp);
+}
+
+void input_mapping_load(const char *save_dir)
+{
+    for (int i = 0; i < INPUT_MAPPING_COUNT; i++)
+        s_mapping[i] = i;
+#ifdef _WIN32
+    s_mapping_xbox = 1;
+#else
+    s_mapping_xbox = 0;
+#endif
+    s_mapping_path[0] = '\0';
+    if (!save_dir || !save_dir[0])
+        return;
+    snprintf(s_mapping_path, sizeof s_mapping_path, "%s/controller-map.txt", save_dir);
+    FILE *f = fopen(s_mapping_path, "r");
+    if (!f)
+        return;
+    int mapping[INPUT_MAPPING_COUNT], seen = 0;
+    for (int i = 0; i < INPUT_MAPPING_COUNT; i++) {
+        int physical;
+        if (fscanf(f, "%d", &physical) != 1 || physical < 0 || physical >= INPUT_MAPPING_COUNT ||
+            (seen & (1 << physical)))
+            break;
+        mapping[i] = physical;
+        seen |= 1 << physical;
+    }
+    if (seen == (1 << INPUT_MAPPING_COUNT) - 1) {
+        memcpy(s_mapping, mapping, sizeof mapping);
+        int xbox;
+        if (fscanf(f, "%d", &xbox) == 1)
+            s_mapping_xbox = xbox != 0;
+        else if (mapping[0] == 1 && mapping[1] == 0 && mapping[2] == 3 && mapping[3] == 2)
+            s_mapping_xbox = 1;
+    }
+    fclose(f);
+}
+
+void input_mapping_exchange(int *mapping, int action, int physical)
+{
+    if (action < 0 || action >= INPUT_MAPPING_COUNT || physical < 0 || physical >= INPUT_MAPPING_COUNT)
+        return;
+    for (int i = 0; i < INPUT_MAPPING_COUNT; i++)
+        if (mapping[i] == physical) {
+            mapping[i] = mapping[action];
+            mapping[action] = physical;
+            return;
+        }
+}
+
+void input_mapping_swap(int action, int physical)
+{
+    input_mapping_exchange(s_mapping, action, physical);
+    save_mapping();
+}
+
+void input_mapping_face_layout(int *mapping, int xbox)
+{
+    int *target = mapping ? mapping : s_mapping;
+    for (int action = 0; action < 4; action++)
+        input_mapping_exchange(target, action, action ^ (xbox != 0));
+    if (!mapping) {
+        s_mapping_xbox = xbox != 0;
+        save_mapping();
+    }
+}
+
+void input_mapping_reset(void)
+{
+    for (int i = 0; i < INPUT_MAPPING_COUNT; i++)
+        s_mapping[i] = i;
+    input_mapping_face_layout(NULL, s_mapping_xbox);
+}
+
+const char *input_mapping_name(int action)
+{
+    return k_mapping_names[mapping_for(s_mapping_view)[action]];
+}
+
+static int mapping_index(int button)
+{
+    for (int i = 0; i < INPUT_MAPPING_COUNT; i++)
+        if (k_mapping_buttons[i] == button)
+            return i;
+    return -1;
+}
+
+static SDL_GameControllerButton mapping_physical(int player, SDL_GameControllerButton logical)
+{
+    int index = mapping_index(logical);
+    return index >= 0 ? k_mapping_buttons[mapping_for(player)[index]] : logical;
+}
 
 #define MAX_PADS   8     /* hay joysticks baratos que se presentan como dos */
 #define DEADZONE   0.25f
@@ -34,6 +202,7 @@ typedef struct {
     Uint8 held[SDL_CONTROLLER_BUTTON_MAX]; /* apretados al conectar: no cuentan hasta soltarlos */
     int   stuck;  /* tenía algo apretado al conectar */
     Uint32 opened_at;
+    int loot_trigger;
     int   stick_dir, stick_x, ltrigger; /* para navegar menús y el gatillo de la poción */
     int   axis_on[SDL_CONTROLLER_AXIS_MAX]; /* para anotar en el log solo cuando cruza la mitad */
     float cx, cy;       /* el medio del stick izquierdo: donde descansa (las palancas baratas no dan 0) */
@@ -54,6 +223,7 @@ static Uint32 now_ms(void)
 {
     return s_fake_clock ? s_fake_clock : SDL_GetTicks();
 }
+static int s_input_unfocused;
 static Uint8 s_key_blocked[SDL_NUM_SCANCODES]; /* teclas apretadas desde antes de arrancar */
 static int   s_keys_checked;
 static int   s_log_left = LOG_LINES;
@@ -204,10 +374,131 @@ static void mirror_settle(void)
 }
 
 /* Se usó de verdad: si no manejaba a nadie, toma el primer jugador libre */
+enum { ROSTER_LEGACY = -2, ROSTER_LOCKED = -1 };
+static int s_roster_target = ROSTER_LEGACY;
+/* Automatic keyboard fallback can yield to a controller that enumerates late. */
+enum { KEYBOARD_OFF, KEYBOARD_FALLBACK, KEYBOARD_JOINED };
+static int s_keyboard_joined;
+static int s_name_input;
+static char s_roster_device[MAX_LOCAL][160];
+
+void input_roster_reset(void)
+{
+    s_roster_target = ROSTER_LEGACY;
+    s_keyboard_joined = 0;
+    memset(s_roster_device, 0, sizeof s_roster_device);
+}
+
+void input_roster_begin(void)
+{
+    input_roster_reset();
+    for (int i = 0; i < MAX_PADS; i++)
+        s_pads[i].player = -1;
+    s_roster_target = 0;
+}
+
+static void roster_button(Pad *pad, int button);
+
+void input_roster_auto_single(void)
+{
+    if (input_num_pads() > 1)
+        return;
+    if (input_num_pads() == 0) {
+        s_keyboard_joined = KEYBOARD_FALLBACK;
+        s_roster_target = ROSTER_LOCKED;
+        return;
+    }
+    for (int i = 0; i < MAX_PADS; i++) {
+        Pad *pad = &s_pads[i];
+        if (pad->pad && !pad->mirror && !pad->stuck) {
+            roster_button(pad, SDL_CONTROLLER_BUTTON_A);
+            return;
+        }
+    }
+}
+
+void input_roster_wait(int player)
+{
+    s_roster_target = player < 0 || input_roster_ready(player) ? ROSTER_LOCKED : player;
+}
+
+int input_roster_ready(int player)
+{
+    if (player == 0 && s_keyboard_joined)
+        return 1;
+    for (int i = 0; i < MAX_PADS; i++)
+        if (s_pads[i].pad && !s_pads[i].mirror && s_pads[i].player == player)
+            return 1;
+    return 0;
+}
+
+int input_roster_missing(int player)
+{
+    return s_roster_target != ROSTER_LEGACY && s_roster_device[player][0] &&
+           !input_roster_ready(player);
+}
+
+void input_roster_release(int player)
+{
+    if (player == 0)
+        s_keyboard_joined = 0;
+    s_roster_device[player][0] = 0;
+    for (int i = 0; i < MAX_PADS; i++)
+        if (s_pads[i].player == player)
+            s_pads[i].player = -1;
+    input_roster_wait(player);
+}
+
+void input_roster_remove(int player)
+{
+    input_roster_release(player);
+    for (int i = 0; i < MAX_PADS; i++)
+        if (s_pads[i].player > player)
+            s_pads[i].player--;
+    for (int i = player; i + 1 < MAX_LOCAL; i++)
+        memcpy(s_roster_device[i], s_roster_device[i + 1], sizeof s_roster_device[i]);
+    s_roster_device[MAX_LOCAL - 1][0] = 0;
+    s_roster_target = ROSTER_LOCKED;
+}
+
+/* Reconnect a known model where it identifies one missing seat. Start lets
+   a replacement fill the next missing seat when the old pad is unavailable. */
+static void roster_button(Pad *pad, int button)
+{
+    char device[sizeof s_roster_device[0]];
+    const char *serial = SDL_GameControllerGetSerial(pad->pad);
+    snprintf(device, sizeof device, "%s:%s", pad->guid, serial ? serial : "");
+    int match = -1, missing = -1, matches = 0;
+    for (int p = 0; p < MAX_LOCAL; p++) {
+        if (!input_roster_missing(p))
+            continue;
+        if (missing < 0)
+            missing = p;
+        if (!strcmp(s_roster_device[p], device)) {
+            match = p;
+            matches++;
+        }
+    }
+    int player = matches == 1 ? match : button == SDL_CONTROLLER_BUTTON_START ? missing : -1;
+    if (player < 0 && s_keyboard_joined == KEYBOARD_FALLBACK) {
+        s_keyboard_joined = KEYBOARD_OFF;
+        player = 0;
+    }
+    if (player < 0)
+        player = s_roster_target;
+    if (player < 0)
+        return;
+    pad->player = player;
+    strcpy(s_roster_device[player], device);
+    input_log("controller %s assigned to local player %d", SDL_GameControllerName(pad->pad), player + 1);
+    if (s_roster_target == player)
+        s_roster_target = ROSTER_LOCKED;
+}
+
 static void join(int i)
 {
     Pad *pd = &s_pads[i];
-    if (pd->player >= 0 || pd->mirror)
+    if (s_roster_target != ROSTER_LEGACY || pd->player >= 0 || pd->mirror)
         return;
     for (int p = 0; p < MAX_LOCAL; p++) {
         int taken = 0;
@@ -321,17 +612,43 @@ void input_shutdown(void)
     }
 }
 
+int input_roster_keyboard(int player)
+{
+    return player == 0 && s_keyboard_joined != KEYBOARD_OFF;
+}
+
+int input_mapping_view_keyboard(void)
+{
+    return input_roster_keyboard(s_mapping_view);
+}
+
+void input_name_entry(int enabled)
+{
+    s_name_input = enabled;
+    if (enabled)
+        SDL_StartTextInput();
+    else
+        SDL_StopTextInput();
+}
+
 void input_clear_events(InputState *in)
 {
     for (int i = 0; i < MAX_PLAYERS; i++) {
         PlayerInput *p = &in->player[i];
         p->action = p->potion_life = p->potion_mana = p->potion_stamina = p->inventory = 0;
+        p->swap_skills &= SKILL_SWITCH_HELD;
         p->nav_up = p->nav_down = p->nav_left = p->nav_right = p->drop = p->back = 0;
         p->button[0] = p->button[1] = p->button[2] = p->button[3] = p->skill_tree = p->stats_page = 0;
-        p->belt = p->automap = p->chat = 0;
+        p->belt = p->automap = p->chat = p->loot_cycle = p->swap_weapons = 0;
     }
     in->menu_up = in->menu_down = in->menu_left = in->menu_right = in->menu_back = in->menu_delete = 0;
     in->confirm = in->start = in->escape = in->any_press = 0;
+    in->local_pause_requests = 0;
+    in->mapping_button = 0;
+    memset(in->player_mapping_button, 0, sizeof in->player_mapping_button);
+    in->cinema_press = 0;
+    in->name_text[0] = 0;
+    in->name_accept = in->name_erase = in->name_click = 0;
 }
 
 static void on_key(InputState *in, const SDL_KeyboardEvent *k)
@@ -348,13 +665,55 @@ static void on_key(InputState *in, const SDL_KeyboardEvent *k)
             video_toggle_fullscreen();
         return;
     }
+    if (s_name_input) {
+        if (k->keysym.sym == SDLK_BACKSPACE)
+            in->name_erase = 1;
+        else if (k->keysym.sym == SDLK_RETURN || k->keysym.sym == SDLK_KP_ENTER)
+            in->name_accept = !k->repeat;
+        else if (k->keysym.sym == SDLK_ESCAPE)
+            in->escape = 1;
+        return;
+    }
+    if (s_roster_target != ROSTER_LEGACY) {
+        if (s_roster_target == 0 && !k->repeat && k->keysym.sym == SDLK_RETURN) {
+            s_keyboard_joined = KEYBOARD_JOINED;
+            s_roster_target = ROSTER_LOCKED;
+            return;
+        }
+        if (!s_keyboard_joined && k->keysym.sym != SDLK_ESCAPE)
+            return;
+        switch (k->keysym.sym) {
+        case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT:
+        case SDLK_KP_ENTER: case SDLK_j: case SDLK_l: case SDLK_o:
+        case SDLK_u: case SDLK_h: case SDLK_7: case SDLK_8: case SDLK_9:
+        case SDLK_0: case SDLK_p: case SDLK_n: case SDLK_m: case SDLK_DELETE:
+            return;
+        default:
+            break;
+        }
+        if (k->keysym.sym == SDLK_RETURN || k->keysym.sym == SDLK_SPACE ||
+            k->keysym.sym == SDLK_w || k->keysym.sym == SDLK_a ||
+            k->keysym.sym == SDLK_s || k->keysym.sym == SDLK_d)
+            s_keyboard_joined = KEYBOARD_JOINED;
+        if (k->keysym.sym == SDLK_RETURN) {
+            if (!k->repeat)
+                in->confirm = p1->action = p1->button[0] = 1;
+            return;
+        }
+    }
     switch (k->keysym.sym) { /* (solas, las de Alt+Tab y compañía no cuentan como apretar algo) */
     case SDLK_LALT: case SDLK_RALT: case SDLK_LGUI: case SDLK_RGUI: case SDLK_LCTRL: case SDLK_RCTRL:
     case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_TAB:
         break;
     default:
-        if (!k->repeat)
+        if (!k->repeat) {
             in->any_press = 1;
+            SDL_Keycode key = k->keysym.sym;
+            if (key != SDLK_VOLUMEUP && key != SDLK_VOLUMEDOWN && key != SDLK_MUTE && key != SDLK_AUDIOMUTE &&
+                k->keysym.scancode != SDL_SCANCODE_VOLUMEUP && k->keysym.scancode != SDL_SCANCODE_VOLUMEDOWN &&
+                k->keysym.scancode != SDL_SCANCODE_MUTE && k->keysym.scancode != SDL_SCANCODE_AUDIOMUTE)
+                in->cinema_press = 1;
+        }
         break;
     }
     switch (k->keysym.sym) {
@@ -432,12 +791,29 @@ static void on_button(InputState *in, const SDL_ControllerButtonEvent *b, int do
     if (mirror_check(i, b->button))
         return;
     input_log("joystick %d: botón %s", i + 1, button_name(b->button));
+    if (s_roster_target != ROSTER_LEGACY && pd->player < 0) {
+        roster_button(pd, b->button);
+        return;
+    }
     join(i);
     PlayerInput *p = pd->player >= 0 ? &in->player[pd->player] : NULL;
+    int logical = b->button, physical = mapping_index(b->button);
+    if (physical >= 0) {
+        in->mapping_button = physical + 1;
+        if (pd->player >= 0)
+            in->player_mapping_button[pd->player] = physical + 1;
+        const int *mapping = mapping_for(pd->player);
+        for (int action = 0; action < INPUT_MAPPING_COUNT; action++)
+            if (mapping[action] == physical) {
+                logical = k_mapping_buttons[action];
+                break;
+            }
+    }
     /* Con Select apretado, Y y X van directo al árbol de habilidades y a los atributos */
-    int with_select = SDL_GameControllerGetButton(pd->pad, SDL_CONTROLLER_BUTTON_BACK) && !pd->held[SDL_CONTROLLER_BUTTON_BACK];
+    SDL_GameControllerButton inventory = mapping_physical(pd->player, SDL_CONTROLLER_BUTTON_START);
+    int with_inventory = SDL_GameControllerGetButton(pd->pad, inventory) && !pd->held[inventory];
 
-    switch (b->button) {
+    switch (logical) {
     case SDL_CONTROLLER_BUTTON_A:
         in->confirm = 1;
         if (p) p->action = p->button[0] = 1;
@@ -446,34 +822,41 @@ static void on_button(InputState *in, const SDL_ControllerButtonEvent *b, int do
         if (p) p->potion_life = 1;
         break;
     case SDL_CONTROLLER_BUTTON_Y:
-        if (p && with_select)
+        if (p && with_inventory)
             p->skill_tree = 1;
         else if (p)
             p->button[3] = 1;
         break;
     case SDL_CONTROLLER_BUTTON_LEFTSTICK:
-        if (p) p->potion_stamina = 1;
+        if (p) p->swap_skills |= SKILL_SWITCH_PRESSED;
         break;
     case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: /* R1: el automapa */
         if (p) p->automap = 1;
         break;
-    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: /* R3: las frases */
-        if (p) p->chat = 1;
-        break;
-    case SDL_CONTROLLER_BUTTON_BACK:
-        if (p && !SDL_GameControllerGetButton(pd->pad, SDL_CONTROLLER_BUTTON_START))
-            p->inventory = 1;
+    case SDL_CONTROLLER_BUTTON_RIGHTSTICK:
+        if (p && with_inventory) {
+            p->inventory = 0;
+            p->chat = 1;
+        } else if (p) {
+            p->swap_weapons = 1;
+        }
         break;
     case SDL_CONTROLLER_BUTTON_START:
-        /* Select + Start para salir (en Batocera no hay teclado a mano) */
-        if (SDL_GameControllerGetButton(pd->pad, SDL_CONTROLLER_BUTTON_BACK) && !pd->held[SDL_CONTROLLER_BUTTON_BACK])
+        if (p && !SDL_GameControllerGetButton(pd->pad, mapping_physical(pd->player, SDL_CONTROLLER_BUTTON_BACK)))
+            p->inventory = 1;
+        break;
+    case SDL_CONTROLLER_BUTTON_BACK:
+        if (with_inventory)
             in->quit = 1;
-        else
+        else {
             in->start = 1;
+            if (p)
+                in->local_pause_requests |= 1u << pd->player;
+        }
         break;
     case SDL_CONTROLLER_BUTTON_X:
         in->menu_delete = 1;
-        if (p && with_select)
+        if (p && with_inventory)
             p->stats_page = 1;
         else if (p)
             p->drop = p->button[2] = 1;
@@ -538,6 +921,8 @@ static void on_axis(InputState *in, const SDL_ControllerAxisEvent *a)
     if (dir == *last)
         return;
     *last = dir;
+    if (s_roster_target != ROSTER_LEGACY && pd->player < 0)
+        return;
     if (!dir || mirror_check(i, CODE_STICK + (a->axis == SDL_CONTROLLER_AXIS_LEFTX ? 0 : 1)))
         return;
     join(i);
@@ -559,7 +944,8 @@ int input_any(const InputState *in)
     for (int i = 0; i < MAX_PLAYERS; i++) {
         const PlayerInput *p = &in->player[i];
         if (p->move_x != 0.0f || p->move_y != 0.0f || p->sprint || p->action || p->inventory || p->skill_tree || p->stats_page ||
-            p->potion_life || p->potion_mana || p->potion_stamina || p->belt || p->automap || p->chat || p->drop || p->back ||
+            p->potion_life || p->potion_mana || p->potion_stamina || (p->swap_skills & SKILL_SWITCH_PRESSED) ||
+            p->belt || p->automap || p->chat || p->drop || p->back ||
             p->button[0] || p->button[1] || p->button[2] || p->button[3])
             return 1;
     }
@@ -581,7 +967,7 @@ int input_any(const InputState *in)
 #define FAKE_MAX 4
 typedef struct {
     float lx, ly, noise, fly;
-    int   floating, mirror, push0, push1, a_at, down_at, stuck, at, n;
+    int   floating, mirror, push0, push1, a_at, down_at, pause_at, inventory_at, stuck, at, n;
     SDL_Joystick *js[2];
 } FakePad;
 static FakePad  s_fake[FAKE_MAX];
@@ -601,7 +987,7 @@ static void fake_parse(void)
     while (p && *p && s_nfake < FAKE_MAX) {
         FakePad *f = &s_fake[s_nfake++];
         memset(f, 0, sizeof *f);
-        f->push0 = f->push1 = f->a_at = f->down_at = -1;
+        f->push0 = f->push1 = f->a_at = f->down_at = f->pause_at = f->inventory_at = -1;
         while (*p && *p != ';') {
             char key[16] = "", val[32] = "";
             int n = 0;
@@ -618,6 +1004,8 @@ static void fake_parse(void)
             else if (!strcmp(key, "push")) sscanf(val, "%d-%d", &f->push0, &f->push1);
             else if (!strcmp(key, "a")) f->a_at = atoi(val);
             else if (!strcmp(key, "down")) f->down_at = atoi(val);
+            else if (!strcmp(key, "pause")) f->pause_at = atoi(val);
+            else if (!strcmp(key, "inventory")) f->inventory_at = atoi(val);
             else if (!strcmp(key, "stuck")) f->stuck = atoi(val);
             else if (!strcmp(key, "at")) f->at = atoi(val);
             if (*p == ',')
@@ -676,6 +1064,8 @@ int input_fake_pads(int tick)
             SDL_JoystickSetVirtualAxis(f->js[k], SDL_CONTROLLER_AXIS_LEFTY, fake_axis(ly));
             SDL_JoystickSetVirtualButton(f->js[k], SDL_CONTROLLER_BUTTON_A, tick == f->a_at);
             SDL_JoystickSetVirtualButton(f->js[k], SDL_CONTROLLER_BUTTON_DPAD_DOWN, f->stuck || tick == f->down_at);
+            SDL_JoystickSetVirtualButton(f->js[k], SDL_CONTROLLER_BUTTON_BACK, tick == f->pause_at);
+            SDL_JoystickSetVirtualButton(f->js[k], SDL_CONTROLLER_BUTTON_START, tick == f->inventory_at);
         }
     }
     return 1;
@@ -699,16 +1089,38 @@ static void normalize(PlayerInput *p)
 
 void input_poll(InputState *in)
 {
+    memset(in->right_y, 0, sizeof in->right_y);
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
+        case SDL_WINDOWEVENT:
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                s_input_unfocused = 1;
+                input_clear_events(in);
+                in->mouse_down = 0;
+            } else if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                s_input_unfocused = 0;
+            }
+            break;
         case SDL_QUIT:                    in->quit = 1; break;
         case SDL_CONTROLLERDEVICEADDED:   open_pad(e.cdevice.which); break;
         case SDL_CONTROLLERDEVICEREMOVED: close_pad(e.cdevice.which); break;
-        case SDL_KEYDOWN:                 on_key(in, &e.key); break;
+        case SDL_KEYDOWN:                 if (!s_input_unfocused) on_key(in, &e.key); break;
+        case SDL_TEXTINPUT:
+            if (s_name_input) {
+                size_t used = strlen(in->name_text);
+                snprintf(in->name_text + used, sizeof in->name_text - used, "%s", e.text.text);
+            }
+            break;
         case SDL_CONTROLLERBUTTONDOWN:
+            if (s_input_unfocused)
+                break;
             if (e.cbutton.button != SDL_CONTROLLER_BUTTON_GUIDE)
                 in->any_press = 1;
+            if (e.cbutton.button != SDL_CONTROLLER_BUTTON_GUIDE &&
+                e.cbutton.button != SDL_CONTROLLER_BUTTON_LEFTSTICK &&
+                e.cbutton.button != SDL_CONTROLLER_BUTTON_RIGHTSTICK)
+                in->cinema_press = 1;
             on_button(in, &e.cbutton, 1);
             break;
         case SDL_CONTROLLERBUTTONUP:      on_button(in, &e.cbutton, 0); break;
@@ -719,12 +1131,22 @@ void input_poll(InputState *in)
             break;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
+            if (s_roster_target != ROSTER_LEGACY && !s_keyboard_joined) {
+                in->mouse_down = 0;
+                break;
+            }
             in->mouse_x = e.button.x;
             in->mouse_y = e.button.y;
-            if (e.button.button == SDL_BUTTON_LEFT)
+            if (e.button.button == SDL_BUTTON_LEFT) {
                 in->mouse_down = e.type == SDL_MOUSEBUTTONDOWN;
+                if (in->mouse_down && s_name_input)
+                    in->name_click = 1;
+                if (in->mouse_down && s_keyboard_joined == KEYBOARD_FALLBACK)
+                    s_keyboard_joined = KEYBOARD_JOINED;
+            } else if (e.button.button == SDL_BUTTON_RIGHT && e.type == SDL_MOUSEBUTTONDOWN)
+                in->player[0].swap_weapons = 1;
             if (e.type == SDL_MOUSEBUTTONDOWN)
-                in->any_press = 1;
+                in->any_press = in->cinema_press = 1;
             break;
         }
     }
@@ -758,6 +1180,13 @@ void input_poll(InputState *in)
         }
         k[sc] = (Uint8)(down && !s_key_blocked[sc]);
     }
+    if (s_roster_target != ROSTER_LEGACY) {
+        if (!s_keyboard_joined)
+            memset(k, 0, sizeof k);
+        k[SDL_SCANCODE_RSHIFT] = k[SDL_SCANCODE_RETURN] = k[SDL_SCANCODE_KP_ENTER] = 0;
+        k[SDL_SCANCODE_J] = k[SDL_SCANCODE_L] = k[SDL_SCANCODE_O] = 0;
+        k[SDL_SCANCODE_LEFT] = k[SDL_SCANCODE_RIGHT] = k[SDL_SCANCODE_UP] = k[SDL_SCANCODE_DOWN] = 0;
+    }
     PlayerInput *p1 = &in->player[0], *p2 = &in->player[1];
     p1->sprint = k[SDL_SCANCODE_LSHIFT];
     p2->sprint = k[SDL_SCANCODE_RSHIFT];
@@ -779,7 +1208,28 @@ void input_poll(InputState *in)
     if (k[SDL_SCANCODE_UP])    p2->move_y -= 1.0f;
     if (k[SDL_SCANCODE_DOWN])  p2->move_y += 1.0f;
 
+    if (s_roster_target != ROSTER_LEGACY) {
+        if (!s_keyboard_joined) {
+            /* Button events for assigned pads were already collected. */
+            in->mouse_down = 0;
+        } else {
+            p1->held[0] |= ks[SDL_SCANCODE_RETURN] && !s_key_blocked[SDL_SCANCODE_RETURN];
+        }
+    }
+
+    if (s_input_unfocused) {
+        for (int i = 0; i < MAX_PLAYERS; i++) {
+            memset(in->player[i].held, 0, sizeof in->player[i].held);
+            in->player[i].move_x = in->player[i].move_y = 0.0f;
+            in->player[i].sprint = in->player[i].swap_skills = 0;
+        }
+        in->mouse_down = 0;
+        return;
+    }
+
     /* Joysticks: el stick (caminar) y correr se miran en cada tick */
+    for (int i = 0; i < MAX_PLAYERS; i++)
+        in->player[i].swap_skills &= SKILL_SWITCH_PRESSED;
     mirror_settle();
     for (int i = 0; i < MAX_PADS; i++) {
         Pad *pd = &s_pads[i];
@@ -836,17 +1286,29 @@ void input_poll(InputState *in)
         if (pd->player < 0 || pd->mirror)
             continue;
         PlayerInput *p = &in->player[pd->player];
+        float right_y = axis(pd->pad, SDL_CONTROLLER_AXIS_RIGHTY);
+        if (pd->player < MAX_LOCAL && fabsf(right_y) > fabsf(in->right_y[pd->player]))
+            in->right_y[pd->player] = right_y;
         if (use & ARM_STICK) {
             p->move_x += stick(pd, SDL_CONTROLLER_AXIS_LEFTX);
             p->move_y += stick(pd, SDL_CONTROLLER_AXIS_LEFTY);
         }
-        if (use & ARM_RT) /* R2 */
+        int trigger = (use & ARM_RT) != 0;
+        if (trigger && !pd->loot_trigger && fabsf(p->move_x) + fabsf(p->move_y) < 0.1f)
+            p->loot_cycle = 1;
+        pd->loot_trigger = trigger;
+        if (trigger)
             p->sprint = 1;
         static const SDL_GameControllerButton k_hold[4] = { SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B,
                                                             SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y };
-        for (int b = 0; b < 4; b++) /* (los trabados desde que se conectó no cuentan) */
-            if (SDL_GameControllerGetButton(pd->pad, k_hold[b]) && !pd->held[k_hold[b]])
+        for (int b = 0; b < 4; b++) { /* (los trabados desde que se conectó no cuentan) */
+            SDL_GameControllerButton physical = mapping_physical(pd->player, k_hold[b]);
+            if (SDL_GameControllerGetButton(pd->pad, physical) && !pd->held[physical])
                 p->held[b] = 1;
+        }
+        SDL_GameControllerButton skill_switch = mapping_physical(pd->player, SDL_CONTROLLER_BUTTON_LEFTSTICK);
+        if (SDL_GameControllerGetButton(pd->pad, skill_switch) && !pd->held[skill_switch])
+            p->swap_skills |= SKILL_SWITCH_HELD;
     }
 
     for (int i = 0; i < MAX_PLAYERS; i++)

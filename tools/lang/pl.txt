@@ -739,7 +739,7 @@
 738	Umiejętność 2 / wróć
 739	Atak, podnoszenie i rozmowa
 740	Zwroty (Pomocy!, Dzięki...)
-741	Pauza (z Select: wyjście)
+741	Pauza (z Start: wyjście)
 742	W EKWIPUNKU, SKLEPACH I SKRYTCE
 743	Weź lub odłóż przedmiot
 744	Do plecaka, kostki lub skrytki
@@ -838,11 +838,11 @@
 837	Gospodarz wysłał niezrozumiały start
 838	A: kup   LB/RB: zakładki   B: wróć
 839	LB/RB: zakładki   B: wróć
-840	A: sprzedaj   Select: kup   B: wróć
-841	Select: sprzedaj z plecaka
+840	A: sprzedaj   Start: kup   B: wróć
+841	Start: sprzedaj z plecaka
 842	Tego nie można sprzedać
 843	Atrybuty
-844	Select + X: atrybuty   Select + Y: umiejętności
+844	Start + X: atrybuty   Start + Y: umiejętności
 845	FABUŁA
 846	WRÓĆ
 847	Pięć aktów fabuły, od Normalnego do Piekła.
@@ -894,3 +894,236 @@
 893	GOTOWY
 894	Czekam na gracza %d
 895	Do sieci lokalnej otwórz grę przez d2port-servidor
+
+915	TRYB BOGA
+920	FILTR ŁUPÓW
+921	ZAWSZE POKAZUJ SPRZĘT Z GNIAZDAMI
+922	ZRÓB ZRZUT EKRANU
+923	NAGRAJ ROZGRYWKĘ
+924	ZAPISYWANIE NAGRANIA
+925	NAPISY
+926	LINIE SKANOWANIA
+927	KRZYWIZNA CRT
+928	JASNOŚĆ
+929	UTWÓRZ POSTAĆ
+930	NOWA POSTAĆ
+931	BRAK DOSTĘPNYCH POSTACI
+932	Wybierz symbol zakładki
+933	Edytuj zakładkę skrytki
+934	Nazwa domyślna
+935	Numer domyślny
+936	A: Użyj symbolu   B: Wróć
+937	A: Wybierz   B: Anuluj   X: Symbol
+
+938	WŁ.
+939	WYŁ.
+940	WZNÓW
+941	USTAWIENIA
+942	ROZGRYWKA
+943	OBRAZ
+944	DŹWIĘK
+945	DIALOGI
+946	MAPA I INTERFEJS
+947	ZATRZYMAJ NAGRYWANIE
+948	REGUŁY ŁUPÓW
+949	PROFIL
+950	FILTR WŁĄCZONY
+951	EDYTUJ REGUŁY
+952	WCZYTAJ PROFIL PONOWNIE
+953	REGUŁA
+954	DZIAŁANIE
+955	TYP PRZEDMIOTU
+956	RZADKOŚĆ
+957	GNIAZDA
+958	STOS
+959	PAUZA
+960	RESETUJ FILTRY
+961	KONTRAST KOLORÓW
+962	CZERWONY/ZIELONY
+963	NIEBIESKI/ŻÓŁTY
+964	EFEKTY DŹWIĘKOWE
+965	WSKAŹNIK WYDAJNOŚCI
+966	NIEOGRANICZONA WYTRZYMAŁOŚĆ
+967	NIEOGRANICZONA MANA
+968	TRWAŁOŚĆ PRZEDMIOTÓW
+969	UKŁADANIE ZWOJÓW
+970	ROZMIAR NAZW ŁUPÓW
+971	ROZMIAR PODPOWIEDZI
+972	UKRYJ ŁUP W WALCE
+973	ALTERNATYWNE KOLORY MAPY
+974	PRZEWODNIK PO KOSTCE
+975	POZIOM BAZOWY
+976	WYPEŁNIJ RAMKĘ CRT
+977	AUTOMATYCZNIE PODNOŚ ZŁOTO
+978	PODNOŚ PRZEDMIOTY ZADAŃ
+979	UZUPEŁNIAJ MIKSTURY
+980	UZUPEŁNIAJ ZWOJE
+981	UZUPEŁNIAJ KLUCZE
+982	POKAŻ ZWYKŁE
+983	POKAŻ MAGICZNE
+984	POKAŻ RZADKIE
+985	POKAŻ PRZEDMIOTY Z ZESTAWÓW
+986	POKAŻ UNIKATOWE
+987	ZAKOŃCZ ECHO
+
+988	Nie udało się zapisać nazwy zakładki
+989	Broń uszkodzona
+990	Brak wolnych miejsc na postacie.
+991	Echo Nienawiści wymaga istniejącej postaci.
+992	Brak miejsca na tę miksturę w tym polu pasa
+993	Wspólna skrytka niedostępna. Sprawdź pamięć.
+994	Brak miejsca w tej wspólnej zakładce.
+995	W tym miejscu wspólnej zakładki nie ma miejsca.
+996	Przedmioty zadań pozostają przy swojej postaci.
+997	Ten przedmiot zadania należy do gospodarza.
+998	Poczekaj, aż gospodarz odłoży trzymany przedmiot.
+999	Nie zapisano wspólnej skrytki. Przedmiot nadal jest trzymany.
+1000	Nie zapisano wspólnej skrytki. Przedmiot pozostał na miejscu.
+1001	Pominięto uszkodzony zapis. Wczytano prawidłowy punkt kontrolny.
+
+1002	Wróć do gry.
+1003	Zapisz postać i wróć do menu głównego.
+1004	Pokaż układ przycisków kontrolera.
+1005	Zapisz bieżący obraz gry w folderze screenshots.
+1006	Nagraj obraz i dźwięk gry do MP4. Nagranie kończy się przy 50 MB.
+1007	Naciśnij A, aby zakończyć i zapisać nagranie.
+1008	Kończenie zapisu MP4. Nagranie pojawi się w folderze recordings.
+1009	MP4 zapisano w recordings. Naciśnij A, aby nagrać kolejny klip.
+1010	Osiągnięto limit rozmiaru. MP4 zapisano w recordings.
+1011	Nie udało się zapisać nagrania. Sprawdź FFmpeg i wolne miejsce.
+1012	Zrzut zapisano w screenshots. Naciśnij A, aby zrobić kolejny.
+1013	Nie udało się zapisać zrzutu. Naciśnij A, aby spróbować ponownie.
+1014	A: Wybierz   Lewo/Prawo: Zmień   B: Wróć
+1015	Dostosuj filtry obrazu, jasność i kolory.
+1016	Dostosuj intensywność linii skanowania. 100% — odpowiada poprzedniemu filtrowi CRT.
+1017	Dostosuj krzywiznę ekranu na obsługiwanych rendererach przyspieszanych sprzętowo.
+1018	Zachowaj cały obraz w ramce podczas zakrzywiania.
+1019	Dostosuj, aż pentagram będzie ledwo widoczny. A przywraca 100%.
+1020	Wypróbuj większy kontrast czerwieni i zieleni albo błękitu i żółci.
+1021	Zresetuj filtry obrazu i jasność.
+1022	Użyj 16-bitowego wyjścia koloru.
+1023	Nagranie zakończono wcześniej, bo koder nie nadążał. MP4 zostało zapisane.
+
+1024	Dostosuj etykiety łupów i automatyczne podnoszenie.
+1025	Podnoś pobliskie złoto w ruchu. Zawsze aktywne w LAN.
+1026	Uzupełnij pasujący stos w plecaku. Dostępne w grze solo.
+1027	Uzupełnij stos zwojów portalu lub identyfikacji. Dostępne w grze solo.
+1028	Uzupełnij stos kluczy. Dostępne w grze solo.
+1029	Podnoś pobliskie przedmioty zadań, jeśli masz miejsce. Dostępne w grze solo.
+1030	Pokazuj sprzęt z gniazdami mimo ukrytej rzadkości. Reguły własne mają pierwszeństwo.
+1031	Obowiązuje pierwsza pasująca reguła. Wybierz Pokaż, Ukryj lub Wyróżnij. Przedmioty zadań zawsze są widoczne.
+
+1032	Zmień głośność efektów dźwiękowych.
+1033	Zmień głośność muzyki.
+1034	Zmień głośność dialogów.
+1035	Zmień głośność muzyki i efektów dźwiękowych.
+1036	Wyświetlaj napisy krótkich reakcji postaci podczas gry.
+1037	Pokaż swoje współrzędne.
+1038	Pokaż informacje o wydajności.
+1039	Zmień rozmiar nazw przedmiotów na ziemi.
+1040	Zmień rozmiar tekstu szczegółów przedmiotów i umiejętności.
+1041	Zmień rozmiar minimapy.
+1042	Zmień kolory minimapy.
+1043	Domyślnie biegaj.
+1044	Utrzymuj pełną manę.
+
+1045	Pokaż etykiety sprzętu zwykłego, doskonałego i niskiej jakości.
+1046	Pokaż etykiety magicznego sprzętu.
+1047	Pokaż etykiety rzadkiego sprzętu.
+1048	Pokaż etykiety przedmiotów z zestawów.
+1049	Pokaż etykiety unikatowego sprzętu.
+1050	Przełączaj trzy profile postaci. Pliki są w save/loot-filters.
+1051	Włącz lub wyłącz reguły i filtry rzadkości. Podnoszenie i rozmiar etykiet pozostają bez zmian.
+1052	Wczytaj profil ponownie po edycji pliku tekstowego.
+1053	Wybierz regułę do edycji. Niższe numery mają pierwszeństwo.
+1054	Dopasuj dokładną liczbę gniazd.
+
+1055	Pokaż, ukryj lub zaznacz pasujące etykiety. W LAN zmiany są lokalne.
+1056	Wybierz typ przedmiotu. Mikstury obejmują mikstury odmłodzenia.
+1057	Wybierz rzadkość. Aby ukryć mikstury, wybierz kategorię Mikstura lub Odmłodzenie.
+1058	Wybierz zwykłe, wyjątkowe lub elitarne podstawy przedmiotów.
+1059	Filtruj przedmioty stosowalne, wieloelementowe stosy lub łupy mieszczące się w pasującym stosie w plecaku.
+1060	Otwórz ustawienia obrazu, dźwięku, sterowania, rozgrywki, łupów i interfejsu.
+1061	Dostosuj minimapę, tekst podpowiedzi i informacje na ekranie.
+1062	Przeglądaj receptury Kostki Horadrimów.
+1063	Ukryj wskaźniki łupów pod ostrzałem. Nadal możesz podnosić przedmioty.
+
+1064	Otwórz ustawienia świata gry. W grze wieloosobowej ustala je gospodarz.
+1065	Zmień szybkość chodzenia graczy i potworów.
+1066	Zmień szybkość biegu graczy i potworów.
+1067	Biegaj bez zużywania wytrzymałości. Mikstury wytrzymałości przestają wypadać.
+1068	Przedmioty wypadają zidentyfikowane, a zwoje identyfikacji przestają się pojawiać.
+1069	Podczas testów obrażenia nie mogą zabić postaci.
+1070	Broń i pancerze się zużywają. Kowale mogą je naprawić.
+1071	Wł.: zwoje się układają, a handlarze nie oferują ksiąg. Wył.: zwoje trafiają do odpowiednich ksiąg od handlarzy.
+
+1072	PRZYPISANIE PRZYCISKÓW
+1073	Przywróć domyślne
+1074	Naciśnij przycisk
+1075	Naciśnij inny przycisk. Krzyżak w lewo: anuluj
+1076	Góra/dół: wybierz    A: zmień    B: wróć
+1077	Lewo/prawo: zmień zakładkę    B: wróć
+1078	WYBIERZ POSTAĆ
+1079	NAZWIJ POSTAĆ
+1080	Lewo/prawo: klasa     A: nazwa     B: wróć
+1081	Góra/dół: przeglądaj     A: wybierz     X: usuń     B: wróć
+1082	USUŃ
+1083	UTWÓRZ
+1084	Wspólna %d
+1085	Skrytka %d
+
+1086	GRACZ %d
+1087	MIEJSCE %d
+1088	Zapisz
+1089	Usuń
+1090	Spacja
+1091	Interakcja / Umiejętność A
+1092	Wróć / Umiejętność B
+1093	Upuść / Umiejętność X
+1094	Umiejętność Y
+1095	Mikstura leczenia
+1096	Mikstura wytrzymałości
+1097	Zmień zestaw broni
+
+1098	Y: Edytuj
+1099	2–15 znaków     A: wybierz     B: klasa
+
+1100	Portal miejski
+1101	Brak zwojów portalu
+1102	Zmień zestaw umiejętności
+1103	Pola główne
+1104	Pola dodatkowe
+1105	%s   Naciśnij %s, aby zmienić
+
+1106	ZMIANA PÓL UMIEJĘTNOŚCI
+1107	Przytrzymaj
+1108	Przełącz
+1109	%s   Przytrzymaj %s, by użyć pól dodatkowych
+1110	Przytrzymaj: puść, by wrócić do pól głównych. Przełącz: naciśnij ponownie, by wrócić.
+
+1111	LOKALNA KOOPERACJA
+1112	TRZECH GRACZY
+1113	CZTERECH GRACZY
+1114	GRACZ %d – WYBIERZ POSTAĆ
+1115	MENU GRACZA
+1116	Łącznie do 8 graczy, w tym do 4 na tym ekranie.
+1117	Odłóż trzymany przedmiot przed wyjściem
+1118	Nie udało się zapisać postaci
+1119	GRACZ %d - NACIŚNIJ PRZYCISK, ABY DOŁĄCZYĆ
+1120	Enter: klawiatura i mysz
+1121	Podłącz ponownie kontroler
+1122	UTRATA ZŁOTA PO ŚMIERCI
+1123	EKWIPUNEK PRZY ZWŁOKACH
+1124	UTRATA DOŚWIADCZENIA PO ŚMIERCI
+1125	A: Odzyskaj zwłoki
+1126	A: Przenieś   X: Sprzedaj   RB: Upuść   Start: Sklep
+1127	X: Sprzedaj trzymany przedmiot   Start: Ekwipunek
+1128	LB: Karty   B: Wróć
+1129	UZUPEŁNIANIE MIKSTUR
+1130	Ten sam poziom
+1131	Najsilniejsza
+1132	Jedna mikstura na miejsce co 10 sekund lub wszystkie po 30 sekundach bez walki. Najsilniejsza używa najlepszej tego typu. Ten sam poziom odpowiada ostatniemu ręcznemu wyborowi. Puste miejsca uzupełniaj ręcznie.
+1133	Włączenie stosuje oryginalne zasady Diablo II. Złoto można stracić także na Normalnym. W grze solo chronione jest złoto w skrytce i 500 niesionego złota na poziom postaci.
+1134	Włączenie stosuje oryginalne zasady Diablo II. Założony sprzęt zostaje przy zwłokach i można go odzyskać.
+1135	Włączenie stosuje oryginalne zasady Diablo II. Na Normalnym nie tracisz PD. Koszmar kosztuje 5%, a Piekło 10% PD potrzebnych do następnego poziomu.
+1136	Potwierdź po prawej

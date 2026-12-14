@@ -19,7 +19,7 @@
 
 /* Velocidad de missiles.txt -> subtiles por tick (la misma escala que la
    de los personajes: velocidad * 5/6 subtiles por segundo) */
-#define SPEED_SCALE (5.0f / 6.0f / TICK_RATE)
+#define SPEED_SCALE (0.75f / TICK_RATE)
 /* Accel y MaxVel están en las unidades del camino del original (PATH): Vel
    pasa a (Vel << 8) al 75%, o sea 192 por unidad de Vel, y MaxVel a
    MaxVel << 8 (sin el 75%) */
@@ -32,7 +32,7 @@ struct MissileDef {
     int    range;
     int    range_lvl;    /* lo que suma por nivel ("7 + (lvl * 2)") */
     int    accel, maxvel; /* Accel y MaxVel */
-    int    anim_len;
+    int    anim_len, id;
     int    loop;
     char   explosion[32];
     char   hit_sub[32];  /* CltHitSubMissile1: lo que suelta al tocar el piso */
@@ -47,9 +47,11 @@ struct MissileDef {
     int    travel_sound, hit_sound, impact_sound; /* sounds.txt (-1 = nada) */
     int    elen;         /* ELen: cuánto dura el veneno o el frío (cuadros) */
     int    hit_shift;    /* HitShift: el veneno es por cuadro en 1/256 << esto */
+    int    src_damage;   /* Fraction of the monster's attack inherited, in 128ths. */
     int    collide_kill; /* CollideKill: 0 = al pegarle a alguien sigue de largo */
     int    hit_func;     /* pSrvHitFunc */
     int    param1, param2; /* Param1 y Param2 */
+    int    conversion_base, conversion_per_level;
     int    activate;     /* Activate: los cuadros desde que sale hasta que puede pegar */
     int    anim_rate;    /* animrate (1024 = un cuadro por tick): solo para los que esperan (Missile.wake) */
     int    lob;          /* una poción: vuela en arco */
@@ -94,6 +96,7 @@ int missiles_init(void)
         if (!name[0])
             continue;
         MissileDef *m = &s_defs[s_num_defs++];
+        m->id = txt_get_int(&t, r, "*ID", txt_get_int(&t, r, "Id", r - 1));
         lower_copy(m->name, sizeof m->name, name);
         lower_copy(m->celfile, sizeof m->celfile, txt_get(&t, r, txt_col(&t, "CelFile")));
         m->speed = txt_get_int(&t, r, "Vel", 0) * SPEED_SCALE;
@@ -140,10 +143,15 @@ int missiles_init(void)
         lower_copy(m->prog_overlay, sizeof m->prog_overlay, txt_get(&t, r, txt_col(&t, "ProgOverlay")));
         m->elen = txt_get_int(&t, r, "ELen", 0);
         m->hit_shift = txt_get_int(&t, r, "HitShift", 0);
+        m->src_damage = txt_get_int(&t, r, "SrcDamage", 0);
         m->collide_kill = txt_get_int(&t, r, "CollideKill", 0);
         m->hit_func = txt_get_int(&t, r, "pSrvHitFunc", 0);
         m->param1 = txt_get_int(&t, r, "Param1", 0);
         m->param2 = txt_get_int(&t, r, "Param2", 0);
+        if (!strcmp(txt_get(&t, r, txt_col(&t, "DmgCalc1")), "dl12")) {
+            m->conversion_base = txt_get_int(&t, r, "dParam1", 0);
+            m->conversion_per_level = txt_get_int(&t, r, "dParam2", 0);
+        }
         m->activate = txt_get_int(&t, r, "Activate", 0);
         m->anim_rate = txt_get_int(&t, r, "animrate", 1024);
         lower_copy(m->hit_sub2, sizeof m->hit_sub2, txt_get(&t, r, txt_col(&t, "HitSubMissile1")));
@@ -236,6 +244,24 @@ void missiles_level_damage(const char *name, int lvl, int *emin, int *emax)
     }
 }
 
+void missiles_level_damage_hp(const char *name, int lvl, int *emin, int *emax)
+{
+    missiles_level_damage(name, lvl, emin, emax);
+    const MissileDef *m = find_def(name);
+    if (!m)
+        return;
+    /* Convert after adding the level bonuses so fractional steps accumulate. */
+    int shift = m->hit_shift < 0 ? 0 : m->hit_shift > 8 ? 8 : m->hit_shift;
+    *emin >>= 8 - shift;
+    *emax >>= 8 - shift;
+}
+
+int missiles_source_damage(const char *name)
+{
+    const MissileDef *m = find_def(name);
+    return m && m->src_damage > 0 ? m->src_damage : 0;
+}
+
 static void def_sprite_load(void *ptr, int arg)
 {
     (void)arg;
@@ -305,6 +331,14 @@ static Missile *spawn_def(MissileDef *def, float x, float y, float dx, float dy,
     s_prev[slot][0] = x;
     s_prev[slot][1] = y;
     return mi;
+}
+
+const char *missiles_name_for_id(int id)
+{
+    for (int i = 0; i < s_num_defs; i++)
+        if (s_defs[i].id == id)
+            return s_defs[i].name;
+    return NULL;
 }
 
 Missile *missiles_spawn(const char *name, float x, float y, float dx, float dy)
@@ -395,6 +429,12 @@ int missiles_param(const char *name, int k)
 const char *missiles_prog_overlay(const Missile *mi)
 {
     return mi->def->prog_overlay[0] ? mi->def->prog_overlay : NULL;
+}
+
+int missiles_damage_conversion(const Missile *mi, int skill_level)
+{
+    int pct = mi->def->conversion_base + (skill_level - 1) * mi->def->conversion_per_level;
+    return pct < 0 ? 0 : pct > 100 ? 100 : pct;
 }
 
 int missiles_can_pierce(const Missile *mi)
@@ -671,12 +711,42 @@ static int dcc_dir(float vx, float vy, int dirs)
     return sector % 2 ? 16 + sector / 2 : k_dir16[sector / 2];
 }
 
+/* Preserve the source shading while replacing fire with soot, violet and pink. */
+static const uint8_t *miasma_bolt_palette(void)
+{
+    static uint32_t palette[256];
+    static uint8_t remap[256];
+    if (remap[1] && memcmp(palette, g_fb.pal, sizeof palette) == 0)
+        return remap;
+    memcpy(palette, g_fb.pal, sizeof palette);
+    for (int i = 1; i < 256; i++) {
+        uint32_t c = palette[i];
+        int light = (3 * ((c >> 16) & 255) + 6 * ((c >> 8) & 255) + (c & 255)) / 10;
+        int r = 13 + 80 * light / 255 + 160 * light * light / (255 * 255);
+        int g = 6 + 118 * light * light / (255 * 255);
+        int b = 22 + 226 * light / 255;
+        int best = 1 << 30;
+        for (int k = 1; k < 256; k++) {
+            uint32_t candidate = palette[k];
+            int dr = r - (int)((candidate >> 16) & 255);
+            int dg = g - (int)((candidate >> 8) & 255);
+            int db = b - (int)(candidate & 255);
+            int error = dr * dr + dg * dg + db * db;
+            if (error < best) {
+                best = error;
+                remap[i] = (uint8_t)k;
+            }
+        }
+    }
+    return remap;
+}
+
 /* Un dibujo de missiles.txt en (sx, sy), en el cuadro de su animación que toca a esa edad */
-static void draw_def(const Missile *mi, const MissileDef *def, int sx, int sy)
+static int draw_def(const Missile *mi, const MissileDef *def, int sx, int sy, const uint8_t *tint)
 {
     const Sprite *sp = def_sprite((MissileDef *)def);
     if (!sp || sp->frames_per_dir <= 0)
-        return;
+        return 0;
     int dir = mi->vx == 0.0f && mi->vy == 0.0f ? dcc_dir(mi->face_x, mi->face_y, sp->directions)
                                                : dcc_dir(mi->vx, mi->vy, sp->directions);
     if (dir >= sp->directions)
@@ -690,11 +760,24 @@ static void draw_def(const Missile *mi, const MissileDef *def, int sx, int sy)
         frame = sp->frames_per_dir - 1;
     const SpriteFrame *f = sprite_frame(sp, dir, frame);
     if (!f->pixels)
-        return;
-    if (def->trans)
+        return 0;
+    if (tint)
+        fb_blit_remap_spans(f->pixels, f->spans, f->width, f->height, sx + f->off_x, sy + f->off_y, tint);
+    else if (def->trans)
         fb_blit_blend_spans(f->pixels, f->spans, f->width, f->height, sx + f->off_x, sy + f->off_y, BLEND_ADD);
     else
         fb_blit_spans(f->pixels, f->spans, f->width, f->height, sx + f->off_x, sy + f->off_y);
+    return 1;
+}
+
+void missiles_draw_icon(const char *name, int sx, int sy, int frame)
+{
+    const MissileDef *def = find_def(name);
+    if (!def)
+        return;
+    Missile visual = { 0 };
+    visual.age = frame;
+    draw_def(&visual, def, sx, sy, NULL);
 }
 
 void missiles_draw(int i, int sx, int sy)
@@ -705,6 +788,11 @@ void missiles_draw(int i, int sx, int sy)
     sx += (int)mi->zx;
     sy -= (int)mi->z;
     if (mi->also) /* la cola, detrás de la piedra */
-        draw_def(mi, mi->also, sx, sy);
-    draw_def(mi, mi->def, sx, sy);
+        draw_def(mi, mi->also, sx, sy, NULL);
+    if (mi->def && strcmp(mi->def->name, "miasmabolt") == 0) {
+        const MissileDef *firebolt = find_def("firebolt");
+        if (firebolt && draw_def(mi, firebolt, sx, sy, miasma_bolt_palette()))
+            return;
+    }
+    draw_def(mi, mi->def, sx, sy, NULL);
 }

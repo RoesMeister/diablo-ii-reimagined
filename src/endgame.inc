@@ -390,9 +390,10 @@ static void player_respec(Player *p)
         p->skill_points += p->skill_lvl[i];
         p->skill_lvl[i] = 0;
     }
-    for (int b = 0; b < NUM_BUTTONS; b++) /* (las habilidades ya no están: los botones, como al empezar) */
-        if (p->buttons[b] >= 0)
-            p->buttons[b] = b == 0 ? BTN_ATTACK : BTN_EMPTY;
+    for (int set = 0; set < 2; set++)
+        for (int b = 0; b < NUM_BUTTONS; b++)
+            if (p->buttons[set][b] >= 0)
+                p->buttons[set][b] = set == 0 && b == 0 ? BTN_ATTACK : BTN_EMPTY;
     p->aura = -1;
     refresh_stats(p);
     if (p->hp > p->hp_max)

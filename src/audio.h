@@ -10,6 +10,9 @@
    que están. */
 
 #define AUDIO_RATE  44100
+void audio_record_start(void);
+void audio_record_stop(void);
+void audio_record_read(int16_t *samples, int frames);
 #define AUDIO_NOPOS (-1.0e9f) /* sin posición: interfaz, voces del jugador */
 
 enum {
@@ -53,6 +56,8 @@ size_t audio_memory(void); /* bytes en sonidos decodificados (se guardan hasta 2
 
 void audio_set_volume(int sfx, int music); /* de 0 a 10 */
 void audio_get_volume(int *sfx, int *music);
+void audio_set_voice_volume(int volume);
+int  audio_get_voice_volume(void);
 
 void audio_render(int16_t *out, int frames); /* estéreo intercalado; solo en AUDIO_MANUAL */
 

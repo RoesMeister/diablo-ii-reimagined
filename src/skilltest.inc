@@ -14,7 +14,7 @@
 
 typedef struct {
     int      active, demo;
-    int      round, rounds, wait, ticks, done;
+    int      round, rounds, first_round, wait, ticks, done;
     int      andy, alevel, zone;
     float    ax, ay;
     int      list[MAX_PLAYERS][MAX_CLASS_SKILLS], count[MAX_PLAYERS];
@@ -342,12 +342,12 @@ static void st_start_round(void)
         war_clear(p);  /* ni los demonios ni los maleficios del Brujo */
         if (s->kind == SK_SMITE) /* Castigar se usa con el Escudo sagrado (su daño) */
             pal_holy_shield_now(p);
-        p->buttons[1] = idx;
-        p->buttons[2] = p->buttons[3] = BTN_EMPTY;
+        p->buttons[p->skill_set][1] = idx;
+        p->buttons[p->skill_set][2] = p->buttons[p->skill_set][3] = BTN_EMPTY;
         if (p->cls == 4 && st_support(s->kind)) /* el Nigromante pelea con Lanza de hueso */
-            p->buttons[2] = skills_find(p->cls, "Bone Spear");
+            p->buttons[p->skill_set][2] = skills_find(p->cls, "Bone Spear");
         if (p->cls == 5 && (st_support(s->kind) || prg_index(s->kind) >= 0)) /* la Asesina: Garra del dragón */
-            p->buttons[2] = skills_find(p->cls, "Dragon Claw");
+            p->buttons[p->skill_set][2] = skills_find(p->cls, "Dragon Claw");
         if (s->kind == SK_IRON_GOLEM) /* el Gólem de hierro sale de un arma del piso */
             for (int k = 0; k < 4; k++) {
                 const ItemType *t = items_find("lsd");
@@ -364,6 +364,33 @@ static void st_start_round(void)
                st_support(s->kind) ? ", y pelea con el ataque común" : "");
     }
     st_corpse_supply(); /* los primeros cadáveres (sus gráficos se cargan antes de que empiece) */
+}
+
+/* Keep the archived boss position available for comparison. An open arena
+   lets the same skill and target be tested without the room's obstacles. */
+static int st_open_arena(const Level *lv)
+{
+    float ax = floorf(s_st.ax) + 0.5f, ay = floorf(s_st.ay) + 0.5f;
+    for (int r = 0; r <= 30; r++)
+        for (int dy = -r; dy <= r; dy++)
+            for (int dx = -r; dx <= r; dx++) {
+                if (abs(dx) != r && abs(dy) != r)
+                    continue;
+                float x = ax + dx, y = ay + dy;
+                int clear = 1;
+                for (int sy = -3; clear && sy <= 3; sy++)
+                    for (int sx = -4; sx <= 9; sx++)
+                        if (world_level_at(x + sx, y + sy) != lv || blocked_body(x + sx, y + sy)) {
+                            clear = 0;
+                            break;
+                        }
+                if (clear) {
+                    s_st.ax = x;
+                    s_st.ay = y;
+                    return 1;
+                }
+            }
+    return 0;
 }
 
 static int skilltest_start(void)
@@ -386,7 +413,14 @@ static int skilltest_start(void)
     for (int u = 0; u < units_count(); u++)
         if (u != id && units_alive_enemy(u) && units_zone(u) == lv->zone)
             units_remove(u);
-    if (getenv("D2_ST_MONSTER")) { /* otro monstruo en su lugar */
+    int open = getenv("D2_ST_OPEN_ARENA") != NULL;
+    if (open && !st_open_arena(lv)) {
+        fprintf(stderr, "skill test: no open arena in %s\n", lv->name);
+        return -1;
+    }
+    if (open)
+        printf("skill test open arena: %.1f, %.1f\n", s_st.ax, s_st.ay);
+    if (open || getenv("D2_ST_MONSTER")) {
         units_remove(id);
         st_spawn_andariel();
     }
@@ -460,12 +494,13 @@ static int skilltest_start(void)
     env = getenv("D2_ST_ROUNDS");
     if (env && atoi(env) > 0 && s_st.round + atoi(env) < s_st.rounds)
         s_st.rounds = s_st.round + atoi(env);
+    s_st.first_round = s_st.round;
     s_st.debug = getenv("D2_ST_DEBUG") != NULL;
     s_st.tick0 = s_ticks;
     /* D2_ST_SOLO=1|2: pelea uno solo (el otro mira), para medir cada habilidad sola */
     s_st.solo = getenv("D2_ST_SOLO") ? atoi(getenv("D2_ST_SOLO")) : 0;
     s_st.active = 1;
-    printf("prueba de habilidades contra Andariel (vida x3): %d rondas\n", s_st.rounds);
+    printf("prueba de habilidades contra Andariel (vida x3): %d rondas\n", s_st.rounds - s_st.first_round);
     st_start_round();
     return 0;
 }
@@ -551,13 +586,13 @@ static void st_bot(int i, PlayerInput *in)
         s_st.uses[i]++;
         return;
     }
-    if (prg_index(s->kind) >= 0 && p->prg_charges[prg_index(s->kind)] >= 3 && p->buttons[2] >= 0) {
+    if (prg_index(s->kind) >= 0 && p->prg_charges[prg_index(s->kind)] >= 3 && p->buttons[p->skill_set][2] >= 0) {
         in->button[2] = 1; /* tres cargas: las libera con Garra del dragón */
         return;
     }
     if (summon) { /* repone los que faltan (de a uno por segundo) */
         int kind = st_pet_kind(s->kind);
-        int lvl = eff_lvl(p, p->buttons[1]);
+        int lvl = eff_lvl(p, p->buttons[p->skill_set][1]);
         SkillCtx c = pctx(p);
         int most = kind == PK_GOLEM ? 1 : s->petmax[0] ? skill_eval(s, s->petmax, lvl, &c) : 1;
         if (nec_pet_count(p, kind) >= most || s_st.ticks < s_st.recast[i])
@@ -573,12 +608,12 @@ static void st_bot(int i, PlayerInput *in)
                (p->cls == 6 && support && s->summon[0] && dru_pet(p, dru_pet_kind(s->kind)) >= 0) ||
                /* el Brujo: el maleficio y el Resguardo, mientras duran */
                ((s->kind == SK_HEX_BANE || s->kind == SK_HEX_SIPHON || s->kind == SK_HEX_PURGE) && p->hex_ticks > 0 &&
-                p->hex_skill == p->buttons[1]) ||
+                p->hex_skill == p->buttons[p->skill_set][1]) ||
                (s->kind == SK_PSYCHIC_WARD && p->ward > 0) || (s->kind == SK_ELDRITCH_BLAST && p->eldritch_ticks > 0);
     if (keep && s_st.ticks >= s_st.recast[i])
         s_st.recast[i] = s_st.ticks + 8 * TICK_RATE;
     if (support && s_st.ticks < s_st.recast[i]) { /* entre uno y otro, el ataque común */
-        if (p->buttons[2] >= 0)
+        if (p->buttons[p->skill_set][2] >= 0)
             in->button[2] = 1; /* (el Nigromante, Lanza de hueso) */
         else
             in->action = in->button[0] = 1;
@@ -627,8 +662,8 @@ static int skilltest_input(InputState *in)
             s_st.timeouts++;
             int hp, max;
             units_health(s_st.andy, &hp, &max);
-            printf("  ronda %d: no la mataron en %.0f s (le quedaba %d de %d de vida)\n", s_st.round + 1, secs, hp,
-                   max);
+            printf("  ronda %d: no la mataron en %.0f s (le quedaba %d de %d de vida; usos: J1 %d, J2 %d)\n",
+                   s_st.round + 1, secs, hp, max, s_st.uses[0], s_st.uses[1]);
             units_damage(s_st.andy, 1 << 20);
         }
     }
@@ -636,7 +671,8 @@ static int skilltest_input(InputState *in)
         return 1;
     if (++s_st.round >= s_st.rounds) {
         s_st.done++;
-        printf("prueba de habilidades: %d rondas, %d muertes (%.1f s de promedio), %d sin terminar\n", s_st.rounds,
+        printf("prueba de habilidades: %d rondas, %d muertes (%.1f s de promedio), %d sin terminar\n",
+               s_st.rounds - s_st.first_round,
                s_st.killed, s_st.killed ? s_st.seconds_sum / s_st.killed : 0.0, s_st.timeouts);
         if (s_st.pet_lost)
             printf("prueba de habilidades: %d veces hubo invocaciones fuera de la barra de vida\n", s_st.pet_lost);

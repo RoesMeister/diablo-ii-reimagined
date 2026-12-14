@@ -115,7 +115,7 @@ static void a4_inferno_tick(Unit *u, UnitTarget *pl)
         return;
     int elem, dmin, dmax;
     missiles_base_damage(mis, &elem, &mi->emin, &mi->emax, &dmin, &dmax);
-    missiles_level_damage(mis, ai_sklvl(u, u->a4_k), &mi->emin, &mi->emax);
+    missiles_level_damage_hp(mis, ai_sklvl(u, u->a4_k), &mi->emin, &mi->emax);
     mi->owner = -1;
     mi->source = (int)(u - s_units);
     mi->ar = u->ar;
@@ -191,14 +191,15 @@ static void a4_hit_frame(Unit *u, UnitTarget *pl)
     case A4H_INFERNO:
         a4_inferno_start(u);
         break;
-    case A4H_COLD: /* el toque frío: daño mágico y lo congela (ELen 100 + 50 por nivel) */
+    case A4H_COLD: /* Magic damage with a separate cold duration. */
         if (t && t->alive && !t->in_town) {
             int lo, hi;
             skill_elem_damage(u->skill[k], lvl, &lo, &hi);
             t->damage += lo + (int)(rnd(u) % (uint32_t)(hi - lo + 1 > 0 ? hi - lo + 1 : 1));
-            int len = 100 + 50 * (lvl - 1);
-            if (len > t->freeze_ticks)
-                t->freeze_ticks = len;
+            int len = (100 + 50 * (lvl - 1)) * TICK_RATE / 25;
+            len = len * (100 - t->res[1]) / 100;
+            if (len > t->chill_ticks)
+                t->chill_ticks = len;
         }
         break;
     case A4H_PRISON:
@@ -244,8 +245,8 @@ static int a4_diablo(Unit *u, const Map *m, UnitTarget *pl, int t, float d)
         act = 5;
     } else {
         int w[17] = { 0 }, players = 0;
-        for (int i = 0; i < 4; i++)
-            players += pl[i].alive && dist_to(u, pl[i].x, pl[i].y) < 30.0f;
+        for (int i = 0; i < MAX_PLAYERS; i++)
+            players += pl[i].player && pl[i].alive && !pl[i].in_town && dist_to(u, pl[i].x, pl[i].y) < 30.0f;
         int melee = d <= u->reach + 0.6f;
         int blocked = m && map_ray(m, (int)u->x, (int)u->y, (int)tp->x, (int)tp->y, COLL_MISSILE_BARRIER, NULL, NULL);
         float hx = tp->x - u->leap_x0, hy = tp->y - u->leap_y0, home = sqrtf(hx * hx + hy * hy);
@@ -256,8 +257,8 @@ static int a4_diablo(Unit *u, const Map *m, UnitTarget *pl, int t, float d)
             w[3] = 70;
             w[5] = 40;
             w[6] = 24 + (fire_res > ltng_res ? -10 : fire_res < ltng_res ? 10 : 0);
-            w[7] = tp->chill_ticks > 0 ? 0 : 40;
-            w[8] = tp->chill_ticks > 0 ? 0 : 15;
+            w[7] = (tp->chilled || tp->chill_ticks > 0) ? 0 : 40;
+            w[8] = (tp->chilled || tp->chill_ticks > 0) ? 0 : 15;
             if (blocked)
                 w[5] = w[6] = 0;
         } else if (blocked) {
@@ -297,7 +298,7 @@ static int a4_diablo(Unit *u, const Map *m, UnitTarget *pl, int t, float d)
             w[6] += fire_res > ltng_res ? -10 : fire_res < ltng_res ? 10 : 0;
             w[8] += fire_res > ltng_res ? -10 : fire_res < ltng_res ? 10 : 0;
             w[6] += players < 2 ? -10 : players > 3 ? 5 : 0;
-            if (players < 2) /* (en Normal con menos de dos jugadores, nunca la prisión desde lejos) */
+            if (players < 2 && s_diff < 2) /* Solo Normal/Nightmare suppress this prison roll. */
                 w[9] = 0;
             if (far_away) {
                 w[1] = 0;

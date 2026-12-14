@@ -57,10 +57,15 @@ typedef struct {
     float vx, vy;     /* subtiles por tick */
     int   life, age;  /* ticks que le quedan y que lleva */
     int   flags;
+    int   thrown_potion;
     int   owner;      /* jugador que lo tiró (0, 1...) o -1 si es de un monstruo */
     int   source;     /* monstruo que lo tiró */
     int   ar, level;  /* para la probabilidad de pegar */
     int   dmin, dmax; /* daño físico */
+    int   convert_physical; /* weapon damage percentage converted to elem on hit */
+    int   weapon_fire_min, weapon_fire_max;
+    int   throw_crit; /* 0: resolve on hit, 1: normal throw, 2: critical throw */
+    int   poison_rate256; /* optional damage per frame in units of 1/256 HP */
     int   elem, emin, emax, elen; /* daño elemental; elen = duración (frío, veneno) en ticks */
     int   radius10;   /* radio de la explosión o la nube, en décimas de subtile */
     int   hit[MISSILE_HITS], num_hit; /* a quiénes ya les pegó (los que atraviesan) */
@@ -94,6 +99,7 @@ typedef struct {
 } Missile;
 
 int  missiles_init(void);
+const char *missiles_name_for_id(int id);
 int  missiles_exists(const char *name);
 /* Que su dibujo se vaya leyendo (en el otro hilo) antes de que haga falta */
 void missiles_preload(const char *name);
@@ -101,8 +107,10 @@ void missiles_preload(const char *name);
 const char *missiles_after(const char *name, int n);
 /* Daño que trae el proyectil en missiles.txt (las púas, la bola de fuego del chamán) */
 void missiles_base_damage(const char *name, int *elem, int *emin, int *emax, int *dmin, int *dmax);
+int missiles_source_damage(const char *name);
 /* El daño elemental con lo que sube por nivel de la habilidad (MinELev, MaxELev) */
 void missiles_level_damage(const char *name, int lvl, int *emin, int *emax);
+void missiles_level_damage_hp(const char *name, int lvl, int *emin, int *emax);
 
 /* Crea uno de missiles.txt en (x, y) hacia (dx, dy) y lo devuelve para
    completar el daño y el dueño; NULL si no existe o no hay lugar */
@@ -122,6 +130,7 @@ void missiles_meteor(Missile *mi, const char *center);
 const char *missiles_chain_next(const Missile *mi);
 /* ¿Lo puede hacer atravesar Perforar? (columna Pierce de missiles.txt) */
 int missiles_can_pierce(const Missile *mi);
+int missiles_damage_conversion(const Missile *mi, int skill_level);
 /* Light de missiles.txt: cuánto alumbra en la oscuridad (0 = nada) */
 int missiles_light(const Missile *mi);
 /* ProgOverlay: el efecto que deja sobre el que toca (el destello del rayo); NULL si nada */
@@ -174,6 +183,7 @@ int  missiles_step(int i, const Map *m);
 void missiles_end(int i); /* deja su explosión (si tiene) y lo saca */
 
 void missiles_position(int i, float alpha, float *x, float *y);
+void missiles_draw_icon(const char *name, int sx, int sy, int frame);
 void missiles_draw(int i, int sx, int sy);
 const char *missiles_explosion(const Missile *mi); /* nombre de la explosión, o NULL */
 

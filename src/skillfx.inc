@@ -304,6 +304,7 @@ static Missile *player_missile(Player *p, const char *name, float ax, float ay, 
     mi->level = p->level_num;
     mi->dmin = dmin;
     mi->dmax = dmax;
+    missile_weapon_fire(p, mi, 128);
     return mi;
 }
 
@@ -318,8 +319,9 @@ static void throw_hand(Player *p, const SkillDef *s, int lvl)
     aim_at(p, p->target, &ax, &ay);
     const char *name = items_type_is(it->type, "taxe") ? "throwaxe" : items_type_is(it->type, "tkni") ? "throwknife"
                                                                                                      : "javelin";
-    player_missile(p, name, ax, ay, skill_calc(s, SC_CALC1, lvl, &c), skill_tohit(s, lvl), 1);
-    use_up(p, it);
+    Missile *mi = player_missile(p, name, ax, ay, skill_calc(s, SC_CALC1, lvl, &c), skill_tohit(s, lvl), 1);
+    if (mi && !settle_weapon_throw(p, it, mi))
+        use_up(p, it);
 }
 
 /* Ametrallar: una flecha al monstruo que le toca */
@@ -512,6 +514,9 @@ static void melee_strike(Player *p, int target)
 {
     if (!units_alive_enemy(target))
         return;
+    Item *weapon = &p->equip[dual_wield(p) && p->hand ? SLOT_SHIELD : SLOT_WEAPON];
+    if (broken_item(weapon))
+        return;
     float ux, uy;
     units_position(target, 1.0f, &ux, &uy);
     float dx = ux - p->x, dy = uy - p->y;
@@ -609,10 +614,14 @@ static void melee_strike(Player *p, int target)
         dmg += vengeance_damage(p, s, lvl, target, ux, uy);
 
     audio_play_name(k_impact_sounds[weapon_hit_class(p)], ux, uy);
+    if (!kick)
+        wear_item(p, weapon, 4);
     if (s_one_hit)
         dmg = 1 << 20;
     int lifetap = units_lifetap(target); /* Robar vida: cura una parte de lo que le pega */
-    int exp = units_damage(target, dmg);
+    int exp = !kick ? item_crushing_blow(p, target, 0) : 0;
+    if (!exp)
+        exp = units_damage(target, dmg);
     ass_venom(p, target, exp > 0); /* Veneno */
     if (p->cls == 6)
         dru_hit_effects(p, target, phys, exp > 0); /* Furia salvaje roba vida, Vapulear aturde */
@@ -633,7 +642,7 @@ static void melee_strike(Player *p, int target)
         share_exp(p, exp);
         drop_loot(target, p);
     } else if (!kick) {
-        item_hit_effects(p, target, 0, 0); /* golpe aplastante, heridas abiertas... */
+        item_hit_effects(p, target, 0); /* heridas abiertas, empuje... */
     }
     /* El efecto de la habilidad sobre el que golpeó (srvoverlay de skills.txt,
        como SKILLS_SrvDo002 del original): el destello de Concentración y el
@@ -1030,7 +1039,7 @@ static void skills_tick(Player *p)
 /* Perforar: el proyectil sigue de largo */
 static int pierce_roll(const Missile *mi)
 {
-    if (mi->owner < 0 || mi->owner >= s_num_players || (mi->flags & (MF_MERC | MF_FURY | MF_IMMOLATE |
+    if (mi->owner < 0 || mi->owner >= s_num_players || (mi->flags & (MF_MERC | MF_IMMOLATE |
                                                                       MF_FREEZE_BURST | MF_EXPLODE)))
         return 0;
     const Player *p = &s_pl[mi->owner];
@@ -1090,7 +1099,7 @@ static void burst_explode(Player *p, const Missile *mi)
     int ids[32], n = units_enemies_near(mi->x, mi->y, r > 1.0f ? r : 1.0f, ids, 32);
     for (int k = 0; k < n; k++) {
         int elem = (mi->flags & MF_FREEZE_BURST) ? ELEM_COLD : ELEM_FIRE;
-        int exp = units_damage(ids[k], s_one_hit ? 1 << 20 : units_resist(ids[k], elem, roll(mi->emin, mi->emax)));
+        int exp = units_damage(ids[k], s_one_hit ? 1 << 20 : spell_resist((int)(p - s_pl), ids[k], elem, roll(mi->emin, mi->emax)));
         if (exp > 0)
             award_kill(p, ids[k], exp);
         else if (mi->flags & MF_FREEZE_BURST)

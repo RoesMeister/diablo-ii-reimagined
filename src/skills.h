@@ -302,7 +302,7 @@ typedef struct {
     int         decquant;  /* gasta una flecha o una jabalina */
     char        missile[32]; /* proyectil que tira (missiles.txt) */
     char        missile_b[32], missile_c[32]; /* srvmissileb y srvmissilec */
-    char        formula[SC_COUNT][128];
+    char        formula[SC_COUNT][192];
     char        aurastat[4][40], passivestat[5][40]; /* qué cambian los estados y las pasivas */
     int         restrict_form; /* el Druida: 1 = se usa transformado, 2 = solo en la forma de state1/state2 */
     char        state1[12], state2[12]; /* "wolf", "bear" */
@@ -369,6 +369,7 @@ int   skill_calc(const SkillDef *s, int which, int lvl, const SkillCtx *c); /* 0
 int   skill_eval(const SkillDef *s, const char *expr, int lvl, const SkillCtx *c);
 /* Daño elemental, duración y daño propio con el % de las sinergias */
 void  skill_elem_syn(const SkillDef *s, int lvl, const SkillCtx *c, int *min, int *max);
+void  skill_elem_mastery(const SkillDef *s, int lvl, const SkillCtx *c, int mastery, int *min, int *max);
 int   skill_elen_syn(const SkillDef *s, int lvl, const SkillCtx *c);
 void  skill_phys_syn(const SkillDef *s, int lvl, const SkillCtx *c, int *min, int *max);
 void  skill_poison_syn(const SkillDef *s, int lvl, const SkillCtx *c, int *min, int *max);

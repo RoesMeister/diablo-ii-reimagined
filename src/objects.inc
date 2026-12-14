@@ -21,7 +21,7 @@
    trampas. Cuando haga falta, sumarlos acá. */
 
 enum {
-    OP_CASKET = 1, OP_SHRINE = 2, OP_URN = 3, OP_CHEST = 4, OP_BARREL = 5, OP_XBARREL = 7, OP_CORPSE = 14,
+    OP_CASKET = 1, OP_SHRINE = 2, OP_URN = 3, OP_CHEST = 4, OP_BARREL = 5, OP_XBARREL = 7, OP_FLOOR_TRAP = 11, OP_CORPSE = 14,
     OP_ARMOR = 19, OP_WEAPON = 20, OP_WELL = 22, OP_BOOKS = 26, OP_TELEPAD = 27, OP_XCHEST = 30, OP_BANK = 32, OP_WIRT = 33,
     OP_SOUL = 48, OP_STASH = 51,
 };
@@ -41,7 +41,7 @@ enum {
 
 /* Lo que se usa de cada fila de objects.txt */
 typedef struct {
-    int16_t op, init, pop, sx, sy, sel, mode1, mode2, cyc1, coll0, coll1, lock, pre, dmg, xspace, yspace, orient, sub;
+    int16_t op, init, pop, sx, sy, sel, mode1, mode2, cyc1, coll0, coll1, lock, pre, dmg, xspace, yspace, orient, sub, door;
     int     parm[5];
     char    cls[32], name[24];
 } ObjRow;
@@ -71,9 +71,9 @@ static ObjMem s_omem[OBJ_MEM];
 static int    s_nomem;
 
 /* Lo que pasa un rato después: la trampa, el fuego que dejó, el alijo de la selva */
-enum { OE_NONE, OE_TRAP, OE_FIRE, OE_STASH, OE_SOUL, OE_WIRT };
+enum { OE_NONE, OE_TRAP, OE_FIRE, OE_STASH, OE_SOUL, OE_WIRT, OE_FLOOR_TRAP };
 typedef struct {
-    int   kind, ticks, life, arg, player, unit, row, level;
+    int   kind, ticks, arg, player, unit, row, level;
     float x, y;
 } ObjEvent;
 #define OBJ_EVENTS 32
@@ -118,6 +118,7 @@ static void obj_load(void)
         o->yspace = (int16_t)units_objects_int(r, "Yspace", 1);
         o->orient = (int16_t)units_objects_int(r, "Orientation", 0);
         o->sub = (int16_t)units_objects_int(r, "SubClass", 0);
+        o->door = units_objects_int(r, "IsDoor", 0) != 0;
         for (int k = 0; k < 5; k++) {
             char col[8];
             snprintf(col, sizeof col, "Parm%d", k);
@@ -1132,7 +1133,7 @@ static int obj_has_key(const Player *p)
 static const char *obj_trap_monster(float x, float y)
 {
     static const char *const k_skel[] = { "skeleton", "sk_archer", "skmage_pois", "skmage_cold", "skmage_fire", "skmage_ltng" };
-    static char id[24];
+
     const Level *lv = world_level_at(x, y);
     const char *base = s_act == 2 ? "mummy" : "zombie";
     for (int k = 0; lv && k < lv->num_mon; k++) {
@@ -1140,15 +1141,11 @@ static const char *obj_trap_monster(float x, float y)
         size_t len = strlen(m);
         while (len > 0 && isdigit((unsigned char)m[len - 1]))
             len--;
-        if (strlen(base) == len && strncmp(m, base, len) == 0) {
-            snprintf(id, sizeof id, "%s1", base);
-            return id;
-        }
+        if (strlen(base) == len && strncmp(m, base, len) == 0)
+            return m;
         for (unsigned s = 0; s < sizeof k_skel / sizeof k_skel[0]; s++)
-            if (strlen(k_skel[s]) == len && strncmp(m, k_skel[s], len) == 0) {
-                snprintf(id, sizeof id, "%s1", k_skel[s]);
-                return id;
-            }
+            if (strlen(k_skel[s]) == len && strncmp(m, k_skel[s], len) == 0)
+                return m;
     }
     return s_act == 1 ? NULL : "flyingscimitar";
 }
@@ -1227,7 +1224,7 @@ static void obj_hurt_player(Player *t, int dmg_pct, int elem)
     if (elem != ELEM_NONE)
         dmg = player_elem_hit(t, elem, dmg);
     if (dmg > 0)
-        take_damage(t, dmg, 0);
+        take_damage_parts(t, elem == ELEM_NONE ? dmg : 0, elem != ELEM_NONE ? dmg : 0, 0);
 }
 
 static void obj_hurt_monster(int i, int dmg_pct, int elem, const Player *by)
@@ -1259,23 +1256,40 @@ static Missile *obj_trap_missile(const ObjEvent *e, const char *name, float dx, 
 
 /* Las trampas (gpObjectTrapHandlerTable): 1 rayo, 2 y 6 saeta de fuego, 3
    nube de veneno (PrimePoisonNova), 4 nova, 5 y 7 fuego en el piso, 8 y 9
-   monstruos. Las de trap-*.txt disparan una vez, con su habilidad en 1. */
+   monstruos. Las de trap-*.txt disparan una vez, con nivel según dificultad. */
 static void obj_trap_fire(const ObjEvent *e)
 {
     const Player *p = &s_pl[e->player < s_num_players ? e->player : 0];
     float dx = p->x - e->x, dy = p->y - e->y;
-    int lo, hi, elem, dmin, dmax;
+    int lo, hi;
+    int lvl = 1 + units_difficulty_int("MonsterSkillBonus", 0);
+    float distance_sq = dx * dx + dy * dy;
     switch (e->arg) {
-    case 1:
-        missiles_level_damage("trapnova", 1, &lo, &hi);
-        obj_trap_missile(e, missiles_exists("chainlightning") ? "chainlightning" : "trapnova", dx, dy, ELEM_LTNG, lo, hi);
+    case 1: {
+        int id = skills_global_find("Chain Lightning");
+        int cls = skills_global_class(id), local = skills_global_local(id);
+        if (local >= 0 && local < skills_count(cls) && distance_sq <= 25.0f * 25.0f) {
+            const SkillDef *lightning = skills_get(cls, local);
+            skill_elem(lightning, lvl, &lo, &hi);
+            obj_trap_missile(e, "chainlightning", dx, dy, ELEM_LTNG, lo, hi);
+        }
         break;
+    }
     case 2: case 6:
-        missiles_base_damage("trapfirebolt", &elem, &lo, &hi, &dmin, &dmax);
-        obj_trap_missile(e, "trapfirebolt", dx, dy, ELEM_FIRE, lo, hi);
+        if (distance_sq <= 25.0f * 25.0f) {
+            missiles_level_damage_hp("trapfirebolt", lvl, &lo, &hi);
+            obj_trap_missile(e, "trapfirebolt", dx, dy, ELEM_FIRE, lo, hi);
+        }
         break;
-    case 3:
-        missiles_level_damage("primepoisoncloud", 1, &lo, &hi);
+    case 3: {
+        if (distance_sq > 20.0f * 20.0f)
+            break;
+        int poison_ticks = missiles_elen("primepoisoncloud") + 20 * (lvl - 1);
+        missiles_level_damage("primepoisoncloud", lvl, &lo, &hi);
+        /* Prime Poison Nova stores its rate in 256ths of a life point per frame. */
+        int rate256 = lo;
+        lo = lo * poison_ticks / 256;
+        hi = hi * poison_ticks / 256;
         for (int s = 0; s < 16; s++) {
             float a = (float)s * PI_F / 8.0f;
             Missile *c = obj_trap_missile(e, "primepoisoncloud", cosf(a), sinf(a), ELEM_POIS, lo, hi);
@@ -1284,40 +1298,35 @@ static void obj_trap_fire(const ObjEvent *e)
             c->vx = cosf(a) * 0.35f;
             c->vy = sinf(a) * 0.35f;
             c->flags |= MF_CLOUD;
-            c->elen = 3 * TICK_RATE;
+            c->poison_rate256 = rate256;
+            c->elen = poison_ticks;
             c->radius10 = 20;
             c->life = 40;
         }
         break;
-    case 4:
-        missiles_level_damage("trapnova", 1, &lo, &hi);
+    }
+    case 4: {
+        if (distance_sq > 20.0f * 20.0f)
+            break;
+        missiles_level_damage_hp("trapnova", lvl, &lo, &hi);
+        int group = units_hostile_missile_group();
         for (int s = 0; s < 16; s++) {
             float a = (float)s * PI_F / 8.0f;
-            obj_trap_missile(e, "trapnova", cosf(a), sinf(a), ELEM_LTNG, lo, hi);
+            Missile *mi = obj_trap_missile(e, "trapnova", cosf(a), sinf(a), ELEM_LTNG, lo, hi);
+            if (!mi)
+                break;
+            mi->flags |= MF_GROUP;
+            mi->group = group;
         }
         break;
+    }
     case 5: case 7: { /* fuego en el piso un rato (FireLarge y al lado FireSmall) */
         int big = units_spawn_object("FireLarge", e->x, e->y, "on");
         int small = units_spawn_object("FireSmall", e->x + 1.0f, e->y, "on");
-        int ids[2] = { big, small };
-        for (int k = 0; k < 2; k++) {
-            if (ids[k] < 0)
-                continue;
-            for (int i = 0; i < OBJ_EVENTS; i++)
-                if (s_oev[i].kind == OE_NONE) {
-                    ObjEvent *f = &s_oev[i];
-                    memset(f, 0, sizeof *f);
-                    f->kind = OE_FIRE;
-                    f->ticks = 25;
-                    f->life = 10 * TICK_RATE; /* shortcut: el original no dice cuánto dura; 10 s */
-                    f->unit = ids[k];
-                    f->row = units_object_row(ids[k]);
-                    f->arg = k == 0 ? 2 : 1; /* Parm0 + 1 de FireLarge y FireSmall */
-                    units_position(ids[k], 1.0f, &f->x, &f->y);
-                    f->level = e->level;
-                    break;
-                }
-        }
+        if (big >= 0)
+            obj_event(OE_FIRE, 10 * TICK_RATE, big, NULL, 0);
+        if (small >= 0)
+            obj_event(OE_FIRE, 10 * TICK_RATE, small, NULL, 0);
         audio_play_name("object_fire_loop_brazier", e->x, e->y);
         break;
     }
@@ -1637,16 +1646,16 @@ static void obj_shrine(Player *p, int u, const ObjRow *o)
     case 1: p->hp = p->hp_max; p->mana = p->mana_max; break;
     case 2: p->hp = p->hp_max; break;
     case 3: p->mana = p->mana_max; break;
-    case 6: case 7: case 8: case 9: case 10: case 11: case 12: case 13: case 15: /* los que duran (uno a la vez) */
+    case 6: case 7: case 8: case 9: case 10: case 11: case 12: case 13: case 14: case 15:
         p->shrine_kind = s->code;
-        p->shrine_ticks = s->frames;
+        p->shrine_ticks = fade_duration(p, s->frames);
         p->shrine_arg0 = s->arg0;
         p->shrine_arg1 = s->arg1;
         refresh_stats(p);
-        break;
-    case 14: /* estamina sin fin */
-        p->stamina = p->stamina_max;
-        p->stamina_boost_ticks = s->frames;
+        if (s->code == 14) {
+            p->stamina = p->stamina_max;
+            p->exhausted = 0;
+        }
         break;
     case 17: shrine_portal(p); break;
     case 18: shrine_gem(p); break;
@@ -1864,6 +1873,34 @@ static int obj_find_mem_unit(const ObjMem *m)
     return -1;
 }
 
+static int obj_on_floor_trap(const Player *p, float x, float y, const ObjRow *o)
+{
+    return !p->net_departed && p->state < PS_DYING &&
+           fabsf(p->x - x) < 0.5f * (o->sx > 0 ? o->sx : 1) &&
+           fabsf(p->y - y) < 0.5f * (o->sy > 0 ? o->sy : 1);
+}
+
+static void obj_floor_traps_tick(void)
+{
+    if (s_act != 2)
+        return;
+    for (int u = 0; u < units_count(); u++) {
+        const ObjRow *o = obj_row(u);
+        if (!o || o->op != OP_FLOOR_TRAP || o->init != 24 || units_object_cur_mode(u) != 0)
+            continue;
+        float x, y;
+        units_position(u, 1.0f, &x, &y);
+        for (int k = 0; k < s_num_players; k++) {
+            if (!obj_on_floor_trap(&s_pl[k], x, y, o))
+                continue;
+            units_object_mode(u, "op", "nu");
+            if (units_object_cur_mode(u) == 1)
+                obj_event(OE_FLOOR_TRAP, 6, u, &s_pl[k], 0);
+            break;
+        }
+    }
+}
+
 static void obj_selftest(void);
 
 static void obj_tick(void)
@@ -1873,12 +1910,20 @@ static void obj_tick(void)
         test = getenv("D2_OBJ_TEST") && atoi(getenv("D2_OBJ_TEST")) >= 2;
     if (test)
         obj_selftest();
+    obj_floor_traps_tick();
     for (int i = 0; i < OBJ_EVENTS; i++) {
         ObjEvent *e = &s_oev[i];
         if (e->kind == OE_NONE || --e->ticks > 0)
             continue;
         if (e->kind == OE_TRAP) {
             obj_trap_fire(e);
+            e->kind = OE_NONE;
+        } else if (e->kind == OE_FLOOR_TRAP) {
+            const ObjRow *o = units_object_row(e->unit) == e->row ? obj_row(e->unit) : NULL;
+            if (o && units_object_cur_mode(e->unit) == 1)
+                for (int k = 0; k < s_num_players; k++)
+                    if (obj_on_floor_trap(&s_pl[k], e->x, e->y, o))
+                        obj_hurt_player(&s_pl[k], o->dmg, ELEM_NONE);
             e->kind = OE_NONE;
         } else if (e->kind == OE_STASH) {
             if (units_object_row(e->unit) == e->row)
@@ -1915,21 +1960,11 @@ static void obj_tick(void)
                     units_object_mode(e->unit, "s1", "s2");
                 e->kind = OE_NONE;
             }
-        } else if (e->kind == OE_FIRE) { /* sub_6FC74D10: quema a los que están a Parm0 + 1 cada 15 a 50 cuadros */
-            int alive = units_object_row(e->unit) == e->row;
-            for (int k = 0; alive && k < s_num_players; k++) {
-                float dx = s_pl[k].x - e->x, dy = s_pl[k].y - e->y;
-                if (dx * dx + dy * dy <= (float)(e->arg * e->arg))
-                    obj_hurt_player(&s_pl[k], 100, ELEM_FIRE);
-            }
-            int wait = 15 + (int)(rnd() % 35);
-            e->life -= wait;
-            e->ticks = wait;
-            if (e->life <= 0 || !alive) {
-                if (alive)
-                    units_remove(e->unit);
-                e->kind = OE_NONE;
-            }
+        } else if (e->kind == OE_FIRE) {
+            /* The chest spawns a fire object. Its operation does not apply damage. */
+            if (units_object_row(e->unit) == e->row)
+                units_remove(e->unit);
+            e->kind = OE_NONE;
         }
     }
     if (s_ticks % TICK_RATE)

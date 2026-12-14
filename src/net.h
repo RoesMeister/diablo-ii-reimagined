@@ -19,7 +19,12 @@
 enum { NET_OFF, NET_HOST, NET_CLIENT };
 
 /* Lo que manda el anfitrión al empezar: igual en todas las máquinas */
+typedef struct GameplaySettings {
+    int walk_pct, run_pct, no_stamina, identification, god_mode, unlimited_mana, durability, scroll_stacks, death_penalties, potion_match_tier;
+} GameplaySettings;
+
 typedef struct NetStart {
+    GameplaySettings gameplay;
     uint32_t  seed;     /* el mundo y el azar de todo */
     long long epoch;    /* el reloj de la partida (las zonas de terror) */
     int       diff, mode, terror, delay;
@@ -47,7 +52,7 @@ void net_poll(void);   /* acepta, lee y manda lo pendiente, sin bloquear */
 int  net_role(void);   /* NET_OFF, NET_HOST o NET_CLIENT */
 /* Los jugadores que hay hasta ahora (el anfitrión: los que se unieron; los otros: los que avisó) */
 int  net_lobby(int *cls, int *level, int *owner, int *diffmax, int max); /* (diffmax: la más alta abierta; NULL = no) */
-int  net_start(int diff, int mode, int terror, uint32_t seed, long long epoch); /* el anfitrión: a jugar */
+int  net_start(int diff, int mode, int terror, uint32_t seed, long long epoch, GameplaySettings gameplay); /* el anfitrión: a jugar */
 const NetStart *net_started(void); /* NULL hasta que llega START */
 void net_send_input(uint32_t tick, const PlayerInput *in, int n); /* los de esta máquina para ese tick */
 int  net_frame(uint32_t tick, PlayerInput *all);                  /* 1 = ya están los de todos para ese tick */

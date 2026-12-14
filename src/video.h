@@ -5,11 +5,17 @@
 
 /* Resolución de Lord of Destruction. Todo se dibuja en un framebuffer de
    8 bits con paleta, igual que el juego original: es barato para la Pi 3B. */
-#define SCREEN_W 800
-#define SCREEN_H 600
+#define SCREEN_BASE_W 800
+#define SCREEN_MAX_W 1064
+#define SCREEN_BASE_H 600
+#define SCREEN_MAX_H 1200
+extern int g_screen_width;
+extern int g_screen_height;
+#define SCREEN_W g_screen_width
+#define SCREEN_H g_screen_height
 
 typedef struct {
-    uint8_t  px[SCREEN_W * SCREEN_H];
+    uint8_t  px[SCREEN_MAX_W * SCREEN_MAX_H];
     uint32_t pal[256]; /* ARGB8888 */
 } Framebuffer;
 
@@ -18,7 +24,7 @@ extern Framebuffer g_fb;
 /* Colores con nombre para la interfaz y los gráficos provisorios: 16 rampas
    de 16 tonos. Con la paleta de Diablo II cada uno se traduce al índice más
    parecido, así el mismo código sirve con las dos paletas. */
-enum { R_GRAY, R_GRASS, R_DIRT, R_STONE, R_WOOD, R_SKIN, R_RED, R_BLUE, R_GOLD, R_CLOTH };
+enum { R_GRAY, R_GRASS, R_DIRT, R_STONE, R_WOOD, R_SKIN, R_RED, R_BLUE, R_GOLD, R_CLOTH, R_BUTTON_GREEN, R_BUTTON_RED, R_BUTTON_BLUE, R_BUTTON_YELLOW, R_PARTY_PURPLE, R_PARTY_CYAN };
 extern uint8_t g_col[256];
 #define COL(r, s) (g_col[(r) * 16 + (s)])
 
@@ -35,7 +41,7 @@ extern uint8_t  g_text_shift[TEXT_COLORS][256];
 /* Mezclas de pal.pl2: g_blend[modo][sprite * 256 + fondo]. Los efectos de luz
    (explosiones, flechas de fuego) se suman al fondo; los paneles a medias
    dejan ver el juego. */
-enum { BLEND_25, BLEND_50, BLEND_75, BLEND_ADD, BLEND_MUL, BLEND_COUNT };
+enum { BLEND_25, BLEND_50, BLEND_75, BLEND_ADD, BLEND_MUL, BLEND_12, BLEND_COUNT };
 extern uint8_t *g_blend[BLEND_COUNT];
 extern uint32_t g_text_rgb[TEXT_COLORS];
 
@@ -43,12 +49,21 @@ int  video_init(int headless, int fullscreen, int scale);
 void video_shutdown(void);
 int  video_has_vsync(void);
 void video_present(void);
+void video_set_graphics(int scanlines, int curvature, int fill, int brightness, int color_filter);
 double video_upload_ms(void); /* cuánto tardó la última subida del cuadro a la GPU */
 void video_set_565(int on);    /* textura de 16 bits (más rápida en la Pi) o de 32 */
 int  video_is_565(void);
 int  video_save_bmp(const char *path);
 void video_grab_argb(uint32_t *dst); /* el cuadro de ahora en ARGB (para grabar un video) */
+enum { RECORD_IDLE, RECORD_ACTIVE, RECORD_FINISHING, RECORD_SAVED, RECORD_LIMIT, RECORD_SLOW, RECORD_FAILED };
+int  video_record_status(void);
+int  video_record_start(void);
+void video_record_stop(void);
+void video_record_frame(void);
+void video_record_shutdown(void);
 void video_toggle_fullscreen(void);  /* F11 o Alt+Enter */
+
+int video_loading_frame(const uint8_t *pixels, int width, int height, const uint32_t *palette);
 
 /* Cinemáticas: una textura YUV 4:2:0 de w x h que se dibuja en toda la
    ventana sin deformarse (video_movie_frame con y en NULL redibuja el
@@ -56,6 +71,7 @@ void video_toggle_fullscreen(void);  /* F11 o Alt+Enter */
 int  video_movie_begin(int w, int h);
 void video_movie_frame(const uint8_t *y, int ys, const uint8_t *u, int us, const uint8_t *v, int vs);
 void video_movie_end(void);
+void video_movie_hint(const char *text);
 void video_movie_shot(const char *path); /* guarda el próximo cuadro como BMP (D2_CINEMA_SHOT) */
 
 void pal_init_placeholder(void);
@@ -88,8 +104,11 @@ void fb_shade_rect(int x, int y, int w, int h, int level); /* oscurece (fondos d
    jugadores y lo que alumbra (proyectiles con Light, efectos con Radius).
    Solo afecta las filas 0..max_y. */
 void fb_light_mask(const int *lx, const int *ly, const int *lr, int n, int max_y);
+enum { FB_FIRELIGHT_MAX = 8 };
+const uint8_t *fb_firelight_palette(int intensity);
 /* Al empezar cada cuadro: sin oscuridad pendiente (se aplica al convertirlo) */
 void fb_frame_begin(void);
+void fb_copy_view(uint8_t *dst, int pitch, int x, int w, int h);
 
 /* Una capa del tamaño de la pantalla que se guarda entre cuadros (el piso del
    mapa): al moverse la cámara solo se dibuja lo que entra. wx, wy: el píxel
@@ -100,7 +119,7 @@ void fb_frame_begin(void);
    cambió) la dibuja entera. */
 typedef struct {
     uint8_t *px; /* de a pedazos: el píxel del mundo (wx, wy) va en (wx mod ancho, wy mod alto) */
-    int      valid, wx, wy;
+    int      valid, wx, wy, width, height;
 } FbLayer;
 void fb_layer_update(FbLayer *l, int wx, int wy, int redraw, void (*draw)(void *ctx), void *ctx);
 /* Banco de pruebas: convierte el cuadro (con su oscuridad) como para la GPU; ms */
@@ -125,6 +144,7 @@ void fb_blit_shade(const uint8_t *px, int w, int h, int x, int y, int level);
 /* Dibujo achicado o agrandado a dw x dh; con level < LIGHT_LEVELS - 1 sale
    oscurecido con esa tabla de luz (íconos que todavía no se pueden usar) */
 void fb_blit_scaled(const uint8_t *px, int w, int h, int x, int y, int dw, int dh, int level);
+void fb_blit_scaled_region(const uint8_t *px, int stride, int w, int h, int x, int y, int dw, int dh, int level);
 /* Escalado a size x size y girado `angle` radianes en el plano, centrado en (cx, cy) */
 void fb_blit_rotated(const uint8_t *px, int w, int h, int cx, int cy, int size, float angle);
 void fb_blit_blend(const uint8_t *px, int w, int h, int x, int y, int mode); /* BLEND_* */

@@ -633,13 +633,13 @@ static void demo_buttons(int i)
             want[b] = BTN_EMPTY;
         /* B e Y los cambia en cada golpe según la situación (demo_button):
            acá solo se ponen si están vacíos o tienen algo que ya no sirve */
-        if ((b == 1 || b == 3) && p->buttons[b] != BTN_EMPTY &&
-            (p->buttons[b] < 0 || (p->skill_lvl[p->buttons[b]] > 0 && weapon_allows(p, skills_get(p->cls, p->buttons[b])))))
+        if ((b == 1 || b == 3) && p->buttons[p->skill_set][b] != BTN_EMPTY &&
+            (p->buttons[p->skill_set][b] < 0 || (p->skill_lvl[p->buttons[p->skill_set][b]] > 0 && weapon_allows(p, skills_get(p->cls, p->buttons[p->skill_set][b])))))
             continue;
-        if (p->buttons[b] != want[b]) {
-            p->buttons[b] = want[b];
+        if (p->buttons[p->skill_set][b] != want[b]) {
+            p->buttons[p->skill_set][b] = want[b];
             if (want[b] != BTN_EMPTY)
-                printf("  demo J%d pone en %s: %s\n", i + 1, k_button_names[b], button_skill_name(p, p->buttons[b]));
+                printf("  demo J%d pone en %s: %s\n", i + 1, input_mapping_name(b), button_skill_name(p, p->buttons[p->skill_set][b]));
         }
     }
 }
@@ -647,7 +647,7 @@ static void demo_buttons(int i)
 /* ¿Puede usar ahora lo que tiene en ese botón? */
 static int demo_can_use(const Player *p, int b)
 {
-    int what = p->buttons[b];
+    int what = p->buttons[p->skill_set][b];
     if (what == BTN_THROW)
         return items_can_throw(p->equip[SLOT_WEAPON].type) && p->equip[SLOT_WEAPON].amount > 2;
     if (what < 0)
@@ -681,8 +681,8 @@ static int demo_skill(const Player *p, const char *key, int reserve)
 /* Pone esa habilidad en el botón, como el jugador en la página Botones */
 static void demo_assign(int i, int b, int skill)
 {
-    if (skill != BTN_EMPTY && s_pl[i].buttons[b] != skill)
-        s_pl[i].buttons[b] = skill;
+    if (skill != BTN_EMPTY && s_pl[i].buttons[s_pl[i].skill_set][b] != skill)
+        s_pl[i].buttons[s_pl[i].skill_set][b] = skill;
 }
 
 /* El Nigromante: ¿le entra uno más de esa invocación? (petmax) */
@@ -1341,11 +1341,11 @@ static int demo_button(int i, int target, float d)
     int ids[16], near = units_enemies_near(p->x, p->y, 6.0f, ids, 16);
     int boss = target >= 0 && units_is_unique(target);
     int b = -1;
-    if (p->buttons[2] >= 0 && s_ticks >= br->cry_at && demo_can_use(p, 2)) {
-        int kind = skills_get(p->cls, p->buttons[2])->kind;
+    if (p->buttons[p->skill_set][2] >= 0 && s_ticks >= br->cry_at && demo_can_use(p, 2)) {
+        int kind = skills_get(p->cls, p->buttons[p->skill_set][2])->kind;
         int armor = kind == SK_FROZEN_ARMOR || kind == SK_SHIVER_ARMOR || kind == SK_CHILLING_ARMOR;
-        int aura = skills_get(p->cls, p->buttons[2])->aura;
-        if (aura ? p->aura < 0 || (!s_demo_all && p->aura != p->buttons[2])
+        int aura = skills_get(p->cls, p->buttons[p->skill_set][2])->aura;
+        if (aura ? p->aura < 0 || (!s_demo_all && p->aura != p->buttons[p->skill_set][2])
                  : kind == SK_SHOUT ? p->shout_ticks == 0 : armor ? p->armor_ticks == 0
                  : kind == SK_BONE_ARMOR ? p->bone_armor <= 0 : kind == SK_QUICKNESS ? p->quick_ticks <= 0
                  : kind == SK_CYCLONE_ARMOR ? p->cyclone <= 0
@@ -1369,8 +1369,8 @@ static int demo_button(int i, int target, float d)
                                               d < 7.0f))) {
         /* La de pegar (la Hechicera y el Nigromante, de lejos), guardando maná para el grito */
         int reserve = 0;
-        if (p->buttons[2] >= 0)
-            reserve = skill_mana(skills_get(p->cls, p->buttons[2]), p->skill_lvl[p->buttons[2]]);
+        if (p->buttons[p->skill_set][2] >= 0)
+            reserve = skill_mana(skills_get(p->cls, p->buttons[p->skill_set][2]), p->skill_lvl[p->buttons[p->skill_set][2]]);
         int sg = p->cls == 7 ? skills_find(p->cls, "Summon Goatman") : -1;
         if (sg >= 0 && p->skill_lvl[sg] > 0 && demo_war_room(p, "Summon Goatman")) /* el Brujo junta maná para su demonio */
             reserve += skill_mana(skills_get(p->cls, sg), p->skill_lvl[sg]);
@@ -1412,12 +1412,12 @@ static void demo_press(int i, PlayerInput *in, int b)
         return;
     }
     in->button[b] = 1;
-    int s = s_pl[i].buttons[b];
+    int s = s_pl[i].buttons[s_pl[i].skill_set][b];
     if (s >= 0 && s_pl[i].state == PS_NORMAL) {
         DemoBrain *br = &s_brain[i];
         if (br->uses[s]++ == 0)
             printf("  demo J%d usa %s por primera vez (en %s)\n", i + 1, skills_get(s_pl[i].cls, s)->name,
-                   k_button_names[b]);
+                   input_mapping_name(b));
         /* La de la rotación: una vez más (la de apoyo, ya está: pasa a la siguiente en un rato) */
         if (s_demo_all && b == 1 && br->show_count > 0 && s == br->show_list[br->show_cur]) {
             br->show_presses++;
@@ -1579,7 +1579,7 @@ static void demo_shop(int i)
     /* Pociones: el cinturón lleno (una de maná si usa habilidades) y dos de
        repuesto. Las de maná que levantó de más (en el cinturón y en la
        mochila) se venden: si no, el cinturón queda lleno de maná */
-    int uses_mana = p->buttons[1] >= 0 || p->buttons[2] >= 0 || p->buttons[3] >= 0, mana_kept = 0;
+    int uses_mana = p->buttons[p->skill_set][1] >= 0 || p->buttons[p->skill_set][2] >= 0 || p->buttons[p->skill_set][3] >= 0, mana_kept = 0;
     for (int k = 0; k < BELT_SLOTS; k++) {
         const ItemType *t = p->belt[k].type;
         if (!t || t->heal_life || t->heal_pct || !t->heal_mana)

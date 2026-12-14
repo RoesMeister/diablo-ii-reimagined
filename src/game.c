@@ -27,6 +27,7 @@
 #include <SDL.h>
 
 #include <ctype.h>
+#include <errno.h>
 #include <math.h>
 #include "dmath.h" /* (sinf, atan2f... iguales en todas las máquinas: la red) */
 #include <stdio.h>
@@ -42,8 +43,8 @@
 /* Caminar a 5 subtiles por segundo equivale a la WalkVelocity 6 de
    charstats.txt; correr se escala igual (RunVelocity 9 = 1,5 veces). */
 #define SPEED_PER_VELOCITY (5.0f / 6.0f)
-#define WALK_BONUS         1.10f /* más ágil que el original: caminando un 10% más rápido */
-#define RUN_BONUS          1.20f /* y corriendo un 20% */
+#define WALK_BONUS         1.0f
+#define RUN_BONUS          1.0f
 #define RUN_ANIM_PACE      0.75f /* las piernas al correr, un 25% más lentas (si no, parece un error) */
 #define PLAYER_RADIUS      0.3f
 #define PI_F               3.14159265f
@@ -56,7 +57,6 @@
 /* Pantalla partida: cada jugador queda a esta fracción del camino entre el
    centro y el borde de la pantalla, en la dirección del otro jugador. */
 #define SPLIT_FACTOR 0.5f
-#define SPLIT_TILT   0.698f /* lo más que se inclina la línea de la pantalla partida desde la vertical (40°) */
 
 #define MELEE_RANGE       2.2f  /* distancia (subtiles) para elegir a quién pegar */
 #define RESPAWN_SECONDS   3     /* después de morir, se reaparece en el pueblo */
@@ -74,6 +74,13 @@ enum { ATK_MELEE, ATK_SHOOT, ATK_THROW };
 
 /* PS_CAST: lanzando una habilidad que no es un ataque (gritos, Percepción...) */
 enum { PS_NORMAL, PS_ATTACK, PS_HIT, PS_CAST, PS_DYING, PS_DEAD };
+enum { DEATH_GOLD = 1, DEATH_GEAR = 2, DEATH_XP = 4, DEATH_ALL = 7, DEATH_CORPSES = 16 };
+typedef struct {
+    Item gear[SLOT_COUNT + 2];
+    float x, y;
+    uint32_t xp;
+    int used, act, weapon_set, sector;
+} DeathCorpse;
 
 /* Las formas del Druida */
 enum { FORM_NONE, FORM_WOLF, FORM_BEAR };
@@ -87,8 +94,7 @@ enum { FORM_NONE, FORM_WOLF, FORM_BEAR };
 
 /* Casilleros de los botones A, B, X e Y: una habilidad, el ataque normal o nada */
 #define NUM_BUTTONS 4
-enum { BTN_THROW = -3, BTN_EMPTY = -2, BTN_ATTACK = -1 };
-static const char *const k_button_names[NUM_BUTTONS] = { "A", "B", "X", "Y" };
+enum { BTN_PORTAL = -4, BTN_THROW = -3, BTN_EMPTY = -2, BTN_ATTACK = -1 };
 
 typedef struct {
     const char *token;
@@ -107,7 +113,8 @@ typedef struct {
     float       stamina_per_level;
     float       mana_regen;       /* segundos en llenar el maná */
     uint32_t    exp_next[100];    /* experiencia total para pasar del nivel N al N+1 (sin signo: el 99 pide 3.520 millones) */
-    const char *start_items[3];   /* equipo inicial, como en el original */
+    const char *start_items[2];   /* arma y escudo iniciales */
+    int start_skill_id;
     const char *code;             /* "bar": la columna de clase de itemtypes.txt */
     const char *abbr;             /* "Bar": en los textos de los NPC ("CharsiIntroBarGossip1") */
     const char *voice;            /* "barbarian": sus sonidos ("barbarian_needmana_1") */
@@ -138,17 +145,17 @@ typedef struct {
 #define BAG_W       10
 #define BAG_H       4
 #define BAG_MAX     40
-/* El cofre (pedido del usuario): pestañas de 10x6 en el lugar del equipo,
-   como el cubo (así entra también con dos jugadores). Una por cada acto al
-   que se llegó y las que se compran: la primera STASH_PRICE y cada una el
-   triple que la anterior. */
+/* The stash keeps the original character tabs and adds separate shared pages. */
 #define STASH_W       10
 #define STASH_H       6
 #define STASH_CELLS   (STASH_W * STASH_H)
 #define STASH_ACTS    5  /* una por acto */
 #define STASH_BUY_MAX 5  /* y hasta 5 compradas */
 #define STASH_TABS    (STASH_ACTS + STASH_BUY_MAX)
-#define STASH_PRICE   50000
+#define STASH_PRICE   0
+#define SHARED_PAGES  3
+#define STASH_SHARED0 STASH_TABS
+#define STASH_LABELS  (STASH_SHARED0 + SHARED_PAGES)
 #define BELT_SLOTS  4  /* sin cinturón equipado: una fila de 4 */
 #define GAMBLE_ITEMS 14 /* lo que hay para apostar (D2GAME_STORES_FillGamble) */
 #define DIFF_RAW    4096 /* lo de otra dificultad en la partida guardada (las líneas tal cual) */
@@ -202,6 +209,7 @@ typedef struct {
     int     mode;
     int     anim_acc;       /* avance de la animación en 1/256 de cuadro */
     int     cls;
+    char    name[CHARACTER_NAME_MAX + 1];
     int     slot;           /* partida guardada (1..6), 0 = ninguna */
     uint8_t label;          /* rampa de color del cartel "J1" / "J2" */
 
@@ -214,6 +222,7 @@ typedef struct {
     int     hp_extra;           /* vida de recompensas de versiones viejas */
     int     stat_sel;           /* atributo marcado en el panel del personaje */
     int     bonus[STAT_COUNT];  /* suma de las propiedades mágicas del equipo puesto, los conjuntos y los talismanes */
+    uint8_t item_grants_skill[MAX_CLASS_SKILLS]; /* bonificación directa, usable sin puntos */
     int8_t  item_sk[MAX_CLASS_SKILLS]; /* + a cada habilidad por los objetos (todas, de la clase, de la solapa...) */
     int     lvl_ac_pct, lvl_dmg_pct;   /* % de defensa y de daño que suben con el nivel */
     int     stats_dirty;               /* entró o salió un talismán de la mochila: recalcular */
@@ -238,7 +247,12 @@ typedef struct {
     int     frozen_ticks;   /* congelado (el toque frío de Diablo): ni se mueve ni ataca */
     int     drain_ticks, drain_lvl; /* el abrazo de los Gropers (fingermagecurse): menos regeneración de maná */
     int     thaw_ticks;     /* poción de deshielo: el frío hace la mitad */
-    int     map_open;       /* el automapa a la vista */
+    int     map_open;       /* 0: apagado, 1: grande, 2: esquina */
+    uint32_t ground_labels_resume;
+    int     net_departed;
+    int     net_previous_act;
+    int     ground_choice;  /* índice + 1; cero conserva la selección automática */
+    uint32_t ground_choice_serial;
     float   poison_rate, poison_acc;
     int     dead_ticks;
     int     gold_lost;      /* el oro que perdió al morir (se avisa al reaparecer) */
@@ -246,11 +260,20 @@ typedef struct {
 
     /* Objetos */
     Item    equip[SLOT_COUNT];
+    DeathCorpse corpses[DEATH_CORPSES];
+    Item    alternate_hands[2];
+    int     weapon_set, compare_secondary, compare_offhand;
+    int     stash_cursor, backpack_cursor;
     Item    bag[BAG_MAX];
     uint8_t bag_x[BAG_MAX], bag_y[BAG_MAX]; /* casilla de arriba a la izquierda de cada objeto */
     int     bag_count;
     Item    held;                   /* objeto levantado en el inventario (en la mano) */
     Item    belt[BELT_SLOTS];
+    Item    belt_under[BELT_SLOTS][3];
+    uint8_t belt_under_count[BELT_SLOTS];
+    const ItemType *belt_seed[BELT_SLOTS];
+    int belt_refill_ticks[BELT_SLOTS];
+    int belt_peace_ticks;
     Item    cube[CUBE_W * CUBE_H];  /* lo que hay en el Cubo Horádrico (una grilla como la mochila) */
     uint8_t cube_x[CUBE_W * CUBE_H], cube_y[CUBE_W * CUBE_H];
     int     cube_count;
@@ -260,6 +283,8 @@ typedef struct {
     Item    stash[STASH_TABS][STASH_CELLS];
     uint8_t stash_x[STASH_TABS][STASH_CELLS], stash_y[STASH_TABS][STASH_CELLS];
     int     stash_count[STASH_TABS];
+    char stash_names[STASH_TABS][19], stash_name_draft[19];
+    int stash_name_tab, stash_name_key, stash_icons[STASH_TABS], stash_icon_draft, stash_icon_cursor, stash_icon_picker;
     int     stash_bought;           /* pestañas compradas */
     int     stash_gold;
     int     stash_open, stash_tab;  /* abierto en el inventario (en lugar del equipo) y la pestaña que se ve */
@@ -275,13 +300,15 @@ typedef struct {
     int     inv_open;
     int     inv_sel;                /* objeto elegido en el inventario */
     int     dialog_npc;             /* NPC con el que habla (-1 = ninguno) */
-    int     dialog_sel;
+    int     dialog_sel, repair_open, repair_sel, repair_confirm;
     int     shop_open, shop_tab, shop_sel; /* tienda: la solapa de la mercadería (armaduras, armas, varios) y lo elegido */
     int     shop_selling;                  /* vendiendo: el cursor está en la mochila del inventario (inv_sel) */
     int     gambling;                       /* la tienda es la apuesta (Gheed, Elzix) */
-    Item    gamble[GAMBLE_ITEMS];           /* lo que hay para apostar (ya tirado: se ve como el objeto base) */
+    Item    gamble[GAMBLE_ITEMS];           /* ofertas visibles, sin propiedades reveladas */
+    Item    gamble_result[GAMBLE_ITEMS];
     int     gamble_count;
     const char *talk_text;          /* lo que dice el NPC (los textos del juego, vo.json) */
+    int     talk_scroll_line, talk_scroll_dir, talk_scroll_wait;
     int     talk_ticks;             /* desde que empezó a hablar: el texto se va desplazando */
     int     talk_voice;             /* cuánto dura la voz de lo que dice (ticks), 0 = sin voz */
     int     said;                   /* frases que ya dijo en esta partida (al entrar a la cueva...) */
@@ -332,6 +359,7 @@ typedef struct {
     int     qlog_act, qlog_sel; /* el registro de misiones del panel: acto (0 = elegir al abrirlo) y misión */
     uint32_t qlog_anim;          /* s_anim_ticks al abrirlo (para el fuego de las recién cumplidas) */
     int     imbue_open, imbue_sel;  /* lista de Charsi para imbuir */
+    int     reading_line;
     const char *reading;            /* texto del tomo que está leyendo (NULL = nada) */
 
     /* Mercenaria */
@@ -350,7 +378,12 @@ typedef struct {
     /* Habilidades */
     int     skill_lvl[MAX_CLASS_SKILLS];
     int     skill_points;
-    int     buttons[NUM_BUTTONS];   /* qué tira cada botón (BTN_* o una habilidad) */
+    int     buttons[2][NUM_BUTTONS];
+    int     skill_set;
+    int     skill_switch_toggle;
+    int     always_run;
+    int     controller_map[INPUT_MAPPING_COUNT];
+    int     controller_xbox;
     int     inv_page;               /* panel: 0 = inventario, 1 = árbol de habilidades */
     int     tree_sel;               /* habilidad marcada en el árbol */
     int     tree_page;              /* solapa del árbol que se ve (1..3) */
@@ -362,8 +395,8 @@ typedef struct {
     /* Pasivas, recalculadas con el equipo (algunas dependen del arma) */
     int     sk_dmg_pct, sk_ar_pct, sk_crit, sk_def_pct, sk_stam_pct, sk_dodge;
     int     sk_avoid, sk_evade, sk_pierce, sk_speed; /* Evitar, Evadir, Perforar, Aumentar velocidad */
-    int     sk_throw_ar, sk_throw_dmg, sk_throw_crit; /* Dominio de armas arrojadizas (al lanzar) */
-    int     resist[3];              /* fuego, frío y rayo (Resistencia natural) */
+    int     sk_throw_ar, sk_throw_dmg, sk_throw_crit, sk_throw_keep; /* Dominio de armas arrojadizas (al lanzar) */
+    int     resist[4];              /* fuego, frío, rayo y veneno (Resistencia natural) */
     /* Habilidades en curso: la secuencia del original que está jugando
        (sequences.h; NULL = la animación normal del modo) */
     const SeqFrame *seq;
@@ -389,8 +422,8 @@ typedef struct {
     float   cast_x, cast_y;         /* adónde va el hechizo: el monstruo o adelante */
     int     armor_kind, armor_ticks, armor_pct, armor_skill; /* la armadura de hielo puesta */
     int     es_ticks, es_skill;     /* Escudo de energía */
-    int     enchant_ticks, enchant_min, enchant_max; /* Encantar: fuego en los golpes */
-    int     blaze_ticks, blaze_skill; /* Llamarada */
+    int     enchant_ticks, enchant_min, enchant_max, enchant_ar; /* Encantar: fuego en los golpes */
+    int     blaze_ticks, blaze_skill, blaze_speed; /* Llamarada */
     float   blaze_x, blaze_y;
     int     storm_ticks, storm_skill, storm_next; /* Tormenta */
     int     inferno_ticks, inferno_skill; /* Infierno: ticks de llamas que quedan */
@@ -423,7 +456,8 @@ typedef struct {
     int     prg_ar;                 /* % de puntería que suman las cargas */
     int     kicks_left, fury_left;  /* Talón del dragón: patadas que quedan; Furia de cuchillas: las que tira */
     int     quick_ticks, quick_speed, quick_ias; /* Rapidez */
-    int     fade_ticks, fade_res;   /* Desvanecerse */
+    int     fade_ticks, fade_res, fade_pdr, fade_curse; /* Desvanecerse */
+    int     cloak_ticks, cloak_def; /* Cloak of Shadows: caster defense bonus */
     int     venom_ticks, venom_lo, venom_hi, venom_len; /* Veneno */
     int     bshield_ticks, bshield_next, bshield_skill; /* Escudo de cuchillas */
     int     sk_wblock;              /* Bloqueo con armas (pasiva, con dos garras) */
@@ -469,21 +503,25 @@ typedef struct {
     int     held_mask, last_button;          /* los botones mantenidos ahora y el último que usó (para canalizar) */
     int     skill_cd[MAX_CLASS_SKILLS];      /* lo que falta para poder usar cada una otra vez (localdelay) */
     int     global_cd;                       /* lo que falta para las que tienen globaldelay */
+    uint32_t approach_until, loot_walk_until, loot_walk_serial;
+    int loot_walk_slot;
+    int     approach_button;
     int     repeat_mask, repeat_wait;        /* botones mantenidos que repiten su habilidad; el próximo reintento */
     CharAnim anim[MODE_COUNT];      /* animaciones con el equipo que lleva puesto (para dibujarlo: se cargan en otro hilo) */
     char    look_key[64];           /* para no recargarlas si el aspecto no cambió */
     char    look_want[64];          /* el aspecto del equipo actual (se carga en otro hilo) */
     CharAnim meta[MODE_COUNT];      /* las del equipo actual, solo lo de la lógica (COF: cuadros, velocidad, golpe): enseguida */
     char    meta_key[64];
-    int     warp_lock;              /* recién saltó de nivel: espera a que salga del salto de llegada */
-    int     lock_from, lock_to;     /* ese salto (zonas) */
+    uint8_t message_color;
     char    message[80];            /* avisos cortos ("Inventario lleno", lo que dice un santuario) */
     int     message_ticks;
+    const char *subtitle;
+    int     subtitle_ticks;
     int     step_frame;             /* último cuadro de la caminata en que sonó un paso */
     uint32_t last_block;            /* tick del último bloqueo (la animación no se repite antes de 15 cuadros) */
 } Player;
 
-enum { DRAW_WALL, DRAW_PLAYER, DRAW_UNIT, DRAW_ITEM, DRAW_MISSILE, DRAW_DECOY };
+enum { DRAW_WALL, DRAW_PLAYER, DRAW_UNIT, DRAW_ITEM, DRAW_MISSILE, DRAW_DECOY, DRAW_CORPSE };
 
 /* Atributos que se reparten con los puntos de cada nivel */
 enum { ATTR_STR, ATTR_DEX, ATTR_VIT, ATTR_ENE };
@@ -506,13 +544,13 @@ enum { PAGE_INVENTORY, PAGE_SKILLS, PAGE_BUTTONS, PAGE_STATS, PAGE_MERC, PAGE_QU
 #define INV_TRANSMUTE (INV_CUBE0 + CUBE_W * CUBE_H) /* el botón Transmutar */
 #define INV_STASH0  (INV_TRANSMUTE + 1)        /* las casillas del cofre abierto */
 #define INV_STAB0   (INV_STASH0 + STASH_CELLS) /* sus pestañas (y la de comprar otra) */
-#define INV_GOLD_IN (INV_STAB0 + STASH_TABS)   /* guardar el oro */
+#define INV_GOLD_IN (INV_STAB0 + STASH_LABELS)   /* guardar el oro */
 #define INV_GOLD_OUT (INV_GOLD_IN + 1)         /* sacarlo */
 #define INV_ENTRIES (INV_GOLD_OUT + 1)
 #define CUBE_X      119 /* la grilla del cubo en el panel, donde va el equipo */
 #define CUBE_Y      52
 #define STASH_GX    19  /* la grilla del cofre, debajo de sus pestañas */
-#define STASH_GY    34
+#define STASH_GY    60
 
 /* Solapas de la tienda, como el original (armaduras, armas, varios); la
    cuarta, Vender, pasa el cursor a la mochila del inventario */
@@ -542,26 +580,26 @@ static AnimData  s_animdata;
 static CharClass s_classes[NUM_CLASSES] = {
     /* Equipo inicial del original (charstats.txt): hacha de mano y broquel,
        jabalina y broquel, bastón corto */
-    { .token = "ba", .name = "Barbarian", .start_items = { "hax", "buc", "hp1" }, .code = "bar", .abbr = "Bar",
+    { .token = "ba", .name = "Barbarian", .start_items = { "hax", "buc" }, .code = "bar", .abbr = "Bar",
       .voice = "barbarian", .title = "Bárbaro", .tree = "spells/skltree_b_back" },
-    { .token = "am", .name = "Amazon", .start_items = { "jav", "buc", "hp1" }, .code = "ama", .abbr = "Ama",
+    { .token = "am", .name = "Amazon", .start_items = { "jav", "buc" }, .code = "ama", .abbr = "Ama",
       .voice = "amazon", .title = "Amazona", .tree = "spells/skltree_a_back", .light = 1 },
-    { .token = "so", .name = "Sorceress", .start_items = { "sst", "hp1", NULL }, .code = "sor", .abbr = "Sor",
+    { .token = "so", .name = "Sorceress", .start_items = { "sst", NULL }, .code = "sor", .abbr = "Sor",
       .voice = "sorceress", .title = "Hechicera", .tree = "spells/skltree_s_back", .light = 1 },
     /* El Paladín: espada corta y broquel */
-    { .token = "pa", .name = "Paladin", .start_items = { "ssd", "buc", "hp1" }, .code = "pal", .abbr = "Pal",
+    { .token = "pa", .name = "Paladin", .start_items = { "ssd", "buc" }, .code = "pal", .abbr = "Pal",
       .voice = "paladin", .title = "Paladín", .tree = "spells/skltree_p_back" },
     /* El Nigromante: varita */
-    { .token = "ne", .name = "Necromancer", .start_items = { "wnd", "hp1", NULL }, .code = "nec", .abbr = "Nec",
+    { .token = "ne", .name = "Necromancer", .start_items = { "wnd", NULL }, .code = "nec", .abbr = "Nec",
       .voice = "necromancer", .title = "Nigromante", .tree = "spells/skltree_n_back" },
     /* La Asesina: katar y broquel */
-    { .token = "ai", .name = "Assassin", .start_items = { "ktr", "buc", "hp1" }, .code = "ass", .abbr = "Ass",
+    { .token = "ai", .name = "Assassin", .start_items = { "ktr", "buc" }, .code = "ass", .abbr = "Ass",
       .voice = "assassin", .title = "Asesina", .tree = "spells/skltree_i_back", .light = 1 },
     /* El Druida: garrote y broquel */
-    { .token = "dz", .name = "Druid", .start_items = { "clb", "buc", "hp1" }, .code = "dru", .abbr = "Dru",
+    { .token = "dz", .name = "Druid", .start_items = { "clb", "buc" }, .code = "dru", .abbr = "Dru",
       .voice = "druid", .title = "Druida", .tree = "spells/skltree_d_back" },
     /* El Brujo (D2R): daga y un libro viejo (su "escudo", los grimorios) */
-    { .token = "wk", .name = "Warlock", .start_items = { "dgr", "wa1", "hp1" }, .code = "war", .abbr = "War",
+    { .token = "wk", .name = "Warlock", .start_items = { "dgr", NULL }, .code = "war", .abbr = "War",
       .voice = "warlock", .title = "Brujo", .tree = "spells/skltree_w_back" },
 };
 static Player    s_pl[MAX_PLAYERS];
@@ -581,6 +619,8 @@ static uint32_t  s_ticks;
 static int       s_debug;
 static int       s_one_hit; /* D2_ONEHIT: cada golpe de un jugador mata (pruebas) */
 static int       s_god;     /* D2_GOD: los jugadores no reciben daño (pruebas); 2 = sí, pero no mueren */
+static int s_test_god, s_unlimited_mana, s_net_host, s_pending_gameplay;
+static int s_item_durability = 1;
 static int       s_god_saves[MAX_PLAYERS]; /* con s_god 2: veces que la vida no bajó de 1 */
 static float     s_start_x, s_start_y; /* donde arrancan los jugadores */
 static float     s_town_x, s_town_y;   /* donde reaparecen al morir: la fogata */
@@ -673,14 +713,107 @@ static const char *const k_wp_objects[] = { "WaypointOutsideAct1", "WaypointInsi
 #define TALK_LINE_TICKS (TICK_RATE * 5 / 2)
 
 /* Pausa: el menú de Start (volver al juego, volumen, guardar y salir) */
-enum { PAUSE_RESUME, PAUSE_SFX, PAUSE_MUSIC, PAUSE_RUN, PAUSE_POS, PAUSE_PERF, PAUSE_COLOR16, PAUSE_CONTROLS, PAUSE_GUIDE,
-       PAUSE_QUIT, PAUSE_COUNT };
-static int s_paused, s_pause_sel;
+enum { PAUSE_RESUME, PAUSE_SCREENSHOT, PAUSE_SFX, PAUSE_MUSIC, PAUSE_RUN, PAUSE_POS, PAUSE_PERF, PAUSE_COLOR16, PAUSE_LOOT_TEXT, PAUSE_TOOLTIP_SIZE,
+       PAUSE_GRAPHICS, PAUSE_COMBAT_LOOT, PAUSE_MAP_SIZE, PAUSE_MAP_PALETTE, PAUSE_GAMEPLAY, PAUSE_LOOT, PAUSE_CONTROLS, PAUSE_GUIDE,
+       PAUSE_QUIT, PAUSE_LOOT_PROFILE, PAUSE_LOOT_ENABLED, PAUSE_AUTO_GOLD, PAUSE_AUTO_POTIONS, PAUSE_AUTO_SCROLLS, PAUSE_AUTO_KEYS, PAUSE_AUTO_QUEST,
+       PAUSE_SHOW_NORMAL, PAUSE_SHOW_MAGIC, PAUSE_SHOW_RARE, PAUSE_SHOW_SET, PAUSE_SHOW_UNIQUE, PAUSE_SHOW_SOCKETED,
+       PAUSE_LOOT_RULES, PAUSE_LOOT_RELOAD, PAUSE_RULE_NUMBER, PAUSE_RULE_ACTION,
+       PAUSE_RULE_CATEGORY, PAUSE_RULE_RARITY, PAUSE_RULE_TIER, PAUSE_RULE_SOCKETS, PAUSE_RULE_STACK,
+       PAUSE_WALK_SPEED, PAUSE_RUN_SPEED, PAUSE_NO_STAMINA, PAUSE_IDENTIFICATION, PAUSE_GOD, PAUSE_MANA, PAUSE_DURABILITY,
+       PAUSE_SCROLL_STACKS, PAUSE_SCANLINES, PAUSE_CURVATURE, PAUSE_CRT_FILL, PAUSE_BRIGHTNESS,
+       PAUSE_COLOR_FILTER, PAUSE_GRAPHICS_RESET, PAUSE_SETTINGS, PAUSE_SOUND, PAUSE_INTERFACE, PAUSE_VOICE, PAUSE_SUBTITLES,
+       PAUSE_RECORD, PAUSE_SKILL_SWITCH, PAUSE_BUTTON_MAPPING, PAUSE_DEATH_GOLD, PAUSE_DEATH_GEAR, PAUSE_DEATH_XP, PAUSE_POTION_REFILL, PAUSE_COUNT };
+enum { SKILL_SET_KEEP, SKILL_SET_PRIMARY, SKILL_SET_SECONDARY, SKILL_SET_TOGGLE };
+typedef struct {
+    int paused, pause_sel, gameplay_open, graphics_open;
+    int settings_open, settings_page, loot_open, loot_rule_row;
+    int guide_open, guide_cat, guide_sel, guide_top, controls_open;
+    int mapping_row, mapping_wait;
+    int local_slot;
+} PauseMenu;
+static PauseMenu s_main_pause, s_local_pause[MAX_LOCAL];
+static PauseMenu *s_pause = &s_main_pause;
+static int s_pause_player;
+static unsigned s_local_pause_consumed;
+static int s_local_pause_exit;
+static unsigned s_local_leave_requested;
+static int s_render_slots[MAX_LOCAL], s_render_view = -1;
+static int s_viewport_x, s_viewport_y, s_viewport_w, s_viewport_h, s_output_width;
+static uint8_t s_coop_scene[SCREEN_MAX_W * SCREEN_BASE_H];
+static uint8_t s_coop_display[SCREEN_MAX_W * SCREEN_BASE_H];
+
+static int render_slot(int index)
+{
+    return s_render_view < 0 ? index : s_render_slots[index];
+}
+
+static int s_skill_switch_default; /* Compatibility default for saves without a preference. */
+static int s_voice_option = -1;
+static int s_subtitles = 1;
+static char s_creation_names[SAVE_SLOTS][CHARACTER_NAME_MAX + 1];
+enum { LOOT_AUTO_GOLD = 1, LOOT_AUTO_POTIONS = 2, LOOT_AUTO_SCROLLS = 4, LOOT_AUTO_KEYS = 8, LOOT_AUTO_QUEST = 16,
+       LOOT_AUTO_MASK = 31 };
+static int s_auto_loot = LOOT_AUTO_GOLD, s_hidden_quality;
+enum { SCREENSHOT_IDLE, SCREENSHOT_PENDING, SCREENSHOT_SAVED, SCREENSHOT_FAILED };
+static int s_screenshot_status;
+
+static int personal_pause_guest(void)
+{
+    return s_pause != &s_main_pause && (s_pause->local_slot != 0 || (s_net_local && !s_net_host));
+}
+
+static int pause_row_visible(int row)
+{
+    if (s_pause->gameplay_open && personal_pause_guest())
+        return row == PAUSE_RUN;
+    if (s_pause->gameplay_open)
+        return row == PAUSE_RUN || ((!s_net_local || s_net_host) && ((row >= PAUSE_WALK_SPEED && row <= PAUSE_SCROLL_STACKS) ||
+               (row >= PAUSE_DEATH_GOLD && row <= PAUSE_POTION_REFILL)));
+    if (s_pause->graphics_open)
+        return row == PAUSE_COLOR16 || (row >= PAUSE_SCANLINES && row <= PAUSE_GRAPHICS_RESET);
+    if (s_pause->loot_open == 2)
+        return row >= PAUSE_RULE_NUMBER && row <= PAUSE_RULE_STACK;
+    if (s_pause->loot_open)
+        return row == PAUSE_LOOT_TEXT || row == PAUSE_COMBAT_LOOT || row == PAUSE_SHOW_SOCKETED ||
+               (row >= PAUSE_LOOT_PROFILE && row <= PAUSE_LOOT_RELOAD);
+    if (s_pause->settings_page == PAUSE_CONTROLS)
+        return row == PAUSE_BUTTON_MAPPING;
+    if (s_pause->settings_page == PAUSE_SOUND)
+        return row == PAUSE_SFX || row == PAUSE_MUSIC || row == PAUSE_VOICE || row == PAUSE_SUBTITLES;
+    if (s_pause->settings_page == PAUSE_INTERFACE)
+        return row == PAUSE_TOOLTIP_SIZE || row == PAUSE_MAP_SIZE || row == PAUSE_MAP_PALETTE ||
+               row == PAUSE_POS || row == PAUSE_PERF;
+    if (s_pause->settings_open && personal_pause_guest())
+        return row == PAUSE_LOOT || row == PAUSE_CONTROLS || row == PAUSE_GAMEPLAY;
+    if (s_pause->settings_open)
+        return row == PAUSE_GRAPHICS || row == PAUSE_SOUND || row == PAUSE_INTERFACE || row == PAUSE_LOOT ||
+               row == PAUSE_CONTROLS || row == PAUSE_GAMEPLAY;
+    if (personal_pause_guest())
+        return row == PAUSE_RESUME || row == PAUSE_SETTINGS ||
+               (row == PAUSE_QUIT && (s_net_local || s_pause->local_slot == 0));
+    return row == PAUSE_RESUME || row == PAUSE_SETTINGS || (row == PAUSE_GUIDE && s_pause == &s_main_pause) || row == PAUSE_SCREENSHOT ||
+           row == PAUSE_RECORD || row == PAUSE_QUIT;
+}
+
+static int pause_menu_rows(int rows[PAUSE_COUNT])
+{
+    static const int first[] = { PAUSE_RESUME, PAUSE_SETTINGS, PAUSE_GRAPHICS, PAUSE_SOUND,
+                                 PAUSE_CONTROLS, PAUSE_SKILL_SWITCH, PAUSE_GAMEPLAY, PAUSE_LOOT, PAUSE_INTERFACE,
+                                 PAUSE_GUIDE, PAUSE_SCREENSHOT, PAUSE_RECORD, PAUSE_QUIT, PAUSE_RUN };
+    int n = 0;
+    for (unsigned i = 0; i < sizeof first / sizeof *first; i++)
+        if (pause_row_visible(first[i]))
+            rows[n++] = first[i];
+    for (int i = 0; i < PAUSE_COUNT; i++) {
+        int listed = 0;
+        for (unsigned j = 0; j < sizeof first / sizeof *first; j++)
+            listed |= first[j] == i;
+        if (!listed && pause_row_visible(i))
+            rows[n++] = i;
+    }
+    return n;
+}
 /* El registro de misiones de la pausa: de qué jugador, qué acto y qué misión */
-static int      s_pause_qp, s_pause_qact, s_pause_qsel;
-static uint32_t s_pause_qanim;
-static int s_guide_open, s_guide_cat, s_guide_sel, s_guide_top; /* la Guía del cubo (en la pausa) */
-static int s_controls_open; /* la pantalla de controles (en la pausa) */
 static int s_pal_cur = -1;  /* la paleta cargada (0..4: act1..act5) */
 
 /* La paleta del nivel donde está el jugador 1 (Pal de levels.txt): como el original, los
@@ -697,10 +830,64 @@ static void level_palette(void)
     if (pal_load_d2(pal) == 0)
         s_pal_cur = want;
 }
+static int s_walk_pct = 100, s_run_pct = 100, s_no_stamina, s_identification = 1;
+static int s_loot_text = 100, s_tooltip_size = 100, s_hide_combat_loot, s_map_size = 100, s_map_palette;
+static GameplaySettings s_host_gameplay;
+static int s_scroll_stacks, s_death_penalties = DEATH_ALL, s_potion_match_tier;
+
+GameplaySettings game_local_gameplay_settings(void)
+{
+    return (GameplaySettings){ s_walk_pct, s_run_pct, s_no_stamina, s_identification, s_test_god, s_unlimited_mana,
+                               s_item_durability, s_scroll_stacks, s_death_penalties, s_potion_match_tier };
+}
+
+static GameplaySettings active_gameplay(void)
+{
+    return s_net_local ? s_host_gameplay : game_local_gameplay_settings();
+}
+
+static uint32_t rnd(void);
+
+static int durability_max(const Item *it)
+{
+    return it->type && !it->type->stackable && !items_stat(it, STAT_INDESTRUCTIBLE) ? it->type->durability : 0;
+}
+
+static int broken_item(const Item *it)
+{
+    int max = durability_max(it);
+    return active_gameplay().durability && max > 0 && it->wear >= max;
+}
+
+static void wear_item(Player *p, Item *it, unsigned chance)
+{
+    int max = durability_max(it);
+    if (!active_gameplay().durability || max <= 0 || it->wear >= max || rnd() % 100 >= chance)
+        return;
+    if (++it->wear == max)
+        p->stats_dirty = 1;
+}
+
+static int speed_percent(int value)
+{
+    return value < 100 ? 100 : value > 200 ? 200 : value;
+}
+
 static int s_always_run; /* opción: corre siempre (el gatillo hace caminar) */
 static int s_show_pos;   /* opción: la zona y la posición en las esquinas (para avisar errores) */
 static int s_show_perf;  /* opción: cuadros por segundo y lo que tarda cada parte */
 static int s_color16 = -1; /* opción: textura de 16 bits (-1 = lo que diga D2_RGB565) */
+static int s_scanlines, s_curvature, s_crt_fill = 1, s_brightness = 100, s_color_filter;
+
+static int graphics_limit(int value, int lo, int hi)
+{
+    return value < lo ? lo : value > hi ? hi : value;
+}
+
+static void apply_graphics(void)
+{
+    video_set_graphics(s_scanlines, s_curvature, s_crt_fill, s_brightness, s_color_filter);
+}
 static float s_perf[6];    /* fps, lógica, la peor lógica, dibujo, subida y presentación (ms) */
 
 void game_set_perf(float fps, float logic_ms, float worst_ms, float draw_ms, float upload_ms, float present_ms)
@@ -718,6 +905,11 @@ int game_wants_rgb565(void)
     return s_color16 < 0 ? -1 : s_color16;
 }
 static int s_demo;       /* demostración: un bot juega y no se guarda nada */
+
+static int personal_pause_enabled(void)
+{
+    return (s_num_local > 1 || s_render_view >= 0) && !s_demo && !s_main_pause.paused;
+}
 /* La campaña de la demostración del menú: los mismos personajes juegan los
    Actos 1 a 5 en Normal, después en Pesadilla y en Infierno (con
    D2_DEMO_ACT=N, solo ese acto). Al pasar de dificultad cada personaje
@@ -744,11 +936,30 @@ static int s_dl_resist, s_dl_res_floor = -100, s_dl_life_div = 1, s_dl_mana_div 
 static uint32_t s_anim_ticks; /* para animar el menú de pausa (el juego no avanza) */
 static void draw_pentagram(int x, int y, int size, int dir);
 static void draw_frame(int x, int y, int w, int h, uint8_t c);
+static void draw_icon(int set, int frame, int x, int y, int size, int level);
+
+static int stamina_boost_active(const Player *p)
+{
+    return p->stamina_boost_ticks > 0 || (p->shrine_kind == 14 && p->shrine_ticks > 0);
+}
+
+static const char *shrine_icon_skill(int code, int *cls)
+{
+    enum { BARBARIAN = 0, SORCERESS = 2, PALADIN = 3 };
+    static const char *const names[] = {
+        "Defiance", "Might", "Resist Fire", "Resist Cold", "Resist Lightning",
+        "Cleansing", "Battle Command", "Warmth", "Vigor", "Meditation"
+    };
+    if (code < 6 || code > 15)
+        return NULL;
+    *cls = code == 12 ? BARBARIAN : code == 13 ? SORCERESS : PALADIN;
+    return names[code - 6];
+}
 
 /* Partidas guardadas: un archivo por personaje en esta carpeta (NULL = no se guarda) */
 static char      s_save_dir[256];
-static char      s_lang_pref[8]; /* el idioma elegido en el menú ("" = el que se importó) */
-#define AUTOSAVE_SECONDS 30
+static char      s_lang_pref[8]; /* el idioma elegido en el menú ("" = inglés por defecto) */
+#define AUTOSAVE_SECONDS (5 * 60)
 
 /* Último monstruo golpeado: su nombre y vida se muestran arriba */
 static int       s_shown_target = -1;
@@ -756,8 +967,6 @@ static int       s_repeat_quiet; /* reintento del botón mantenido: sin mensajes
 static int       s_shown_ticks;
 
 /* ¿La pantalla está partida? y hacia dónde (del jugador 1 al 2) */
-static int   s_split;
-static float s_split_nx, s_split_ny;
 
 /* Dónde quedó cada jugador en pantalla en el último cuadro (para el mouse) */
 static float s_view_x[MAX_PLAYERS], s_view_y[MAX_PLAYERS];
@@ -771,6 +980,7 @@ static void look_job_drop(int i);
 static void automap_reset(void);
 static void automap_reveal(const Player *p);
 static void draw_button(const Player *p, int b, int x, int y, int size);
+static void draw_button_bank(const Player *p, int bank, int b, int x, int y, int size);
 static void draw_stack_count(const Item *it, int x, int y, int w, int h);
 static void refresh_look(Player *p);
 static void refresh_stats(Player *p);
@@ -778,6 +988,7 @@ static int  pick_up(Player *p, const Item *it);
 static int  meets_reqs(const Player *p, const ItemType *t);
 static int  meets_item(const Player *p, const Item *it);
 static int  equip_slot_for(const Player *p, const ItemType *t);
+static int player_offhand_ok(const Player *p, const ItemType *weapon, const ItemType *offhand);
 static int  panel_x(const Player *p);
 static int  lay_alone(const Player *p);
 static int  stash_side(const Player *p);
@@ -878,6 +1089,8 @@ static void draw_panel_header(const Player *p, const char *title, const char *he
 static void use_warp(Player *p, const Warp *warp);
 static const Warp *portal_near(const Player *p);
 static int  tp_cast(Player *p, int bag_index);
+static int  tp_find(const Player *p);
+static int  local_pause_tick(const InputState *in);
 static void tp_reset(void);
 static void tp_zone_loaded(int z);
 static void tp_used(const Player *p, const Warp *w);
@@ -900,9 +1113,11 @@ static int  bag_add(Player *p, const Item *it);
 static int  stack_fits(const Item *into, const Item *it);
 static void close_ui(Player *p);
 static int  stack_cap(const ItemType *t);
+static void loot_profile_load(Player *p, int active);
 static void bag_remove(Player *p, int i);
 static void generate_shops(void);
 static int  load_character(Player *p);
+static void shared_stash_load(void);
 static void save_character(const Player *p);
 static void act_switch(int act); /* de un acto al otro (los dos jugadores) */
 static void spread_players(void);
@@ -947,6 +1162,10 @@ static uint32_t rnd(void)
 static void load_class_stats(CharClass *c, const TxtTable *cs, const TxtTable *xp)
 {
     int row = txt_find_row(cs, txt_col(cs, "class"), c->name);
+    const char *starter = txt_get(cs, row, txt_col(cs, "StartSkill"));
+    if (row < 0 && strcmp(c->name, "Warlock") == 0)
+        starter = "Miasma Bolt";
+    c->start_skill_id = skills_global_find(starter);
     c->stamina = (float)txt_get_int(cs, row, "stamina", 84);
     c->run_drain = txt_get_int(cs, row, "RunDrain", 20) / 256.0f;
     c->walk_speed = txt_get_int(cs, row, "WalkVelocity", 6) * SPEED_PER_VELOCITY;
@@ -1047,6 +1266,7 @@ static struct {
     const Level *lv; /* NULL = ninguno */
     const char  *kinds[LEVEL_MAX_MONSTERS];
     int          nkinds, bosses, g, tries;
+    int          arcane_rooms[64][4], room_count, arcane_spawned;
 } s_zm;
 
 static void zone_monsters_begin(const Level *lv)
@@ -1072,6 +1292,8 @@ static void zone_monsters_begin(const Level *lv)
     s_zm.bosses = units_bosses_in((float)(lv->x0 * TILE_SUB), (float)(lv->y0 * TILE_SUB), (float)(lv->x1 * TILE_SUB),
                                   (float)(lv->y1 * TILE_SUB));
     s_zm.g = s_zm.tries = 0;
+    s_zm.arcane_spawned = 0;
+    s_zm.room_count = lv->id == 74 ? world_zone_rooms(lv->zone, s_zm.arcane_rooms, 64) : 0;
 }
 
 /* Un intento de poner un grupo; 0 = el nivel ya está */
@@ -1081,21 +1303,38 @@ static int zone_monsters_try(void)
     if (s_zm.g >= lv->groups || s_zm.tries >= 600) {
         if (s_debug || getenv("D2_ZONES"))
             printf("  %s: %d jefes (MonUMin..MonUMax %d..%d)\n", lv->name, s_zm.bosses, lv->umin, lv->umax);
+        if (s_zm.room_count && (s_debug || getenv("D2_ZONES")))
+            printf("  %s: %d/%d groups, %d regular monsters, %d placement attempts\n",
+                   lv->name, s_zm.g, lv->groups, s_zm.arcane_spawned, s_zm.tries);
         s_zm.lv = NULL;
         return 0;
     }
     s_zm.tries++;
-    float x = (lv->x0 + 3 + (int)(rnd() % (uint32_t)(lv->x1 - lv->x0 - 6))) * (float)TILE_SUB;
-    float y = (lv->y0 + 3 + (int)(rnd() % (uint32_t)(lv->y1 - lv->y0 - 6))) * (float)TILE_SUB;
+    int arcane = s_zm.room_count > 0;
+    float x, y;
+    if (arcane) {
+        const int *room = s_zm.arcane_rooms[rnd() % (uint32_t)s_zm.room_count];
+        x = (float)(room[0] * TILE_SUB + (int)(rnd() % (uint32_t)(room[2] * TILE_SUB)));
+        y = (float)(room[1] * TILE_SUB + (int)(rnd() % (uint32_t)(room[3] * TILE_SUB)));
+    } else {
+        x = (lv->x0 + 3 + (int)(rnd() % (uint32_t)(lv->x1 - lv->x0 - 6))) * (float)TILE_SUB;
+        y = (lv->y0 + 3 + (int)(rnd() % (uint32_t)(lv->y1 - lv->y0 - 6))) * (float)TILE_SUB;
+    }
     if (blocked_body(x + 0.5f, y + 0.5f))
         return 1;
-    int g = ++s_zm.g, nkinds = s_zm.nkinds;
+    int g = s_zm.g + 1, nkinds = s_zm.nkinds;
+    if (!arcane)
+        s_zm.g = g;
     const char *const *kinds = s_zm.kinds;
     if (lv->num_umon > 0 && ((s_zm.bosses < lv->umin && (int)(rnd() % 100) < 100 * g / lv->groups) ||
                              (s_zm.bosses < lv->umax && rnd() % 100 <= 5))) {
         /* (en Normal, de los umon1..umon10 del nivel) */
-        s_zm.bosses += units_spawn_level_boss(lv->umons[rnd() % (uint32_t)lv->num_umon], x + 0.5f, y + 0.5f, tz_mon_level(lv));
-        return 1;
+        int spawned = units_spawn_level_boss(lv->umons[rnd() % (uint32_t)lv->num_umon], x + 0.5f, y + 0.5f, tz_mon_level(lv));
+        s_zm.bosses += spawned;
+        if (!arcane || spawned) {
+            s_zm.g = g;
+            return 1;
+        }
     }
     const char *id = kinds[rnd() % (uint32_t)nkinds];
     /* Los Caídos andan en banda y el chamán va con los suyos (el de
@@ -1110,6 +1349,28 @@ static int zone_monsters_try(void)
         int lo = units_monstats_int(id, "MinGrp", 5), hi = units_monstats_int(id, "MaxGrp", 10);
         count = lo + (hi > lo ? (int)(rnd() % (uint32_t)(hi - lo + 1)) : 0);
         spread = 7;
+    }
+    if (arcane) {
+        int lo = units_monstats_int(id, "MinGrp", 1), hi = units_monstats_int(id, "MaxGrp", lo);
+        count = lo > 0 ? lo : 1;
+        if (hi > count)
+            count += (int)(rnd() % (uint32_t)(hi - count + 1));
+        int spawned = 0;
+        for (int attempt = 0; spawned < count && attempt < count * 8; attempt++) {
+            float mx = x + 0.5f, my = y + 0.5f;
+            if (attempt) {
+                mx += (int)(rnd() % 9) - 4;
+                my += (int)(rnd() % 9) - 4;
+            }
+            if (world_level_at(mx, my) == lv && !blocked_body(mx, my) && !units_blocking(mx, my, UNIT_PLAYER_BODY) &&
+                units_spawn_monster(id, mx, my, tz_mon_level(lv)) >= 0)
+                spawned++;
+        }
+        if (spawned) {
+            s_zm.g = g;
+            s_zm.arcane_spawned += spawned;
+        }
+        return 1;
     }
     for (int k = 0; k < count; k++) {
         float mx = x + (float)((int)(rnd() % (uint32_t)spread) - spread / 2),
@@ -2172,24 +2433,42 @@ void game_start_slots(int num_players, const int *slots, const int *classes)
     overlays_clear();
     int map_open = getenv("D2_MAP_OPEN") != NULL; /* depuración: con el automapa abierto */
     pal_load_d2("act1"); /* los menús usan otra paleta */
-    s_paused = getenv("D2_PAUSE") != NULL; /* depuración: arrancar con la pausa abierta */
+    memset(s_local_pause, 0, sizeof s_local_pause);
+    for (int k = 0; k < MAX_LOCAL; k++)
+        s_local_pause[k].local_slot = k;
+    s_local_pause_consumed = 0;
+    s_local_pause_exit = 0;
+    s_local_leave_requested = 0;
+    input_mapping_clear_bindings();
+    s_main_pause = (PauseMenu){ 0 };
+    s_pause = &s_main_pause;
+    s_pause->paused = getenv("D2_PAUSE") != NULL; /* depuración: arrancar con la pausa abierta */
+    s_pause->settings_open = s_pause->settings_page = s_pause->gameplay_open = s_pause->graphics_open = s_pause->loot_open = 0;
+    s_pause->pause_sel = PAUSE_RESUME;
+    s_pause->loot_open = 0;
     if (getenv("D2_CONTROLS")) { /* depuración: los controles (0 el joystick, 1 el teclado) */
-        s_paused = s_controls_open = 1;
+        s_pause->paused = 1;
+        s_pause->controls_open = 3;
         controls_open_at(atoi(getenv("D2_CONTROLS")));
     }
     if (getenv("D2_GUIDE")) { /* depuración: la Guía del cubo en "categoría,receta" */
-        s_paused = s_guide_open = 1;
-        sscanf(getenv("D2_GUIDE"), "%d,%d", &s_guide_cat, &s_guide_sel);
+        s_pause->paused = s_pause->guide_open = 1;
+        sscanf(getenv("D2_GUIDE"), "%d,%d", &s_pause->guide_cat, &s_pause->guide_sel);
     }
     s_num_players = num_players < 1 ? 1 : num_players > MAX_PLAYERS ? MAX_PLAYERS : num_players;
     units_set_player_count(s_num_players);
+    shared_stash_load();
     if (!s_net_local) { /* (sin red, los de esta máquina son los primeros) */
-        s_num_local = s_num_players < MAX_LOCAL ? s_num_players : MAX_LOCAL;
+        int limit = SCREEN_W > SCREEN_BASE_W && !s_demo ? MAX_LOCAL : 2;
+        s_num_local = s_num_players < limit ? s_num_players : limit;
         for (int k = 0; k < MAX_LOCAL; k++)
             s_local[k] = k;
         for (int i = 0; i < MAX_PLAYERS; i++) {
-            s_lay_n[i] = i < s_num_local ? s_num_local : 1;
-            s_lay_slot[i] = i < s_num_local ? i : 0;
+            int second = s_num_local == 3 ? 1 : 2;
+            int group = s_num_local > 2 && i >= second;
+            int group_size = s_num_local <= 2 ? s_num_local : group ? s_num_local - second : second;
+            s_lay_n[i] = i < s_num_local ? group_size : 1;
+            s_lay_slot[i] = i < s_num_local ? i - (group ? second : 0) : 0;
             s_lay_owner[i] = i < s_num_local ? 0 : 1000 + i;
         }
     }
@@ -2207,9 +2486,10 @@ void game_start_slots(int num_players, const int *slots, const int *classes)
     missiles_clear();
     zones_unload_all(); /* partida nueva: las zonas se arman de nuevo al entrar */
     quest_reset();
+    items_set_identification(active_gameplay().identification);
     generate_shops();
 
-    static const uint8_t label[MAX_PLAYERS] = { R_GOLD, R_BLUE, R_GRASS, R_RED, R_CLOTH, R_SKIN, R_WOOD, R_GRAY };
+    static const uint8_t label[MAX_PLAYERS] = { R_GOLD, R_BUTTON_BLUE, R_BUTTON_GREEN, R_BUTTON_RED, R_PARTY_PURPLE, R_PARTY_CYAN, R_WOOD, R_GRAY };
     /* Como en el original, se arranca junto a la fogata de las pícaras */
     s_start_x = s_map.width * TILE_SUB / 2.0f;
     s_start_y = s_map.height * TILE_SUB / 2.0f;
@@ -2303,17 +2583,25 @@ void game_start_slots(int num_players, const int *slots, const int *classes)
         p->act = p->act_max = p->act_top = 1;
         p->label = label[i];
         p->attack_skill = -1;
-        p->buttons[0] = BTN_ATTACK;
-        p->buttons[1] = p->buttons[2] = p->buttons[3] = BTN_EMPTY;
+        p->always_run = s_always_run;
+        input_mapping_default(p->controller_map);
+        p->controller_xbox = input_mapping_default_xbox();
+        for (int b = 0; b < NUM_BUTTONS; b++)
+            p->buttons[1][b] = BTN_EMPTY;
+        p->buttons[0][0] = BTN_ATTACK;
+        p->buttons[0][1] = p->buttons[0][2] = p->buttons[0][3] = BTN_EMPTY;
         if (c->start_items[0] && strcmp(c->start_items[0], "jav") == 0)
-            p->buttons[1] = BTN_THROW; /* la Amazona arranca con jabalinas: B las lanza */
+            p->buttons[0][1] = BTN_THROW; /* la Amazona arranca con jabalinas: B las lanza */
         if (i >= s_num_players) /* (un lugar sin jugador: sin personaje ni dibujos que cargar) */
             continue;
         int loaded = load_character(p);
         if (getenv("D2_WAYPOINTS")) /* depuración: waypoints activados (máscara de bits) */
             p->waypoints |= (uint64_t)strtoull(getenv("D2_WAYPOINTS"), NULL, 0);
-        if (!loaded)
+        if (!loaded) {
+            if (!p->name[0] && slot > 0 && slot <= SAVE_SLOTS)
+                memcpy(p->name, s_creation_names[slot - 1], sizeof p->name);
             give_start_items(p);
+        }
         debug_skills(p);
         /* D2_EQUIP="ltp,hlm": se pone esos objetos al empezar (depuración) */
         const char *equip = getenv("D2_EQUIP");
@@ -2329,7 +2617,7 @@ void game_start_slots(int num_players, const int *slots, const int *classes)
                 p->equip[t->slot] = it;
                 if (old.type)
                     bag_add(p, &old);
-                if (t->slot == SLOT_WEAPON && !items_offhand_ok(t, p->equip[SLOT_SHIELD].type) &&
+                if (t->slot == SLOT_WEAPON && !player_offhand_ok(p, t, p->equip[SLOT_SHIELD].type) &&
                     bag_add(p, &p->equip[SLOT_SHIELD]))
                     p->equip[SLOT_SHIELD].type = NULL;
             } else if (t) {
@@ -2371,15 +2659,22 @@ void game_start_slots(int num_players, const int *slots, const int *classes)
         s_view_x[i] = SCREEN_W / 2.0f;
         s_view_y[i] = SCREEN_H / 2.0f;
     }
+    for (int i = 0; i < s_num_local; i++) {
+        loot_profile_load(&s_pl[s_local[i]], -1);
+        if (s_num_local > 1)
+            input_mapping_bind(i, s_pl[s_local[i]].controller_map);
+    }
     if (s_diff > 0) { /* las tiendas otra vez, con el nivel de los personajes; y el cartel */
         generate_shops();
         s_quest_ticks = 4 * TICK_RATE;
         snprintf(s_quest_banner, sizeof s_quest_banner, "%s", tr(k_diff_names[s_diff]));
     }
-    /* El acto: el más avanzado de los dos (juegan en el mismo mundo);
-       D2_ACT=2 arranca en Lut Gholein (pruebas) */
+    /* A LAN campaign starts where the host character left off. */
     int act = getenv("D2_ACT") ? atoi(getenv("D2_ACT")) : 1;
-    for (int i = 0; i < s_num_players; i++)
+    if (s_net_local)
+        for (int i = 1; i < s_num_players; i++)
+            s_pl[i].net_previous_act = s_pl[i].act;
+    for (int i = 0; i < (s_net_local ? 1 : s_num_players); i++)
         if (s_pl[i].act > act)
             act = s_pl[i].act;
     act = act >= 1 && act <= 5 ? act : 1;
@@ -2555,13 +2850,56 @@ static void reach_free_spot(float fx, float fy, float *x, float *y)
 
 /* Paredes, objetos, NPCs y monstruos. Si ya estaba encimado a alguien (por
    ejemplo al aparecer) lo deja salir en vez de quedar trabado. */
+static int movement_foot_blocked(int sx, int sy)
+{
+    /* The precise clearance check still applies to an isolated obstacle. */
+    static const int dx[] = { -1, 1, 0, 0 };
+    static const int dy[] = { 0, 0, -1, 1 };
+    int blocked = map_blocked(&s_map, sx, sy) != 0;
+    for (int k = 0; k < 4; k++) {
+        int x = sx + dx[k], y = sy + dy[k];
+        unsigned flags = map_coll(&s_map, x, y) & COLL_MASK_PLAYER_PATH;
+        if (flags && (flags != COLL_OBJECT ||
+            (map_blocked(&s_map, x - 1, y) || map_blocked(&s_map, x + 1, y) ||
+             map_blocked(&s_map, x, y - 1) || map_blocked(&s_map, x, y + 1))))
+            blocked++;
+    }
+    return blocked;
+}
+
+/* Both Lut Gholein presets share the same palace courtyard and guard positions. */
+static int palace_interior(float x, float y)
+{
+    if (s_act != 2)
+        return 0;
+    int town = world_level_zone(40);
+    if (town < 0 || !world_zone_loaded(town))
+        return 0;
+    int tx, ty, x1, y1;
+    world_zone_rect(town, &tx, &ty, &x1, &y1);
+    x -= tx * TILE_SUB;
+    y -= ty * TILE_SUB;
+    /* Harem warp at tile (9, 28). The guarded stair opening is on
+       the east side of this footprint, at subtiles (70, 146..149). */
+    return x >= 45.0f && x < 71.0f && y >= 135.0f && y < 165.0f;
+}
+
+static int palace_gate_blocks(float x, float y, float from_x, float from_y)
+{
+    /* Gate the courtyard itself, including the space between the guards.
+       An existing save inside the courtyard can still walk back out. */
+    return palace_interior(x, y) && !palace_interior(from_x, from_y) && !palace_open();
+}
+
 static int player_blocked(float x, float y, float from_x, float from_y)
 {
-    int to = foot_blocked((int)floorf(x), (int)floorf(y));
+    if (palace_gate_blocks(x, y, from_x, from_y))
+        return 1;
+    int to = movement_foot_blocked((int)floorf(x), (int)floorf(y));
     if (to) {
         /* Encimado a una pared (al aparecer o al llegar por un salto): puede
            salir con el centro libre, sin meterse más */
-        int from = foot_blocked((int)floorf(from_x), (int)floorf(from_y));
+        int from = movement_foot_blocked((int)floorf(from_x), (int)floorf(from_y));
         if (!from || to > from || map_blocked(&s_map, (int)floorf(x), (int)floorf(y)))
             return 1;
     }
@@ -2580,15 +2918,27 @@ static int sector_from_screen(float sx, float sy)
     return ((s % 16) + 16) % 16;
 }
 
-/* Frases del personaje con su voz ("No tengo suficiente maná"): las de
-   sounds.txt que empiezan con la clase, como "barbarian_needmana_1" */
-static void player_say(const Player *p, const char *what)
+#include "player_subtitles.inc"
+
+static void caption_player_speech(Player *p, const char *what)
+{
+    if (s_subtitles && !p->talk_text && !p->reading) {
+        const char *text = player_subtitle(what);
+        if (text) {
+            p->subtitle = text;
+            p->subtitle_ticks = (3 + (int)(strlen(text) > 48)) * TICK_RATE;
+        }
+    }
+}
+
+static void player_say(Player *p, const char *what)
 {
     if (s_repeat_quiet)
         return;
     char name[64];
     snprintf(name, sizeof name, "%s_%s", s_classes[p->cls].voice, what);
     audio_play_name(name, p->x, p->y);
+    caption_player_speech(p, what);
 }
 
 /* Sonido del arma al cortar el aire y al pegar, según su HitClass
@@ -2622,10 +2972,14 @@ static void play_skill_sound(const Player *p, const SkillDef *s)
 
 static void dru_unmorph(Player *p);
 
+static void apply_death_penalties(Player *p);
+
 static void set_player_state(Player *p, int state, int mode)
 {
     p->seq = NULL;
     p->jumping = 0;
+    if (state >= PS_DYING)
+        p->loot_walk_until = 0;
     if (state == PS_HIT && mode == MODE_GH) {
         audio_play(s_classes[p->cls].snd_hit, p->x, p->y);
     } else if (state == PS_HIT && mode == MODE_S1) { /* Esquivar */
@@ -2638,18 +2992,17 @@ static void set_player_state(Player *p, int state, int mode)
         audio_play(s_classes[p->cls].snd_death, p->x, p->y);
         if (p->form != FORM_NONE) /* el Druida muere como humano */
             dru_unmorph(p);
-        /* PLAYER_ApplyDeathPenalty: el nivel % (hasta 20) del oro. El
-           original lo cuenta también con el del cofre y tira el resto del
-           que lleva en el cadáver; acá (pedido del usuario) solo se pierde
-           esa parte del que lleva: el equipo y el cofre no se tocan */
-        int pct = p->level_num < 20 ? p->level_num : 20;
-        p->gold_lost = s_eco ? 0 : (int)((int64_t)p->gold * pct / 100); /* (en el Eco no se pierde) */
-        p->gold -= p->gold_lost;
+        if (!s_eco)
+            apply_death_penalties(p);
     }
     p->state = state;
     p->mode = mode;
-    if (died && s_act == 5 && !s_eco)
-        a5_player_died(p); /* (en la cumbre: los Antiguos) */
+    if (died && !s_eco) {
+        if (s_act == 5)
+            a5_player_died(p);
+        if (!p->held.type)
+            save_character(p);
+    } /* (en la cumbre: los Antiguos) */
     p->anim_acc = 0;
     p->charge_ticks = 0;
 }
@@ -2853,8 +3206,11 @@ static SkillCtx pctx(const Player *p)
 /* El nivel con el que se usa: los puntos más Comando de batalla */
 static int eff_lvl(const Player *p, int skill)
 {
-    int l = skill >= 0 ? p->skill_lvl[skill] : 0;
-    return l > 0 ? l + p->bc_bonus + p->item_sk[skill] : 0; /* y los + de los objetos (como el original, si tiene puntos) */
+    if (skill < 0 || skill >= MAX_CLASS_SKILLS)
+        return 0;
+    int base = p->skill_lvl[skill];
+    int level = base + p->bc_bonus + p->item_sk[skill];
+    return (base > 0 || p->item_grants_skill[skill]) && level > 0 ? level : 0;
 }
 
 /* ¿Lleva dos armas? (el Bárbaro: la segunda va en el lugar del escudo) */
@@ -2871,8 +3227,16 @@ static int offhand_weapon_ok(const Player *p, const ItemType *t)
     const ItemType *w = p->equip[SLOT_WEAPON].type;
     if (p->cls == 5) /* la Asesina: una garra en cada mano */
         return t && t->kind == ITEM_WEAPON && items_type_is(t, "h2h") && (!w || items_type_is(w, "h2h"));
-    return p->cls == 0 && t && t->kind == ITEM_WEAPON && !t->two_handed && !items_ammo_for(t) &&
-           (!w || !w->two_handed);
+    return p->cls == 0 && t && t->kind == ITEM_WEAPON &&
+           !t->throw_missile && (!t->two_handed || t->one_or_two_handed) && !items_ammo_for(t) &&
+           (!w || !w->two_handed || w->one_or_two_handed);
+}
+
+static int player_offhand_ok(const Player *p, const ItemType *weapon, const ItemType *offhand)
+{
+    return items_offhand_ok(weapon, offhand) ||
+           (p->cls == 0 && weapon && weapon->one_or_two_handed &&
+            (offhand->kind != ITEM_WEAPON || (!offhand->two_handed || offhand->one_or_two_handed)));
 }
 
 /* Recarga las animaciones si cambió el equipo que se ve. La muerte solo
@@ -2919,7 +3283,7 @@ static void refresh_passives(Player *p)
     int no_crit = 100, no_tcrit = 100; /* las probabilidades de crítico se combinan */
     p->sk_dmg_pct = p->sk_ar_pct = p->sk_def_pct = p->sk_stam_pct = p->sk_dodge = 0;
     p->sk_avoid = p->sk_evade = p->sk_pierce = p->sk_speed = 0;
-    p->sk_throw_ar = p->sk_throw_dmg = p->sk_throw_crit = 0;
+    p->sk_throw_ar = p->sk_throw_dmg = p->sk_throw_crit = p->sk_throw_keep = 0;
     p->sk_fire_pct = p->sk_ltng_pct = p->sk_cold_pierce = p->sk_mana_regen = 0;
     p->sk_wblock = 0;
     memset(p->resist, 0, sizeof p->resist);
@@ -2936,11 +3300,12 @@ static void refresh_passives(Player *p)
         if (s->passive_itype[0] ? !(w && items_type_is(w, s->passive_itype))
                                 : s->weapon_itype[0][0] && !(w && weapon_allows(p, s)))
             continue;
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < 5; k++) {
             const char *stat = s->passivestat[k];
             if (!stat[0])
                 continue;
-            int v = skill_calc(s, SC_PASSIVE1 + k, lvl, &ctx);
+            static const int formulas[] = { SC_PASSIVE1, SC_PASSIVE2, SC_PASSIVE3, SC_PASSIVE4, SC_PASSIVE5 };
+            int v = skill_calc(s, formulas[k], lvl, &ctx);
             if (!strcmp(stat, "passive_mastery_melee_th") || !strcmp(stat, "item_tohit_percent"))
                 p->sk_ar_pct += v;
             else if (!strcmp(stat, "passive_mastery_melee_dmg"))
@@ -2953,6 +3318,8 @@ static void refresh_passives(Player *p)
                 p->sk_throw_dmg += v;
             else if (!strcmp(stat, "passive_mastery_throw_crit"))
                 no_tcrit = no_tcrit * (100 - v) / 100;
+            else if (!strcmp(stat, "passive_mastery_noconsume"))
+                p->sk_throw_keep += v;
             else if (!strcmp(stat, "passive_dodge"))
                 p->sk_dodge = v;
             else if (!strcmp(stat, "passive_avoid"))
@@ -2971,6 +3338,8 @@ static void refresh_passives(Player *p)
                 p->resist[1] += v;
             else if (!strcmp(stat, "lightresist"))
                 p->resist[2] += v;
+            else if (!strcmp(stat, "poisonresist"))
+                p->resist[3] += v;
             else if (!strcmp(stat, "skill_pierce"))
                 p->sk_pierce += v;
             else if (!strcmp(stat, "manarecoverybonus"))
@@ -2992,7 +3361,7 @@ static void refresh_passives(Player *p)
         }
     }
     if (p->fade_ticks > 0) /* Desvanecerse */
-        for (int k = 0; k < 3; k++)
+        for (int k = 0; k < 4; k++)
             p->resist[k] += p->fade_res;
     p->sk_stam_pct += p->form_stam; /* el Hombre lobo */
     p->sk_crit = 100 - no_crit;
@@ -3010,7 +3379,7 @@ static int player_props(const Player *p, ItemProp *out, int cap)
     int n = 0, nworn = 0;
     for (int s = 0; s < SLOT_COUNT; s++) {
         const Item *it = &p->equip[s];
-        if (!it->type)
+        if (!it->type || items_unidentified(it) || broken_item(it))
             continue;
         worn[nworn++] = it;
         for (int k = 0; k < it->num_stats; k++)
@@ -3018,7 +3387,7 @@ static int player_props(const Player *p, ItemProp *out, int cap)
     }
     for (int i = 0; i < p->bag_count; i++) {
         const Item *it = &p->bag[i];
-        if (it->type && it->type->charm)
+        if (it->type && it->type->charm && !items_unidentified(it))
             for (int k = 0; k < it->num_stats; k++)
                 n = itemstats_add(out, n, cap, it->stat[k], it->param[k], it->value[k]);
     }
@@ -3036,6 +3405,7 @@ static void item_skill_bonus(Player *p, const ItemProp *pr, int n)
     static const char *const k_elem[6] = { "", "fire", "ltng", "mag", "cold", "pois" };
     int d2 = itemstats_class_to_d2(p->cls), count = skills_count(p->cls);
     int add[MAX_CLASS_SKILLS] = { 0 };
+    memset(p->item_grants_skill, 0, sizeof p->item_grants_skill);
     for (int i = 0; i < n; i++) {
         int v = pr[i].value, par = pr[i].param, all = 0;
         switch (pr[i].stat) {
@@ -3053,8 +3423,11 @@ static void item_skill_bonus(Player *p, const ItemProp *pr, int n)
         case STAT_SINGLE_SKILL:
         case STAT_OSKILL: {
             int k = skills_global_class(par) == p->cls ? skills_global_local(par) : -1;
-            if (k >= 0 && k < count)
+            if (k >= 0 && k < count) {
                 add[k] += v;
+                if (pr[i].stat == STAT_SINGLE_SKILL && v > 0)
+                    p->item_grants_skill[k] = 1;
+            }
             break;
         }
         case STAT_ELEM_SKILLS:
@@ -3103,8 +3476,8 @@ static void refresh_stats(Player *p)
     p->sk_ltng_pct += p->bonus[STAT_LTNG_MASTERY];
     p->sk_mana_regen += p->bonus[STAT_MANA_REGEN];
     if (p->enchant_ticks > 0) { /* Encantar */
-        p->bonus[STAT_FIRE_MIN] += p->enchant_min;
-        p->bonus[STAT_FIRE_MAX] += p->enchant_max;
+        p->bonus[STAT_FIRE_MIN] += p->enchant_min * (100 + p->sk_fire_pct) / 100;
+        p->bonus[STAT_FIRE_MAX] += p->enchant_max * (100 + p->sk_fire_pct) / 100;
     }
     /* Vida, maná y estamina: lo de la clase, lo que da cada nivel y lo que
        da cada punto de vitalidad o energía (charstats.txt) */
@@ -3226,6 +3599,7 @@ static void show_message(Player *p, const char *text)
     if (s_repeat_quiet)
         return;
     snprintf(p->message, sizeof p->message, "%.*s", (int)sizeof p->message - 1, tr(text));
+    p->message_color = COL(R_RED, 13);
     p->message_ticks = 2 * TICK_RATE;
 }
 
@@ -3416,7 +3790,9 @@ static int stack_count(const Item *it)
         return 0;
     if (is_potion(it->type))
         return it->amount > POTION_CHARGES ? (it->amount + POTION_CHARGES - 1) / POTION_CHARGES : 1;
-    if (strcmp(it->type->code, "key") == 0 || strcmp(it->type->code, "tsc") == 0)
+    if (items_is_tome(it->type))
+        return it->amount;
+    if (strcmp(it->type->code, "key") == 0 || items_scroll_kind(it->type))
         return it->amount > 0 ? it->amount : 1;
     return 1;
 }
@@ -3428,8 +3804,8 @@ static int stack_cap(const ItemType *t)
         return POTION_STACK * POTION_CHARGES;
     if (strcmp(t->code, "key") == 0)
         return t->max_stack;
-    if (strcmp(t->code, "tsc") == 0)
-        return TP_STACK;
+    if (items_scroll_kind(t) && !items_is_tome(t))
+        return active_gameplay().scroll_stacks ? TP_STACK : 0;
     return 0;
 }
 
@@ -3437,6 +3813,9 @@ static int stack_cap(const ItemType *t)
    juntan: los tragos de cada una se perderían) */
 static int stack_fits(const Item *into, const Item *it)
 {
+    if (!active_gameplay().scroll_stacks && items_is_tome(into->type) && !items_is_tome(it->type) &&
+        items_scroll_kind(into->type) == items_scroll_kind(it->type))
+        return it->amount > 0 && into->amount + it->amount <= TP_STACK;
     int cap = stack_cap(it->type), a = it->amount > 0 ? it->amount : 1;
     if (!cap || into->type != it->type || into->quality != it->quality || into->amount + a > cap)
         return 0;
@@ -3454,12 +3833,135 @@ static Item potion_take_one(Item *stack)
     return one;
 }
 
+static int belt_capacity(const Player *p)
+{
+    const ItemType *belt = p->equip[SLOT_BELT].type;
+    if (!belt)
+        return 1;
+    if (!strcmp(belt->code, "lbl") || !strcmp(belt->code, "vbl"))
+        return 2;
+    if (!strcmp(belt->code, "mbl") || !strcmp(belt->code, "tbl"))
+        return 3;
+    return 4;
+}
+
+static int potion_family(const ItemType *t)
+{
+    return t->heal_pct ? 2 : t->heal_life ? 0 : t->heal_mana ? 1 :
+           t->stamina_ticks ? 3 : t->antidote_ticks ? 4 : 5;
+}
+
+static int potion_strength(const ItemType *t)
+{
+    switch (potion_family(t)) {
+    case 0: return t->heal_life;
+    case 1: return t->heal_mana;
+    case 2: return t->heal_pct;
+    case 3: return t->stamina_ticks;
+    case 4: return t->antidote_ticks;
+    default: return t->thaw_ticks;
+    }
+}
+
+static int belt_count(const Player *p, int i)
+{
+    int count = p->belt[i].type ? stack_count(&p->belt[i]) : 0;
+    for (int k = 0; k < p->belt_under_count[i]; k++)
+        count += stack_count(&p->belt_under[i][k]);
+    return count;
+}
+
+static const ItemType *belt_preference(const Player *p, int i)
+{
+    return p->belt_seed[i] ? p->belt_seed[i] : p->belt[i].type;
+}
+
+static int belt_accepts(const Player *p, int i, const Item *one, int match_tier)
+{
+    const ItemType *seed = belt_preference(p, i);
+    return belt_count(p, i) < belt_capacity(p) &&
+           (!seed || (match_tier ? seed == one->type : potion_family(seed) == potion_family(one->type)));
+}
+
+static void belt_add_one(Player *p, int i, const Item *one)
+{
+    Item *top = &p->belt[i];
+    if (top->type == one->type && top->quality == one->quality &&
+        (top->amount % POTION_CHARGES == 0 || one->amount % POTION_CHARGES == 0)) {
+        top->amount += one->amount;
+    } else {
+        if (top->type)
+            p->belt_under[i][p->belt_under_count[i]++] = *top;
+        *top = *one;
+    }
+    if (!p->belt_seed[i])
+        p->belt_seed[i] = one->type;
+}
+
+static Item belt_take_one(Player *p, int i)
+{
+    Item *top = &p->belt[i];
+    Item one = potion_take_one(top);
+    if (top->amount <= 0) {
+        if (p->belt_under_count[i]) {
+            *top = p->belt_under[i][--p->belt_under_count[i]];
+        } else {
+            *top = (Item){0};
+            p->belt_seed[i] = NULL;
+            p->belt_refill_ticks[i] = 0;
+        }
+    }
+    return one;
+}
+
+/* Return displaced stacks atomically before changing the assigned potion. */
+static int belt_replace(Player *p, int i, const Item *one)
+{
+    if (p->belt[i].type) {
+        int count = p->bag_count;
+        Item backup[BAG_MAX];
+        uint8_t xs[BAG_MAX], ys[BAG_MAX];
+        memcpy(backup, p->bag, count * sizeof backup[0]);
+        memcpy(xs, p->bag_x, count * sizeof xs[0]);
+        memcpy(ys, p->bag_y, count * sizeof ys[0]);
+        int ok = bag_add(p, &p->belt[i]);
+        for (int k = 0; ok && k < p->belt_under_count[i]; k++)
+            ok = bag_add(p, &p->belt_under[i][k]);
+        if (!ok) {
+            memcpy(p->bag, backup, count * sizeof backup[0]);
+            memcpy(p->bag_x, xs, count * sizeof xs[0]);
+            memcpy(p->bag_y, ys, count * sizeof ys[0]);
+            p->bag_count = count;
+            return 0;
+        }
+    }
+    p->belt[i] = *one;
+    p->belt_under_count[i] = 0;
+    p->belt_seed[i] = one->type;
+    p->belt_refill_ticks[i] = 0;
+    return 1;
+}
+
 /* ---- El cofre (stash) ----
    Pestañas de STASH_W x STASH_H, cada objeto en su lugar como en la mochila.
    Se abre con A en el cofre de cada pueblo (el objeto Bank, OperateFn 32) y
    ocupa en el inventario el lugar del equipo, como el cubo. */
 
 /* Las pestañas que tiene: una por acto al que llegó y las compradas */
+typedef struct {
+    Item items[STASH_CELLS];
+    uint8_t x[STASH_CELLS], y[STASH_CELLS];
+    char name[19];
+    int icon;
+    int count;
+} SharedStashPage;
+
+static SharedStashPage s_shared_pages[SHARED_PAGES];
+static int s_shared_available;
+static int shared_stash_flush(void);
+static int shared_stash_commit(const Player *p);
+static int shared_stash_before_delete(int slot);
+
 static int stash_tabs(const Player *p)
 {
     int acts = p->act_max < 1 ? 1 : p->act_max > STASH_ACTS ? STASH_ACTS : p->act_max;
@@ -3467,13 +3969,11 @@ static int stash_tabs(const Player *p)
     return n < STASH_TABS ? n : STASH_TABS;
 }
 
-/* Lo que cuesta la próxima: el triple de la anterior */
+/* The remaster's standard extra pages do not cost in-game gold. */
 static int stash_price(const Player *p)
 {
-    int64_t price = STASH_PRICE;
-    for (int k = 0; k < p->stash_bought; k++)
-        price *= 3;
-    return price > 2000000000 ? 2000000000 : (int)price;
+    (void)p;
+    return STASH_PRICE;
 }
 
 static int stash_can_buy(const Player *p)
@@ -3481,31 +3981,90 @@ static int stash_can_buy(const Player *p)
     return p->stash_bought < STASH_BUY_MAX && stash_tabs(p) < STASH_TABS;
 }
 
+static int stash_tab_available(const Player *p, int tab)
+{
+    if (tab >= STASH_SHARED0)
+        return tab < STASH_LABELS && s_shared_available && !s_net_local && p->slot > 0;
+    return tab >= 0 && tab < stash_tabs(p);
+}
+
+static SharedStashPage *shared_page(int tab)
+{
+    return &s_shared_pages[tab - STASH_SHARED0];
+}
+
+static Item *stash_items(Player *p, int tab)
+{
+    return tab >= STASH_SHARED0 ? shared_page(tab)->items : p->stash[tab];
+}
+
+static const Item *stash_items_const(const Player *p, int tab)
+{
+    return tab >= STASH_SHARED0 ? shared_page(tab)->items : p->stash[tab];
+}
+
+static int stash_count(const Player *p, int tab)
+{
+    return tab >= STASH_SHARED0 ? shared_page(tab)->count : p->stash_count[tab];
+}
+
+static int stash_x(const Player *p, int tab, int i)
+{
+    return tab >= STASH_SHARED0 ? shared_page(tab)->x[i] : p->stash_x[tab][i];
+}
+
+static int stash_y(const Player *p, int tab, int i)
+{
+    return tab >= STASH_SHARED0 ? shared_page(tab)->y[i] : p->stash_y[tab][i];
+}
+
+static const char *stash_shared_name(int tab)
+{
+    static const char *const names[] = { "Shared 1", "Shared 2", "Shared 3" };
+    return names[tab - STASH_SHARED0];
+}
+
 /* Objeto de la pestaña que ocupa la casilla (x, y), o -1 */
 static int stash_at(const Player *p, int tab, int x, int y)
 {
-    for (int i = 0; i < p->stash_count[tab]; i++) {
-        const ItemType *t = p->stash[tab][i].type;
-        if (x >= p->stash_x[tab][i] && x < p->stash_x[tab][i] + t->inv_w && y >= p->stash_y[tab][i] &&
-            y < p->stash_y[tab][i] + t->inv_h)
+    const Item *items = stash_items_const(p, tab);
+    for (int i = 0; i < stash_count(p, tab); i++) {
+        const ItemType *t = items[i].type;
+        int ix = stash_x(p, tab, i), iy = stash_y(p, tab, i);
+        if (x >= ix && x < ix + t->inv_w && y >= iy && y < iy + t->inv_h)
             return i;
     }
     return -1;
 }
 
-static int stash_add_at(Player *p, int tab, const Item *it, int x, int y)
+static int stash_space_at(const Player *p, int tab, const ItemType *t, int x, int y)
 {
-    const ItemType *t = it->type;
-    if (p->stash_count[tab] >= STASH_CELLS || x < 0 || y < 0 || x + t->inv_w > STASH_W || y + t->inv_h > STASH_H)
+    if (stash_count(p, tab) >= STASH_CELLS || x < 0 || y < 0 || x + t->inv_w > STASH_W || y + t->inv_h > STASH_H)
         return 0;
     for (int a = 0; a < t->inv_h; a++)
         for (int b = 0; b < t->inv_w; b++)
             if (stash_at(p, tab, x + b, y + a) >= 0)
                 return 0;
-    int n = p->stash_count[tab]++;
-    p->stash[tab][n] = *it;
-    p->stash_x[tab][n] = (uint8_t)x;
-    p->stash_y[tab][n] = (uint8_t)y;
+    return 1;
+}
+
+static int stash_add_at(Player *p, int tab, const Item *it, int x, int y)
+{
+    if (!stash_space_at(p, tab, it->type, x, y))
+        return 0;
+    Item *items = stash_items(p, tab);
+    int n;
+    if (tab >= STASH_SHARED0) {
+        SharedStashPage *page = shared_page(tab);
+        n = page->count++;
+        page->x[n] = (uint8_t)x;
+        page->y[n] = (uint8_t)y;
+    } else {
+        n = p->stash_count[tab]++;
+        p->stash_x[tab][n] = (uint8_t)x;
+        p->stash_y[tab][n] = (uint8_t)y;
+    }
+    items[n] = *it;
     return 1;
 }
 
@@ -3513,9 +4072,10 @@ static int stash_add_at(Player *p, int tab, const Item *it, int x, int y)
    columnas, como la mochila) */
 static int stash_add(Player *p, int tab, const Item *it)
 {
-    for (int k = 0; k < p->stash_count[tab]; k++)
-        if (stack_fits(&p->stash[tab][k], it)) {
-            p->stash[tab][k].amount += it->amount > 0 ? it->amount : 1;
+    Item *items = stash_items(p, tab);
+    for (int k = 0; k < stash_count(p, tab); k++)
+        if (stack_fits(&items[k], it)) {
+            items[k].amount += it->amount > 0 ? it->amount : 1;
             return 1;
         }
     for (int x = 0; x + it->type->inv_w <= STASH_W; x++)
@@ -3527,6 +4087,14 @@ static int stash_add(Player *p, int tab, const Item *it)
 
 static void stash_remove(Player *p, int tab, int i)
 {
+    if (tab >= STASH_SHARED0) {
+        SharedStashPage *page = shared_page(tab);
+        size_t tail = (size_t)(--page->count - i);
+        memmove(page->items + i, page->items + i + 1, tail * sizeof page->items[0]);
+        memmove(page->x + i, page->x + i + 1, tail);
+        memmove(page->y + i, page->y + i + 1, tail);
+        return;
+    }
     for (int k = i; k < p->stash_count[tab] - 1; k++) {
         p->stash[tab][k] = p->stash[tab][k + 1];
         p->stash_x[tab][k] = p->stash_x[tab][k + 1];
@@ -3587,19 +4155,6 @@ static void stash_buy(Player *p)
     show_message(p, msg);
 }
 
-/* Cuánto vale un objeto para comparar con lo que tiene puesto */
-static int item_score(const Item *it)
-{
-    if (!it->type)
-        return -1;
-    if (it->type->kind == ITEM_WEAPON) {
-        int lo, hi;
-        items_damage(it, &lo, &hi);
-        return lo + hi;
-    }
-    return items_defense(it);
-}
-
 /* El sonido de juntar una pila de oro al pasar, como el Resurrected: uno de sus cuatro de pilas
    (item_auto_gold_tiny/small/med/large_pickup_hd); al caer suena el del oro de siempre (item_gold). -1 = no están (se
    importó antes): el de siempre. amount: lo que se lleva, con el hallazgo de oro (la pila del Resurrected ya lo trae).
@@ -3633,39 +4188,27 @@ static int pick_up(Player *p, const Item *it)
         p->gold += it->amount * (100 + p->bonus[STAT_GOLD_PCT]) / 100;
         return 1;
     }
-    if (is_potion(t)) {
-        for (int i = 0; i < BELT_SLOTS; i++)
-            if (!p->belt[i].type) {
-                Item rest = *it, one = potion_take_one(&rest);
-                if (rest.amount > 0 && !bag_add(p, &rest))
-                    break; /* (una pila que no entra: entera a la mochila o queda en el suelo) */
-                p->belt[i] = one;
-                return 1;
-            }
+    if (is_potion(t))
         return bag_add(p, it);
-    }
     if (t->slot != SLOT_NONE && !is_quest_item(t)) { /* el bastón y el amuleto del Báculo, a la mochila (van al cubo) */
         Item *cur = &p->equip[equip_slot_for(p, t)];
         /* Un arma de dos manos no va con escudo (sí con carcaj); el carcaj se
            pone solo si el arma usa esa munición y la mano está libre */
         const ItemType *weapon = p->equip[SLOT_WEAPON].type;
-        int blocked = t->slot == SLOT_SHIELD && !items_offhand_ok(weapon, t);
+        int blocked = t->slot == SLOT_SHIELD && !player_offhand_ok(p, weapon, t);
         if (t->ammo)
             blocked = items_ammo_for(weapon) != t->ammo || cur->type;
         if (!meets_item(p, it))
             blocked = 1;
-        if (is_quest_item(cur->type))
-            blocked = 1; /* la Voluntad de Khalim en la mano (para el Orbe) no se cambia sola por un arma mejor */
+        if (cur->type)
+            blocked = 1;
         const ItemType *off = p->equip[SLOT_SHIELD].type;
         if (t->slot == SLOT_WEAPON && items_ammo_for(t) && !(off && off->ammo == items_ammo_for(t)))
             blocked = 1; /* un arco o una ballesta sin su carcaj no se pone solo: no podría tirar */
-        if (!blocked && (t->ammo || item_score(it) > item_score(cur))) {
-            if (cur->type && !bag_add(p, cur))
-                return 0;
+        if (t->slot == SLOT_WEAPON && off && !player_offhand_ok(p, t, off))
+            blocked = 1;
+        if (!blocked) {
             *cur = *it;
-            if (t->slot == SLOT_WEAPON && !items_offhand_ok(t, p->equip[SLOT_SHIELD].type) &&
-                bag_add(p, &p->equip[SLOT_SHIELD]))
-                p->equip[SLOT_SHIELD].type = NULL;
             return 1;
         }
     }
@@ -3725,7 +4268,7 @@ static int meets_item(const Player *p, const Item *it)
 {
     int rs, rd;
     item_reqs(p, it->type, it, &rs, &rd);
-    return it->type && !other_class(p, it->type) && player_str(p) >= rs && player_dex(p) >= rd &&
+    return it->type && !items_unidentified(it) && !other_class(p, it->type) && player_str(p) >= rs && player_dex(p) >= rd &&
            p->level_num >= items_level_req(it);
 }
 
@@ -3735,7 +4278,7 @@ static const char *reqs_message(const Player *p, const Item *it)
     const ItemType *t = it->type;
     int rs, rd;
     item_reqs(p, t, it, &rs, &rd);
-    return other_class(p, t) ? tr("Es de otra clase") : player_str(p) < rs ? tr("Te falta fuerza")
+    return items_unidentified(it) ? tr("Objeto sin identificar") : other_class(p, t) ? tr("Es de otra clase") : player_str(p) < rs ? tr("Te falta fuerza")
          : player_dex(p) < rd ? tr("Te falta destreza") : tr("Te falta nivel");
 }
 
@@ -3770,7 +4313,8 @@ static int bonus_off_weapon(const Player *p, int stat)
 
 /* Lo mismo con un % de daño de la habilidad (Porrazo, Concentración...):
    como en el original, se suma al de la fuerza y los dominios */
-static void weapon_damage_pct(const Player *p, int thrown, int extra_pct, int *dmin, int *dmax)
+static void weapon_damage_with_bonus(const Player *p, int thrown, int extra_pct, int extra_min, int extra_max,
+                                     int *dmin, int *dmax)
 {
     /* Con dos armas, la del golpe en curso (p->hand) */
     int dual = dual_wield(p);
@@ -3783,8 +4327,8 @@ static void weapon_damage_pct(const Player *p, int thrown, int extra_pct, int *d
             items_damage(w, &lo, &hi);
     }
     /* Lo que suma el resto (los anillos, los conjuntos, los talismanes) */
-    lo += bonus_off_weapon(p, STAT_DMG_MIN) + bonus_off_weapon(p, STAT_DMG_FLAT);
-    hi += bonus_off_weapon(p, STAT_DMG_MAX) + bonus_off_weapon(p, STAT_DMG_FLAT);
+    lo += extra_min + bonus_off_weapon(p, STAT_DMG_MIN) + bonus_off_weapon(p, STAT_DMG_FLAT);
+    hi += extra_max + bonus_off_weapon(p, STAT_DMG_MAX) + bonus_off_weapon(p, STAT_DMG_FLAT);
     if (hi < lo)
         hi = lo;
     if (w->type && (w->type->str_bonus || w->type->dex_bonus))
@@ -3801,6 +4345,11 @@ static void weapon_damage_pct(const Player *p, int thrown, int extra_pct, int *d
     *dmax = hi * pct / 100;
     if (*dmax < *dmin)
         *dmax = *dmin;
+}
+
+static void weapon_damage_pct(const Player *p, int thrown, int extra_pct, int *dmin, int *dmax)
+{
+    weapon_damage_with_bonus(p, thrown, extra_pct, 0, 0, dmin, dmax);
 }
 
 static void player_damage(const Player *p, int *dmin, int *dmax)
@@ -3843,12 +4392,13 @@ static int player_defense(const Player *p)
         return 0;
     int def = player_dex(p) / 4 + p->bonus[STAT_AC]; /* la defensa de más de todos los objetos */
     for (int s = 0; s < SLOT_COUNT; s++)
-        if (p->equip[s].type && p->equip[s].type->kind == ITEM_ARMOR) /* la de cada armadura, con su % */
+        if (p->equip[s].type && p->equip[s].type->kind == ITEM_ARMOR && !broken_item(&p->equip[s]))
             def += p->equip[s].ac * (100 + items_stat(&p->equip[s], STAT_AC_PCT)) / 100;
     /* Piel de hierro, Grito, las armaduras de hielo, Desafío, Escudo sagrado, lo que sube con el nivel, el
        santuario de armadura y la Defense Curse de las súcubos (skill_armor_percent -ln56: 50 + 5 por nivel) */
     int pct = 100 + p->sk_def_pct + p->shout_pct + (p->armor_ticks > 0 ? p->armor_pct : 0) + p->au_def_pct +
-              (p->hs_ticks > 0 ? p->hs_def : 0) + p->dru_def_pct + p->lvl_ac_pct +
+              (p->hs_ticks > 0 ? p->hs_def : 0) + (p->cloak_ticks > 0 ? p->cloak_def : 0) +
+              p->dru_def_pct + p->lvl_ac_pct +
               (p->shrine_ticks > 0 && p->shrine_kind == 6 ? p->shrine_arg0 : 0) -
               (p->curse == A4C_DEFENSE ? 50 + 5 * (p->curse_lvl - 1) : 0) + p->conv_def;
     return def * (pct > 0 ? pct : 0) / 100;
@@ -3859,7 +4409,8 @@ static int player_attack_rating(const Player *p)
 {
     const CharClass *c = &s_classes[p->cls];
     return ((player_dex(p) - 7) * 5 + c->to_hit + p->bonus[STAT_AR]) *
-           (100 + p->sk_ar_pct + p->au_ar_pct + p->prg_ar + p->dru_ar_pct + p->bonus[STAT_AR_PCT]) / 100;
+           (100 + p->sk_ar_pct + p->au_ar_pct + p->prg_ar + p->dru_ar_pct + p->bonus[STAT_AR_PCT] +
+            (p->enchant_ticks > 0 ? p->enchant_ar : 0)) / 100;
 }
 
 /* La resistencia (0 fuego, 1 frío, 2 rayo, 3 veneno): la de las
@@ -3869,7 +4420,7 @@ static int player_attack_rating(const Player *p)
 static int player_resist(const Player *p, int ri)
 {
     static const int k_res[4] = { STAT_RES_FIRE, STAT_RES_COLD, STAT_RES_LTNG, STAT_RES_POIS };
-    int r = p->bonus[k_res[ri]] + (ri < 3 ? p->resist[ri] + p->au_res[ri] : 0) + (p->a5_flags & A5F_RESIST ? 10 : 0) +
+    int r = p->bonus[k_res[ri]] + p->resist[ri] + (ri < 3 ? p->au_res[ri] : 0) + (p->a5_flags & A5F_RESIST ? 10 : 0) +
             s_dl_resist;
     if (p->curse == A4C_LOWERRES) /* Bajar resistencias (dm56: de 25 a 70 %) */
         r -= 25 + (70 - 25) * (110 * p->curse_lvl / (p->curse_lvl + 6)) / 100;
@@ -3911,17 +4462,33 @@ static int player_elem_hit(Player *p, int elem, int amount)
 static void give_start_items(Player *p)
 {
     const CharClass *c = &s_classes[p->cls];
-    for (int i = 0; i < 3; i++) {
-        const ItemType *t = c->start_items[i] ? items_find(c->start_items[i]) : NULL;
-        if (t) {
-            Item it = items_make(t);
-            pick_up(p, &it);
+    for (int i = 0; i < 2; i++) {
+        const ItemType *type = c->start_items[i] ? items_find(c->start_items[i]) : NULL;
+        if (!type)
+            continue;
+        Item item = items_make(type);
+        int start_skill = i == 0 && skills_global_class(c->start_skill_id) == p->cls
+                        ? skills_global_local(c->start_skill_id) : -1;
+        if (start_skill >= 0) {
+            char param[16];
+            snprintf(param, sizeof param, "%d", c->start_skill_id);
+            items_apply_prop(&item, "skill", param, 1, 1);
         }
+        pick_up(p, &item);
+        if (start_skill >= 0 && p->equip[SLOT_WEAPON].type == type)
+            p->buttons[p->skill_set][1] = start_skill;
     }
-    const ItemType *tp = items_find("tsc"); /* y un Pergamino de Portal, como en el original */
-    if (tp) {
-        Item it = items_make(tp);
-        bag_add(p, &it);
+    const ItemType *potion = items_find("hp1");
+    if (potion)
+        for (int i = 0; i < BELT_SLOTS; i++)
+            p->belt[i] = items_make(potion);
+    static const char *const scroll_codes[] = { "tsc", "isc" };
+    for (int i = 0; i < 1 + active_gameplay().identification; i++) {
+        const ItemType *type = items_find(scroll_codes[i]);
+        if (type) {
+            Item item = items_make(type);
+            bag_add(p, &item);
+        }
     }
 }
 
@@ -3954,61 +4521,131 @@ static void apply_potion(Player *p, const ItemType *t)
     if (t->thaw_ticks) { /* y deja de estar enfriado */
         p->thaw_ticks = t->thaw_ticks;
         p->chill_ticks = 0;
+        p->frozen_ticks = 0;
         show_message(p, "Resistencia al frío");
     }
     if (p->hp > p->hp_max) p->hp = p->hp_max;
     if (p->mana > p->mana_max) p->mana = p->mana_max;
 }
 
-/* 0 vida, 1 maná, 2 rejuvenecimiento, 3 estamina */
-static int potion_kind(const ItemType *t)
+/* Only a manually populated slot can refill. Its stack holds one potion tier. */
+static int belt_refill_candidate(const Player *p, int i)
 {
-    return t->heal_pct ? 2 : t->heal_life ? 0 : t->heal_mana ? 1 : 3;
-}
+    const Item *slot = &p->belt[i];
+    if (!slot->type || belt_count(p, i) >= belt_capacity(p))
+        return -1;
 
-/* Una casilla del cinturón quedó vacía: baja una poción de la mochila,
-   primero una igual a la que había, si no una de la misma clase (vida,
-   maná...) y si no cualquiera */
-static void belt_refill(Player *p, int i, const ItemType *like)
-{
-    int best = -1, best_score = 0;
+    int best = -1, best_strength = -1, best_charges = 0;
+    int match_tier = active_gameplay().potion_match_tier;
     for (int k = 0; k < p->bag_count; k++) {
-        const ItemType *t = p->bag[k].type;
-        if (!t || !is_potion(t))
+        const Item *stock = &p->bag[k];
+        if (!is_potion(stock->type))
             continue;
-        int score = !like ? 1 : t == like ? 3 : potion_kind(t) == potion_kind(like) ? 2 : 1;
-        if (score > best_score) {
-            best_score = score;
+        Item rest = *stock, one = potion_take_one(&rest);
+        int strength = potion_strength(stock->type);
+        if (belt_accepts(p, i, &one, match_tier) &&
+            (strength > best_strength || (strength == best_strength && one.amount > best_charges))) {
+            best_strength = strength;
+            best_charges = one.amount;
             best = k;
         }
     }
-    if (best >= 0) {
-        p->belt[i] = potion_take_one(&p->bag[best]);
-        if (p->bag[best].amount <= 0)
-            bag_remove(p, best);
-    }
+    return best;
 }
 
-/* Un trago de una poción (cada una tiene POTION_CHARGES); 1 si se terminó */
+static int belt_refill(Player *p, int i)
+{
+    int best = belt_refill_candidate(p, i);
+    if (best < 0)
+        return 0;
+    Item one = potion_take_one(&p->bag[best]);
+    belt_add_one(p, i, &one);
+    if (p->bag[best].amount <= 0)
+        bag_remove(p, best);
+    return 1;
+}
+
+#define BELT_REFILL_DELAY (10 * TICK_RATE)
+#define BELT_PEACE_DELAY (30 * TICK_RATE)
+
+static void tick_belt_refills(Player *p, int in_combat)
+{
+    if (p->state == PS_DEAD || p->state == PS_DYING) {
+        p->belt_peace_ticks = 0;
+        return;
+    }
+    if (in_combat || p->state == PS_ATTACK)
+        p->belt_peace_ticks = 0;
+    if (!in_combat && p->state != PS_ATTACK && p->belt_peace_ticks < BELT_PEACE_DELAY)
+        p->belt_peace_ticks++;
+    int safe = p->belt_peace_ticks >= BELT_PEACE_DELAY;
+    if (p->inv_open)
+        return;
+    int capacity = belt_capacity(p);
+    for (int i = 0; i < BELT_SLOTS; i++) {
+        Item *slot = &p->belt[i];
+        if (!slot->type || belt_count(p, i) >= capacity) {
+            p->belt_refill_ticks[i] = 0;
+            continue;
+        }
+        if (safe) {
+            if (p->belt_peace_ticks == BELT_PEACE_DELAY || s_ticks % TICK_RATE == 0 ||
+                p->belt_refill_ticks[i] == BELT_REFILL_DELAY)
+                while (belt_count(p, i) < capacity && belt_refill(p, i))
+                    ;
+            p->belt_refill_ticks[i] = 0;
+            continue;
+        }
+        int candidate = belt_refill_candidate(p, i);
+        if (candidate < 0) {
+            p->belt_refill_ticks[i] = 0;
+        } else if (p->belt_refill_ticks[i] == 0) {
+            p->belt_refill_ticks[i] = BELT_REFILL_DELAY;
+        } else if (--p->belt_refill_ticks[i] == 0) {
+            belt_refill(p, i);
+            if (belt_refill_candidate(p, i) >= 0)
+                p->belt_refill_ticks[i] = BELT_REFILL_DELAY;
+        }
+    }
+    if (p->belt_peace_ticks == BELT_PEACE_DELAY)
+        p->belt_peace_ticks++;
+}
+
+static int potion_can_restore(const Player *p, const ItemType *t)
+{
+    if (t->heal_pct || t->heal_life || t->heal_mana || t->stamina_ticks)
+        return ((t->heal_pct || t->heal_life) && p->hp < p->hp_max) ||
+               ((t->heal_pct || t->heal_mana) && p->mana < p->mana_max) ||
+               (t->stamina_ticks && !active_gameplay().no_stamina && p->stamina < p->stamina_max);
+    return 1; /* Antidote and thawing potions also grant resistance. */
+}
+
+/* A sip consumes one charge when the potion can help. Returns 1 when empty. */
 static int potion_sip(Player *p, Item *it)
 {
+    if (!potion_can_restore(p, it->type))
+        return 0;
     apply_potion(p, it->type);
     if (it->amount <= 0)
         it->amount = POTION_CHARGES;
     return --it->amount <= 0; /* (en una pila, de la de arriba) */
 }
 
-/* Toma de la poción de una casilla del cinturón. Cuando se termina, otra
-   poción de la mochila baja a ocupar esa casilla (como en el original). */
+/* Finishing a potion leaves room for a timed refill from the backpack. */
 static void drink_slot(Player *p, int i)
 {
     if (i < 0 || i >= BELT_SLOTS || !p->belt[i].type)
         return;
-    const ItemType *t = p->belt[i].type;
-    if (!potion_sip(p, &p->belt[i]))
+    Item *slot = &p->belt[i];
+    const ItemType *t = slot->type;
+    if (!potion_can_restore(p, t))
         return;
-    memset(&p->belt[i], 0, sizeof p->belt[i]);
-    belt_refill(p, i, t);
+    apply_potion(p, t);
+    belt_take_one(p, i);
+    if (!slot->type)
+        p->belt_refill_ticks[i] = 0;
+    else if (!p->belt_refill_ticks[i] && belt_refill_candidate(p, i) >= 0)
+        p->belt_refill_ticks[i] = BELT_REFILL_DELAY;
 }
 
 static int potion_match(const ItemType *t, int kind)
@@ -4016,34 +4653,19 @@ static int potion_match(const ItemType *t, int kind)
     return kind == 0 ? (t->heal_life || t->heal_pct) : kind == 1 ? (t->heal_mana || t->heal_pct) : t->stamina_ticks > 0;
 }
 
-/* Toma la primera poción del cinturón que sirva: vida, maná o estamina. Si
-   en el cinturón no hay de esa clase pero en la mochila sí, toma de esa
-   (y si hay lugar en el cinturón, la pone ahí) */
+/* Potion shortcuts use the belt and wait for its timed refill. */
 static void drink(Player *p, int kind)
 {
+    int best = -1;
     for (int i = 0; i < BELT_SLOTS; i++) {
         const ItemType *t = p->belt[i].type;
-        if (t && potion_match(t, kind)) {
-            drink_slot(p, i);
-            return;
-        }
-    }
-    for (int k = 0; k < p->bag_count; k++) {
-        const ItemType *t = p->bag[k].type;
-        if (!t || !is_potion(t) || !potion_match(t, kind))
+        if (!t || !potion_match(t, kind) || !potion_can_restore(p, t))
             continue;
-        for (int i = 0; i < BELT_SLOTS; i++)
-            if (!p->belt[i].type) {
-                p->belt[i] = potion_take_one(&p->bag[k]);
-                if (p->bag[k].amount <= 0)
-                    bag_remove(p, k);
-                drink_slot(p, i);
-                return;
-            }
-        if (potion_sip(p, &p->bag[k]))
-            bag_remove(p, k);
-        return;
+        if (best < 0 || p->belt_refill_ticks[i] < p->belt_refill_ticks[best])
+            best = i;
     }
+    if (best >= 0)
+        drink_slot(p, best);
 }
 
 /* ---- Inventario manejado a mano ----
@@ -4072,15 +4694,7 @@ static int equip_from_bag(Player *p, int i)
     int ox = p->bag_x[i], oy = p->bag_y[i], back = -1;
     if (t->slot == SLOT_NONE)
         return -1;
-    /* El Bárbaro con un arma de una mano y la izquierda libre: la segunda
-       arma va a la izquierda (dos armas) */
-    if (t->slot == SLOT_WEAPON && offhand_weapon_ok(p, t) && p->equip[SLOT_WEAPON].type &&
-        !p->equip[SLOT_SHIELD].type && meets_reqs(p, t)) {
-        bag_remove(p, i);
-        p->equip[SLOT_SHIELD] = it;
-        return -1;
-    }
-    if (t->slot == SLOT_SHIELD && !items_offhand_ok(p->equip[SLOT_WEAPON].type, t)) {
+    if (t->slot == SLOT_SHIELD && !player_offhand_ok(p, p->equip[SLOT_WEAPON].type, t)) {
         show_message(p, "Con un arma a dos manos no va escudo");
         return -1;
     }
@@ -4091,6 +4705,10 @@ static int equip_from_bag(Player *p, int i)
     }
     bag_remove(p, i);
     int slot = equip_slot_for(p, t);
+    if (t->slot == SLOT_RING1 && p->compare_secondary && p->equip[SLOT_RING1].type && p->equip[SLOT_RING2].type)
+        slot = SLOT_RING2;
+    if (t->slot == SLOT_WEAPON && p->compare_offhand && offhand_weapon_ok(p, t))
+        slot = SLOT_SHIELD;
     Item old = p->equip[slot];
     p->equip[slot] = it;
     if (old.type && !bag_add_at(p, &old, ox, oy) && !bag_add(p, &old)) {
@@ -4102,7 +4720,7 @@ static int equip_from_bag(Player *p, int i)
     }
     if (old.type)
         back = p->bag_count - 1;
-    if (t->slot == SLOT_WEAPON && !items_offhand_ok(t, p->equip[SLOT_SHIELD].type)) {
+    if (slot == SLOT_WEAPON && !player_offhand_ok(p, t, p->equip[SLOT_SHIELD].type)) {
         if (bag_add(p, &p->equip[SLOT_SHIELD]))
             p->equip[SLOT_SHIELD].type = NULL;
     }
@@ -4115,9 +4733,11 @@ static int compare_slot(const Player *p, const ItemType *t)
 {
     if (!t || t->slot == SLOT_NONE)
         return -1;
-    if (t->slot == SLOT_WEAPON && offhand_weapon_ok(p, t) && p->equip[SLOT_WEAPON].type && !p->equip[SLOT_SHIELD].type)
-        return -1; /* (la segunda arma del Bárbaro: va a la otra mano, que está libre) */
     int s = equip_slot_for(p, t);
+    if (t->slot == SLOT_RING1 && p->compare_secondary && p->equip[SLOT_RING1].type && p->equip[SLOT_RING2].type)
+        s = SLOT_RING2;
+    if (t->slot == SLOT_WEAPON && p->compare_offhand && offhand_weapon_ok(p, t))
+        s = SLOT_SHIELD;
     return p->equip[s].type ? s : -1;
 }
 
@@ -4131,7 +4751,7 @@ static Item *cursor_item(Player *p)
     }
     if (sel >= INV_STASH0 && sel < INV_STAB0) {
         int k = stash_at(p, p->stash_tab, (sel - INV_STASH0) % STASH_W, (sel - INV_STASH0) / STASH_W);
-        return k >= 0 ? &p->stash[p->stash_tab][k] : NULL;
+        return k >= 0 ? &stash_items(p, p->stash_tab)[k] : NULL;
     }
     if (sel >= INV_TRANSMUTE)
         return NULL;
@@ -4190,9 +4810,11 @@ static void stash_button(Player *p, int sel)
 {
     if (sel >= INV_STAB0 && sel < INV_GOLD_IN) {
         int k = sel - INV_STAB0;
-        if (k < stash_tabs(p)) { /* otra pestaña (también con algo en la mano) */
+        if (stash_tab_available(p, k)) {
             p->stash_tab = k;
             audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
+        } else if (k != stash_tabs(p) || !stash_can_buy(p)) {
+            return;
         } else if (!p->stash_confirm) { /* "+": la primera A pregunta */
             p->stash_confirm = 1;
             audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
@@ -4201,14 +4823,159 @@ static void stash_button(Player *p, int sel)
             stash_buy(p);
             save_character(p);
         }
-    } else if (sel == INV_GOLD_IN || sel == INV_GOLD_OUT) {
+    } else if (p->stash_tab < STASH_SHARED0 &&
+               (sel == INV_GOLD_IN || sel == INV_GOLD_OUT)) {
         stash_move_gold(p, sel == INV_GOLD_IN);
     }
+}
+
+static int identify_with_scroll(Player *p, Item *target)
+{
+    if (!items_unidentified(target))
+        return 0;
+    for (int i = 0; i < p->bag_count; i++) {
+        Item *scroll = &p->bag[i];
+        if (items_scroll_kind(scroll->type) != 2 || scroll->amount <= 0)
+            continue;
+        target->unidentified = 0;
+        if (--scroll->amount == 0 && !items_is_tome(scroll->type))
+            bag_remove(p, i);
+        p->stats_dirty = 1;
+        show_message(p, "Objeto identificado");
+        return 1;
+    }
+    show_message(p, "No tienes pergaminos de identificación");
+    return 1;
+}
+
+static int identify_carried_items(Player *p)
+{
+    int count = 0;
+    for (int i = 0; i < p->bag_count; i++) {
+        count += items_unidentified(&p->bag[i]);
+        p->bag[i].unidentified = 0;
+    }
+    for (int i = 0; i < p->cube_count; i++) {
+        count += items_unidentified(&p->cube[i]);
+        p->cube[i].unidentified = 0;
+    }
+    count += items_unidentified(&p->held);
+    p->held.unidentified = 0;
+    if (count)
+        p->stats_dirty = 1;
+    return count;
+}
+
+static int shared_stash_held_fits(const Player *p, int x, int y, int *stack)
+{
+    int tab = p->stash_tab;
+    *stack = -1;
+    if (!stash_tab_available(p, tab) || is_quest_item(p->held.type))
+        return 0;
+    int i = stash_at(p, tab, x, y);
+    if (i >= 0 && stack_fits(&shared_page(tab)->items[i], &p->held)) {
+        *stack = i;
+        return 1;
+    }
+    return stash_space_at(p, tab, p->held.type, x, y);
+}
+
+static void shared_stash_place_held(Player *p)
+{
+    int tab = p->stash_tab, cell = p->inv_sel - INV_STASH0;
+    Item held = p->held;
+    int x = cell % STASH_W, y = cell / STASH_W;
+    if (x + held.type->inv_w > STASH_W) x = STASH_W - held.type->inv_w;
+    if (y + held.type->inv_h > STASH_H) y = STASH_H - held.type->inv_h;
+    if (is_quest_item(held.type)) {
+        show_message(p, "Quest items stay with their character.");
+        return;
+    }
+    int stack;
+    if (!shared_stash_held_fits(p, x, y, &stack)) {
+        show_message(p, "No room here in this shared tab.");
+        return;
+    }
+    if (!shared_stash_flush()) {
+        show_message(p, "Shared stash unavailable. Check storage.");
+        return;
+    }
+    SharedStashPage *page = shared_page(tab);
+    SharedStashPage previous = *page;
+    if (stack >= 0)
+        page->items[stack].amount += held.amount > 0 ? held.amount : 1;
+    else if (!stash_add_at(p, tab, &held, x, y))
+        return;
+    memset(&p->held, 0, sizeof p->held);
+    if (!shared_stash_commit(p)) {
+        *page = previous;
+        p->held = held;
+        show_message(p, "Shared stash save failed. Item is still held.");
+        return;
+    }
+    audio_play(held.type->drop_sound, AUDIO_NOPOS, AUDIO_NOPOS);
+    refresh_look(p);
+}
+
+static void shared_stash_transfer(Player *p)
+{
+    int tab = p->stash_tab, sel = p->inv_sel;
+    if (!stash_tab_available(p, tab) || !shared_stash_flush()) {
+        show_message(p, "Shared stash unavailable. Check storage.");
+        return;
+    }
+    SharedStashPage *page = shared_page(tab);
+    SharedStashPage previous = *page;
+    Item bag[BAG_MAX];
+    uint8_t bx[BAG_MAX], by[BAG_MAX];
+    int count = p->bag_count;
+    memcpy(bag, p->bag, sizeof bag);
+    memcpy(bx, p->bag_x, sizeof bx);
+    memcpy(by, p->bag_y, sizeof by);
+    if (sel >= INV_STASH0) {
+        int i = stash_at(p, tab, (sel - INV_STASH0) % STASH_W, (sel - INV_STASH0) / STASH_W);
+        if (i < 0)
+            return;
+        if (!bag_add(p, &page->items[i])) {
+            inventory_full(p);
+            return;
+        }
+        stash_remove(p, tab, i);
+    } else {
+        int i = bag_at(p, (sel - INV_CELL0) % BAG_W, (sel - INV_CELL0) / BAG_W);
+        if (i < 0)
+            return;
+        if (is_quest_item(p->bag[i].type)) {
+            show_message(p, "Quest items stay with their character.");
+            return;
+        }
+        if (!stash_add(p, tab, &p->bag[i])) {
+            show_message(p, "No room in this shared tab.");
+            return;
+        }
+        bag_remove(p, i);
+    }
+    if (!shared_stash_commit(p)) {
+        *page = previous;
+        memcpy(p->bag, bag, sizeof bag);
+        memcpy(p->bag_x, bx, sizeof bx);
+        memcpy(p->bag_y, by, sizeof by);
+        p->bag_count = count;
+        show_message(p, "Shared stash save failed. Item stayed in place.");
+    }
+    refresh_look(p);
 }
 
 static void inventory_use(Player *p)
 {
     int sel = p->inv_sel;
+    if (p->stash_open && p->stash_tab >= STASH_SHARED0 && sel < INV_STAB0 &&
+        ((sel >= INV_CELL0 && sel < INV_BELT0) || sel >= INV_STASH0)) {
+        shared_stash_transfer(p);
+        return;
+    }
+    if (!p->stash_open && identify_with_scroll(p, cursor_item(p)))
+        return;
     if (sel >= INV_STAB0) {
         stash_button(p, sel);
         return;
@@ -4216,9 +4983,17 @@ static void inventory_use(Player *p)
     if (sel >= INV_STASH0) { /* del cofre a la mochila */
         Item *it = cursor_item(p);
         if (it) {
-            if (bag_add(p, it))
-                stash_remove(p, p->stash_tab, (int)(it - p->stash[p->stash_tab]));
-            else
+            if (s_net_local && p != &s_pl[0] && is_quest_item(it->type)) {
+                show_message(p, "This quest item belongs to the host.");
+                return;
+            }
+            if (bag_add(p, it)) {
+                stash_remove(p, p->stash_tab, (int)(it - stash_items(p, p->stash_tab)));
+                if (s_net_local) {
+                    save_character(&s_pl[0]);
+                    if (p != &s_pl[0]) save_character(p);
+                }
+            } else
                 inventory_full(p);
         }
         return;
@@ -4227,9 +5002,17 @@ static void inventory_use(Player *p)
         int i = bag_at(p, (sel - INV_CELL0) % BAG_W, (sel - INV_CELL0) / BAG_W);
         if (i < 0)
             return;
-        if (stash_add(p, p->stash_tab, &p->bag[i]))
+        if (s_net_local && is_quest_item(p->bag[i].type)) {
+            show_message(p, "Quest items stay with their character.");
+            return;
+        }
+        if (stash_add(p, p->stash_tab, &p->bag[i])) {
             bag_remove(p, i);
-        else
+            if (s_net_local) {
+                save_character(&s_pl[0]);
+                if (p != &s_pl[0]) save_character(p);
+            }
+        } else
             show_message(p, "No entra en esta pestaña");
         refresh_look(p);
         return;
@@ -4297,18 +5080,26 @@ static void inventory_use(Player *p)
                 p->inv_sel = INV_CELL0 + p->bag_y[back] * BAG_W + p->bag_x[back];
             audio_play(t->drop_sound, AUDIO_NOPOS, AUDIO_NOPOS);
         } else if (is_potion(t)) {
-            int free_slot = -1;
-            for (int k = 0; k < BELT_SLOTS && free_slot < 0; k++)
-                if (!p->belt[k].type)
-                    free_slot = k;
-            if (free_slot >= 0) {
-                p->belt[free_slot] = potion_take_one(&p->bag[i]);
-                if (p->bag[i].amount <= 0)
+            Item rest = p->bag[i], one = potion_take_one(&rest);
+            int target = -1;
+            for (int k = 0; k < BELT_SLOTS; k++) {
+                if (!belt_accepts(p, k, &one, 1))
+                    continue;
+                if (target < 0 || p->belt[k].type)
+                    target = k;
+                if (p->belt[k].type)
+                    break;
+            }
+            if (target >= 0) {
+                belt_add_one(p, target, &one);
+                if (rest.amount <= 0)
                     bag_remove(p, i);
+                else
+                    p->bag[i] = rest;
             } else if (potion_sip(p, &p->bag[i])) {
                 bag_remove(p, i);
             }
-        } else if (strcmp(t->code, "tsc") == 0) {
+        } else if (items_scroll_kind(t) == 1) {
             if (tp_cast(p, i)) /* el portal se abre al lado: se cierra el inventario */
                 close_ui(p);
         } else if (strcmp(t->code, "key") == 0) {
@@ -4347,6 +5138,8 @@ static void inventory_lift(Player *p)
         stash_button(p, sel);
         return;
     }
+    if (p->stash_open && p->stash_tab >= STASH_SHARED0 && sel >= INV_STASH0)
+        return;
     Item *it = cursor_item(p);
     if (!it)
         return;
@@ -4354,6 +5147,8 @@ static void inventory_lift(Player *p)
     p->held = *it;
     if (sel >= INV_CELL0 && sel < INV_BELT0)
         bag_remove(p, (int)(it - p->bag));
+    else if (sel >= INV_BELT0 && sel < INV_SORT)
+        p->held = belt_take_one(p, sel - INV_BELT0);
     else if (sel >= INV_CUBE0 && sel < INV_TRANSMUTE)
         cube_remove(p, (int)(it - p->cube));
     else if (sel >= INV_STASH0 && sel < INV_STAB0)
@@ -4368,10 +5163,18 @@ static void inventory_lift(Player *p)
 static void inventory_place(Player *p)
 {
     int sel = p->inv_sel;
+    if (p->stash_open && sel >= INV_STASH0 && sel < INV_STAB0) {
+        if (p->stash_tab >= STASH_SHARED0) {
+            shared_stash_place_held(p);
+            return;
+        }
+        if (s_net_local)
+            return;
+    }
     Item held = p->held;
     const ItemType *t = held.type;
     Item *target = cursor_item(p);
-    if (target && t->socket_filler && items_can_socket(target, &held)) {
+    if (!p->shop_open && target && t->socket_filler && items_can_socket(target, &held)) {
         /* Una gema, runa o joya sobre un objeto con engarces libres: se engarza */
         items_socket(target, &held);
         memset(&p->held, 0, sizeof p->held);
@@ -4394,11 +5197,11 @@ static void inventory_place(Player *p)
             player_say(p, "cantuseyet");
             return;
         }
-        if (sel == SLOT_SHIELD && !items_offhand_ok(p->equip[SLOT_WEAPON].type, t)) {
+        if (sel == SLOT_SHIELD && !player_offhand_ok(p, p->equip[SLOT_WEAPON].type, t)) {
             show_message(p, "Con un arma a dos manos no va escudo");
             return;
         }
-        if (sel == SLOT_WEAPON && !items_offhand_ok(t, p->equip[SLOT_SHIELD].type)) {
+        if (sel == SLOT_WEAPON && !player_offhand_ok(p, t, p->equip[SLOT_SHIELD].type)) {
             /* Arma a dos manos: el escudo va a la mochila */
             if (!bag_add(p, &p->equip[SLOT_SHIELD])) {
                 show_message(p, "No hay lugar para el escudo");
@@ -4442,17 +5245,22 @@ static void inventory_place(Player *p)
             show_message(p, "En el cinturón van pociones");
             return;
         }
-        Item *slot = &p->belt[sel - INV_BELT0];
-        if (stack_count(&held) > 1) { /* de una pila, una sola */
-            if (slot->type) {
-                show_message(p, "Ese lugar del cinturón está ocupado");
+        int belt_slot = sel - INV_BELT0;
+        Item rest = held, one = potion_take_one(&rest);
+        if (belt_accepts(p, belt_slot, &one, 0)) {
+            belt_add_one(p, belt_slot, &one);
+            p->belt_seed[belt_slot] = one.type;
+        } else {
+            if (belt_preference(p, belt_slot) == one.type) {
+                show_message(p, "No room for that potion in this belt slot");
                 return;
             }
-            *slot = potion_take_one(&p->held);
-        } else {
-            p->held = *slot;
-            *slot = held;
+            if (!belt_replace(p, belt_slot, &one)) {
+                inventory_full(p);
+                return;
+            }
         }
+        p->held = rest.amount > 0 ? rest : (Item){0};
     } else if (sel >= INV_CUBE0 && sel < INV_TRANSMUTE) {
         int cx = (sel - INV_CUBE0) % CUBE_W, cy = (sel - INV_CUBE0) / CUBE_W;
         if (cx + t->inv_w > CUBE_W) cx = CUBE_W - t->inv_w;
@@ -4573,9 +5381,10 @@ static void stash_show(Player *p)
     p->cube_open = 0;
     p->stash_open = 1;
     p->stash_confirm = 0;
-    if (p->stash_tab < 0 || p->stash_tab >= stash_tabs(p))
+    if (!stash_tab_available(p, p->stash_tab))
         p->stash_tab = 0;
-    p->inv_sel = INV_STASH0;
+    p->inv_sel = p->stash_cursor = INV_STASH0;
+    p->backpack_cursor = INV_CELL0;
     audio_play_name("object_chest_large", AUDIO_NOPOS, AUDIO_NOPOS);
 }
 
@@ -4583,6 +5392,7 @@ static void stash_show(Player *p)
    pueblo) y se guarda la partida */
 static void inventory_close(Player *p)
 {
+    p->stash_name_tab = 0;
     if (p->stash_open) {
         p->stash_open = 0;
         p->stash_confirm = 0;
@@ -4592,22 +5402,134 @@ static void inventory_close(Player *p)
     p->inv_open = 0;
 }
 
+static void stash_step_tab(Player *p, int direction)
+{
+    int tab = p->stash_tab;
+    for (int step = 0; step < STASH_LABELS; step++) {
+        tab = (tab + direction + STASH_LABELS) % STASH_LABELS;
+        if (!stash_tab_available(p, tab))
+            continue;
+        if (tab != p->stash_tab) {
+            stash_button(p, INV_STAB0 + tab);
+            p->stash_confirm = 0;
+            if (p->inv_sel >= INV_STAB0)
+                p->inv_sel = INV_STAB0 + tab;
+        }
+        return;
+    }
+}
+
+static const char *const k_stash_icons[] = { NULL, "r01", "gcv", "cap", "lsd", "qui", "rin", "hp1", "tsc", "key" };
+#define STASH_ITEM_ICON_COUNT ((int)(sizeof k_stash_icons / sizeof k_stash_icons[0]))
+#define STASH_ICON_COUNT (STASH_ITEM_ICON_COUNT + 36)
+
+static const char k_stash_keys[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -";
+enum { STASH_KEYS_COLS = 8, STASH_KEYS_ROWS = 5, STASH_KEY_ERASE = 38, STASH_KEY_DONE = 39 };
+#define STASH_ICON_ROWS ((STASH_ICON_COUNT + STASH_KEYS_COLS - 1) / STASH_KEYS_COLS)
+
+static void stash_name_tick(Player *p, const PlayerInput *pi)
+{
+    if (!p->stash_open || (pi->back && !p->stash_icon_picker)) {
+        p->stash_name_tab = 0;
+        return;
+    }
+    if (p->stash_icon_picker) {
+        if (pi->back || pi->drop) {
+            p->stash_icon_picker = 0;
+            return;
+        }
+        int col = p->stash_icon_cursor % STASH_KEYS_COLS + pi->nav_right - pi->nav_left;
+        int row = p->stash_icon_cursor / STASH_KEYS_COLS + pi->nav_down - pi->nav_up;
+        int next = row * STASH_KEYS_COLS + col;
+        if (col >= 0 && col < STASH_KEYS_COLS && row >= 0 && row < STASH_ICON_ROWS && next < STASH_ICON_COUNT)
+            p->stash_icon_cursor = next;
+        if (pi->action) {
+            p->stash_icon_draft = p->stash_icon_cursor;
+            p->stash_icon_picker = 0;
+        }
+        return;
+    }
+    if (pi->drop) {
+        p->stash_icon_cursor = p->stash_icon_draft;
+        p->stash_icon_picker = 1;
+        return;
+    }
+    int col = (p->stash_name_key % STASH_KEYS_COLS + STASH_KEYS_COLS + pi->nav_right - pi->nav_left) % STASH_KEYS_COLS;
+    int row = (p->stash_name_key / STASH_KEYS_COLS + STASH_KEYS_ROWS + pi->nav_down - pi->nav_up) % STASH_KEYS_ROWS;
+    int key = p->stash_name_key = row * STASH_KEYS_COLS + col;
+
+    if (!pi->action)
+        return;
+    size_t len = strlen(p->stash_name_draft);
+    if (key == STASH_KEY_DONE) {
+        while (len && p->stash_name_draft[len - 1] == ' ')
+            p->stash_name_draft[--len] = '\0';
+        int tab = p->stash_name_tab - 1;
+        if (tab >= STASH_SHARED0) {
+            SharedStashPage *page = shared_page(tab);
+            char before[sizeof page->name];
+            memcpy(before, page->name, sizeof before);
+            int old_icon = page->icon;
+            memcpy(page->name, p->stash_name_draft, sizeof page->name);
+            page->icon = p->stash_icon_draft;
+            if (!shared_stash_commit(p)) {
+                memcpy(page->name, before, sizeof before);
+                page->icon = old_icon;
+                show_message(p, "Could not save tab name");
+                return;
+            }
+        } else {
+            memcpy(p->stash_names[tab], p->stash_name_draft, sizeof p->stash_name_draft);
+            p->stash_icons[tab] = p->stash_icon_draft;
+            save_character(p);
+        }
+        p->stash_name_tab = 0;
+    } else if (key == STASH_KEY_ERASE) {
+        if (len)
+            p->stash_name_draft[len - 1] = '\0';
+    } else if (len + 1 < sizeof p->stash_name_draft && (len || k_stash_keys[key] != ' ')) {
+        p->stash_name_draft[len] = k_stash_keys[key];
+        p->stash_name_draft[len + 1] = '\0';
+    }
+}
+
 static void inventory_tick(Player *p, const PlayerInput *pi)
 {
     int holding = p->held.type != NULL;
-    if (pi->automap) { /* RB: al suelo (lo de la mano o lo elegido) */
+    int stash_focus = p->stash_open && p->inv_sel >= INV_STASH0;
+    if (p->stash_name_tab) {
+        stash_name_tick(p, pi);
+        return;
+    }
+    if (!stash_tab_available(p, p->stash_tab))
+        p->stash_tab = 0;
+    if (stash_focus && (pi->potion_life || pi->automap)) {
+        stash_step_tab(p, pi->automap ? 1 : -1);
+        return;
+    }
+    if (pi->automap) { /* RB outside the stash: drop to the ground */
         inventory_drop(p);
         return;
     }
-    if (pi->button[3]) { /* Y: con algo en la mano lo tira; si no, siguiente panel (no con el cofre) */
+    if (pi->button[3]) { /* Y: drop a held item, sort a personal stash tab, or open skills. */
         if (holding)
             inventory_drop(p);
-        else if (!p->stash_open)
+        else if (stash_focus && p->inv_sel >= INV_STAB0 && p->inv_sel < INV_GOLD_IN &&
+                 stash_tab_available(p, p->inv_sel - INV_STAB0)) {
+            int tab = p->inv_sel - INV_STAB0;
+            stash_button(p, p->inv_sel);
+            p->stash_name_tab = tab + 1;
+            p->stash_name_key = 0;
+            p->stash_icon_picker = 0;
+            memcpy(p->stash_name_draft, tab >= STASH_SHARED0 ? shared_page(tab)->name : p->stash_names[tab], sizeof p->stash_name_draft);
+            p->stash_icon_draft = tab >= STASH_SHARED0 ? shared_page(tab)->icon : p->stash_icons[tab];
+        } else if (stash_focus && p->stash_tab < STASH_SHARED0) {
+            stash_sort(p, p->stash_tab);
+            audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
+        } else if (!p->stash_open)
             p->inv_page = PAGE_SKILLS;
         return;
     }
-    if (p->stash_tab < 0 || p->stash_tab >= stash_tabs(p))
-        p->stash_tab = 0;
     /* Sin el cubo en la mochila (lo tiró o lo vendió) no hay nada que mostrar */
     if (p->cube_open && bag_index_of(p, "box") < 0 && !(holding && strcmp(p->held.type->code, "box") == 0)) {
         p->cube_open = 0;
@@ -4622,11 +5544,8 @@ static void inventory_tick(Player *p, const PlayerInput *pi)
             inventory_close(p);
         return;
     }
-    if (pi->potion_life) { /* LB: ordenar (la pestaña del cofre si el cursor está ahí) */
-        if (p->inv_sel >= INV_STASH0 && p->inv_sel < INV_STAB0)
-            stash_sort(p, p->stash_tab);
-        else
-            bag_sort(p);
+    if (pi->potion_life) { /* LB outside the stash: sort the backpack. */
+        bag_sort(p);
         audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
         return;
     }
@@ -4666,14 +5585,14 @@ static void inventory_tick(Player *p, const PlayerInput *pi)
 
 static int tree_count(int cls)
 {
-    return skills_count(cls) + 2;
+    return skills_count(cls) + 3;
 }
 
 /* Qué va en el botón si se elige esa entrada */
 static int tree_button_value(int cls, int i)
 {
     int n = skills_count(cls);
-    return i < n ? i : i == n ? BTN_ATTACK : BTN_THROW;
+    return i < n ? i : i == n ? BTN_ATTACK : i == n + 1 ? BTN_THROW : BTN_PORTAL;
 }
 
 /* ¿Se puede aprender (o subir) ahora? Si no, deja el motivo en `why` */
@@ -4706,11 +5625,11 @@ static void auto_assign(Player *p, int skill)
 {
     static const int order[3] = { 2, 3, 1 };
     for (int b = 0; b < NUM_BUTTONS; b++)
-        if (p->buttons[b] == skill)
+        if (p->buttons[p->skill_set][b] == skill)
             return;
     for (int k = 0; k < 3; k++)
-        if (p->buttons[order[k]] == BTN_EMPTY) {
-            p->buttons[order[k]] = skill;
+        if (p->buttons[p->skill_set][order[k]] == BTN_EMPTY) {
+            p->buttons[p->skill_set][order[k]] = skill;
             return;
         }
 }
@@ -4736,13 +5655,24 @@ static void learn_skill(Player *p, int skill)
 }
 
 /* La misma habilidad en el mismo botón lo vacía (A vuelve al ataque normal) */
-static void assign_button(Player *p, int b, int skill)
+static int assignment_move(int selection, const PlayerInput *pi)
+{
+    int slot = selection % NUM_BUTTONS;
+    int bank = selection / NUM_BUTTONS;
+    slot = (slot + pi->nav_down - pi->nav_up + NUM_BUTTONS) % NUM_BUTTONS;
+    if (pi->nav_left)
+        bank = 0;
+    if (pi->nav_right)
+        bank = 1;
+    return bank * NUM_BUTTONS + slot;
+}
+
+static void assign_button(Player *p, int selection, int skill)
 {
     audio_play_name("cursor_select", AUDIO_NOPOS, AUDIO_NOPOS);
-    if (p->buttons[b] == skill)
-        p->buttons[b] = b == 0 ? BTN_ATTACK : BTN_EMPTY;
-    else
-        p->buttons[b] = skill;
+    int bank = selection / NUM_BUTTONS, slot = selection % NUM_BUTTONS;
+    int *button = &p->buttons[bank][slot];
+    *button = *button == skill ? (selection == 0 ? BTN_ATTACK : BTN_EMPTY) : skill;
 }
 
 static void tree_tick(Player *p, const PlayerInput *pi)
@@ -4756,10 +5686,7 @@ static void tree_tick(Player *p, const PlayerInput *pi)
         p->tree_sel = 0;
     if (p->assigning) {
         /* El recuadro "Poner en un botón": la cruceta elige, A pone, B cancela */
-        if (pi->nav_up)
-            p->assign_sel = (p->assign_sel + NUM_BUTTONS - 1) % NUM_BUTTONS;
-        if (pi->nav_down)
-            p->assign_sel = (p->assign_sel + 1) % NUM_BUTTONS;
+        p->assign_sel = assignment_move(p->assign_sel, pi);
         if (pi->action) {
             assign_button(p, p->assign_sel, tree_button_value(p->cls, p->tree_sel));
             p->assigning = 0;
@@ -4780,12 +5707,13 @@ static void tree_tick(Player *p, const PlayerInput *pi)
     int dx = pi->nav_right - pi->nav_left, dy = pi->nav_down - pi->nav_up;
     if (p->tree_page < 1 || p->tree_page > 3)
         p->tree_page = 1;
-    if (dx || dy) {
+    int tab = pi->potion_life - pi->automap;
+    if (tab || dx || dy) {
         TreeCtx ctx = { p, p->tree_page };
-        int next = nav_nearest(tree_count(p->cls), p->tree_sel, dx, dy, tree_rect_cb, &ctx);
-        if (next == p->tree_sel && dx) {
+        int next = p->tree_sel;
+        if (tab) {
             /* Pasado el borde: otra solapa (la de abajo es la primera página) */
-            p->tree_page = (p->tree_page + 2 + (dx > 0 ? 1 : -1)) % 3 + 1;
+            p->tree_page = (p->tree_page + 2 + tab) % 3 + 1;
             int best = -1, row = p->tree_sel < n ? skills_get(p->cls, p->tree_sel)->row : 1;
             for (int i = 0; i < n; i++) {
                 const SkillDef *s = skills_get(p->cls, i);
@@ -4794,6 +5722,8 @@ static void tree_tick(Player *p, const PlayerInput *pi)
                     best = i;
             }
             next = best >= 0 ? best : p->tree_sel;
+        } else {
+            next = nav_nearest(tree_count(p->cls), p->tree_sel, dx, dy, tree_rect_cb, &ctx);
         }
         p->tree_sel = next;
         if (p->tree_sel < n)
@@ -4806,7 +5736,7 @@ static void tree_tick(Player *p, const PlayerInput *pi)
         p->assign_sel = 0;
     } else if (pi->drop) { /* X: asignarla a un botón */
         const SkillDef *s = skills_get(p->cls, p->tree_sel);
-        if (p->skill_lvl[p->tree_sel] <= 0)
+        if (eff_lvl(p, p->tree_sel) <= 0)
             show_message(p, "Primero tenés que aprenderla");
         else if (s->passive)
             show_message(p, "Las pasivas no van en un botón");
@@ -4824,6 +5754,8 @@ static void tree_tick(Player *p, const PlayerInput *pi)
 
 static const char *button_skill_name(const Player *p, int what)
 {
+    if (what == BTN_PORTAL)
+        return tr("Town Portal");
     return what == BTN_ATTACK ? tr("Ataque") : what == BTN_THROW ? "Lanzar" : what >= 0 ? skills_get(p->cls, what)->name : tr("(vacío)");
 }
 
@@ -4832,9 +5764,11 @@ static int button_candidates(const Player *p, int *out, int max)
     int n = 0;
     out[n++] = BTN_ATTACK;
     out[n++] = BTN_THROW;
+    out[n++] = BTN_PORTAL;
+    out[n++] = BTN_EMPTY;
     for (int i = 0; i < skills_count(p->cls) && n < max; i++) {
         const SkillDef *s = skills_get(p->cls, i);
-        if (p->skill_lvl[i] > 0 && !s->passive && s->kind != SK_NONE)
+        if (eff_lvl(p, i) > 0 && !s->passive && s->kind != SK_NONE)
             out[n++] = i;
     }
     return n;
@@ -4843,7 +5777,7 @@ static int button_candidates(const Player *p, int *out, int max)
 static void buttons_tick(Player *p, const PlayerInput *pi)
 {
     int cand[64], n = button_candidates(p, cand, 64);
-    if (p->btn_sel < 0 || p->btn_sel >= NUM_BUTTONS)
+    if (p->btn_sel < 0 || p->btn_sel >= 2 * NUM_BUTTONS)
         p->btn_sel = 0;
     if (p->btn_pick) { /* eligiendo qué poner en el botón */
         if (pi->back) {
@@ -4855,7 +5789,7 @@ static void buttons_tick(Player *p, const PlayerInput *pi)
         if (pi->nav_down)
             p->btn_list_sel = (p->btn_list_sel + 1) % n;
         if (pi->action) {
-            p->buttons[p->btn_sel] = cand[p->btn_list_sel < n ? p->btn_list_sel : 0];
+            p->buttons[p->btn_sel / NUM_BUTTONS][p->btn_sel % NUM_BUTTONS] = cand[p->btn_list_sel < n ? p->btn_list_sel : 0];
             p->btn_pick = 0;
             audio_play_name("cursor_select", AUDIO_NOPOS, AUDIO_NOPOS);
         }
@@ -4869,15 +5803,12 @@ static void buttons_tick(Player *p, const PlayerInput *pi)
         p->inv_open = 0;
         return;
     }
-    if (pi->nav_up)
-        p->btn_sel = (p->btn_sel + NUM_BUTTONS - 1) % NUM_BUTTONS;
-    if (pi->nav_down)
-        p->btn_sel = (p->btn_sel + 1) % NUM_BUTTONS;
+    p->btn_sel = assignment_move(p->btn_sel, pi);
     if (pi->action) {
         p->btn_pick = 1;
         p->btn_list_sel = 0;
         for (int k = 0; k < n; k++)
-            if (cand[k] == p->buttons[p->btn_sel])
+            if (cand[k] == p->buttons[p->btn_sel / NUM_BUTTONS][p->btn_sel % NUM_BUTTONS])
                 p->btn_list_sel = k;
         audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
     }
@@ -4960,7 +5891,7 @@ static Shop s_shops[VENDOR_COUNT] = {
 };
 
 enum { OPT_TALK, OPT_TRADE, OPT_HIRE, OPT_REVIVE, OPT_IMBUE, OPT_TRAVEL, OPT_GAMBLE, OPT_LEAVE, OPT_SOCKET, OPT_PERSONAL,
-       OPT_RESPEC };
+       OPT_RESPEC, OPT_IDENTIFY };
 
 /* D2GAME_NPC_GenerateStoreItem: en Pesadilla e Infierno, con el personaje
    de nivel 26 o más, en lugar de lo de la tabla la versión excepcional o de
@@ -5003,9 +5934,15 @@ static void generate_shops(void)
         if (s_diff > 0)
             max_level = affix = clvl + 5 < 99 ? clvl + 5 : 99;
         sh->count = 0;
+        const ItemType *scrolls[] = { items_find("isc"), items_find("tsc"), items_find("ibk"), items_find("tbk") };
+        for (size_t i = 0; i < sizeof scrolls / sizeof scrolls[0]; i++)
+            if (scrolls[i] && scrolls[i]->vendor_max[sh->vendor] > 0)
+                sh->stock[sh->count++] = items_make(scrolls[i]);
         for (int i = 0; i < items_type_count() && sh->count < SHOP_MAX; i++) {
             const ItemType *t = items_type(i);
             if (!items_supported(t) || t->level > max_level || t->vendor_max[sh->vendor] <= 0)
+                continue;
+            if (items_scroll_kind(t))
                 continue;
             int n = t->vendor_min[sh->vendor] +
                     (int)(rnd() % (uint32_t)(t->vendor_max[sh->vendor] - t->vendor_min[sh->vendor] + 1));
@@ -5016,6 +5953,7 @@ static void generate_shops(void)
                 if (rnd() % 100 < SHOP_MAGIC_PCT)
                     items_make_magic(&it, affix);
                 items_add_automagic(&it, affix); /* los objetos de clase (automagic.txt) */
+                items_add_staffmods(&it, affix);
                 sh->stock[sh->count++] = it;
             }
         }
@@ -5024,7 +5962,7 @@ static void generate_shops(void)
 
 static int shop_unlimited(const ItemType *t)
 {
-    return is_potion(t) || strcmp(t->code, "key") == 0 || strcmp(t->code, "tsc") == 0;
+    return is_potion(t) || strcmp(t->code, "key") == 0 || strcmp(t->code, "tsc") == 0 || strcmp(t->code, "isc") == 0;
 }
 
 static Shop *shop_of(const char *npc)
@@ -5039,11 +5977,16 @@ static Shop *shop_of(const char *npc)
 
 /* Opciones del menú de cada NPC: Kashya contrata mercenarias y revive la
    que murió */
+static int npc_vo_index(const char *npc);
+static int npc_is_cain(int who);
+
 static int npc_options(const Player *p, const char *npc, int *opts)
 {
     int n = 0;
     if (strcmp(npc, "halbu") != 0 && strcmp(npc, "jamella") != 0) /* (los del Acto 4 no tienen nada que contar) */
         opts[n++] = OPT_TALK;
+    if (active_gameplay().identification && npc_is_cain(npc_vo_index(npc)))
+        opts[n++] = OPT_IDENTIFY;
     if (shop_of(npc))
         opts[n++] = OPT_TRADE;
     if (strcmp(npc, "gheed") == 0 || strcmp(npc, "elzix") == 0 || strcmp(npc, "alkor") == 0 ||
@@ -5053,7 +5996,8 @@ static int npc_options(const Player *p, const char *npc, int *opts)
         opts[n++] = OPT_REVIVE;
     if (strcmp(npc, "kashya") == 0 || strcmp(npc, "greiz") == 0 || strcmp(npc, "asheara") == 0 ||
         strcmp(npc, "qual-kehk") == 0) {
-        opts[n++] = OPT_HIRE;
+        if (strcmp(npc, "kashya") != 0 || s_diff != 0 || p->raven_rewarded)
+            opts[n++] = OPT_HIRE;
         if (p->merc_name && p->merc_dead)
             opts[n++] = OPT_REVIVE;
     }
@@ -5077,7 +6021,7 @@ static int npc_options(const Player *p, const char *npc, int *opts)
 
 static const char *const k_option_names[] = { "Hablar", "Comerciar", "Contratar", "Resucitar", "Imbuir",
                                               "Viajar al este", "Apostar", "Salir", "Engarzar", "Personalizar",
-                                              "Restablecer puntos" };
+                                              "Restablecer puntos", "Identificar objetos" };
 
 /* ---- Mercenarias ---- */
 
@@ -5327,12 +6271,14 @@ static const char *merc_name_of(int type, int name)
 /* Sus valores con el equipo puesto: el arco suma su daño (con la destreza,
    como el del jugador) y lo elemental que traiga; casco y armadura su
    defensa; y las propiedades de vida, puntería, fuerza y destreza */
+static int merc_slot_fits(const Player *p, int slot, const ItemType *t);
+
 static void merc_stats_gear(const Player *p, MercStats *ms)
 {
     merc_stats(p->merc_type, p->merc_level, ms);
     for (int s = 0; s < MERC_SLOTS; s++) {
         const Item *it = &p->merc_equip[s];
-        if (!it->type)
+        if (!it->type || !merc_slot_fits(p, s, it->type))
             continue;
         ms->str += items_stat(it, STAT_STR);
         ms->dex += items_stat(it, STAT_DEX);
@@ -5342,7 +6288,7 @@ static void merc_stats_gear(const Player *p, MercStats *ms)
             ms->defense += items_defense(it);
     }
     const Item *w = &p->merc_equip[MSLOT_WEAPON];
-    if (w->type) {
+    if (w->type && merc_slot_fits(p, MSLOT_WEAPON, w->type)) {
         int lo, hi, pct = 100 + ms->dex * w->type->dex_bonus / 100 + ms->str * w->type->str_bonus / 100;
         items_damage(w, &lo, &hi);
         ms->dmin += lo * pct / 100 + items_stat(w, STAT_FIRE_MIN) + items_stat(w, STAT_COLD_MIN) +
@@ -5367,16 +6313,20 @@ static void merc_apply(Player *p, int hp)
    los de clase) y armaduras */
 static int merc_slot_fits(const Player *p, int slot, const ItemType *t)
 {
+    int act = s_hire_type[p->merc_type].act;
     switch (slot) {
     case MSLOT_WEAPON:
-        if (s_hire_type[p->merc_type].act == 2)
+        if (act == 2)
             return (items_type_is(t, "spea") || items_type_is(t, "pole")) && !items_type_is(t, "aspe") &&
                    !items_type_is(t, "jave");
-        if (s_hire_type[p->merc_type].act == 5) /* el bárbaro de Qual-Kehk: espadas */
+        if (act == 3)
+            return items_type_is(t, "swor") && !t->two_handed;
+        if (act == 5) /* el bárbaro de Qual-Kehk: espadas */
             return items_type_is(t, "swor");
         return items_type_is(t, "bow") && !items_type_is(t, "abow");
     case MSLOT_HEAD:   return t->slot == SLOT_HELM && !items_type_is(t, "phlm") && !items_type_is(t, "pelt");
     case MSLOT_TORSO:  return t->slot == SLOT_BODY;
+    case MSLOT_SHIELD: return act == 3 && items_type_is(t, "shie");
     default:           return 0;
     }
 }
@@ -5436,19 +6386,16 @@ static void merc_offers(Player *p)
     }
 }
 
-static void merc_hire(Player *p)
+static int merc_hire_offer(Player *p, int index, int cost)
 {
-    if (p->hire_sel < 0 || p->hire_sel >= p->num_offers)
-        return;
-    MercOffer o = p->offers[p->hire_sel];
-    int cost = p->free_hire ? 0 : merc_cost(o.type, o.level);
+    MercOffer o = p->offers[index];
     if (p->gold < cost) {
         show_message(p, "No tenés suficiente oro");
-        return;
+        return 0;
     }
     int unit = units_merc_spawn((int)(p - s_pl), merc_monster(o.type), p->x, p->y);
     if (unit < 0)
-        return;
+        return 0;
     if (p->merc_name) /* la anterior se va: su equipo queda con el jugador */
         merc_strip(p);
     p->gold -= cost;
@@ -5460,7 +6407,7 @@ static void merc_hire(Player *p)
     p->merc_dead = 0;
     p->merc_warned = 0;
     merc_apply(p, -1);
-    for (int k = p->hire_sel; k < p->num_offers - 1; k++)
+    for (int k = index; k < p->num_offers - 1; k++)
         p->offers[k] = p->offers[k + 1];
     p->num_offers--;
     p->hire_open = 0;
@@ -5470,7 +6417,16 @@ static void merc_hire(Player *p)
     char msg[48];
     snprintf(msg, sizeof msg, tr("Contrataste a %s"), merc_name_of(o.type, o.name));
     show_message(p, msg);
-    save_character(p);
+    return 1;
+}
+
+static void merc_hire(Player *p)
+{
+    if (p->hire_sel < 0 || p->hire_sel >= p->num_offers)
+        return;
+    MercOffer o = p->offers[p->hire_sel];
+    if (merc_hire_offer(p, p->hire_sel, p->free_hire ? 0 : merc_cost(o.type, o.level)))
+        save_character(p);
 }
 
 static void merc_revive(Player *p)
@@ -5754,10 +6710,11 @@ static int talk_line_key(const Player *p, int id, const char *name, char *key, s
 }
 
 /* Desde cuándo tiene sentido cada frase suelta (las que no están, siempre) */
-enum { G_CAIN_KNOWN = 1, G_CAIN_HERE, G_ANDARIEL, G_STONES };
+enum { G_CAIN_KNOWN = 1, G_CAIN_HERE, G_ANDARIEL, G_STONES, G_GHEED_MET };
 static const struct { const char *key; int when; } k_gossip_gate[] = {
     { "AkaraGossip2", G_CAIN_KNOWN },  { "AkaraGossip11", G_ANDARIEL },
-    { "KashyaGossip2", G_CAIN_KNOWN }, { "KashyaGossip7", G_ANDARIEL }, { "KashyaGossip9", G_ANDARIEL },
+    { "KashyaGossip2", G_CAIN_KNOWN }, { "KashyaGossip6", G_GHEED_MET },
+    { "KashyaGossip7", G_ANDARIEL }, { "KashyaGossip9", G_ANDARIEL },
     { "CharsiGossip2", G_CAIN_HERE },  { "CharsiGossip7", G_ANDARIEL },
     { "GheedGossip2", G_CAIN_HERE },   { "GheedGossip6", G_ANDARIEL },
     { "WarrivGossip2", G_CAIN_HERE },  { "WarrivGossip9", G_STONES },
@@ -5770,6 +6727,7 @@ static int gossip_unlocked(const Player *p, const char *key)
             continue;
         switch (k_gossip_gate[i].when) {
         case G_CAIN_KNOWN: return p->cain_q >= 1;               /* Akara ya habló de él */
+        case G_GHEED_MET: return (p->npc_met & (1ull << npc_vo_index("gheed"))) != 0;
         case G_CAIN_HERE:  return p->cain_q >= 5;               /* ya está en el campamento */
         case G_ANDARIEL:   return p->raven_started || p->andy_q >= 1; /* Kashya la nombró */
         case G_STONES:     return p->cain_q >= 2 || ((p->waypoints >> 2) & 1);
@@ -5818,6 +6776,8 @@ static void npc_say(Player *p, const char *key)
     char voice[160];
     p->talk_voice = key[0] && str_voice_path(key, voice, sizeof voice) == 0 ? audio_voice(voice) : 0;
     s_voice_owner = p->talk_voice > 0 ? (int)(p - s_pl) : -1;
+    p->talk_scroll_line = -1;
+    p->talk_scroll_dir = p->talk_scroll_wait = 0;
     p->talk_ticks = 0;
 }
 
@@ -5918,6 +6878,11 @@ static int npc_has_news(const Player *p, const char *npc)
 
 static void npc_talk(Player *p, const char *npc)
 {
+    if (strcmp(npc, "navi") == 0) {
+        npc_say(p, p->den_done ? "RogueSignpostGossip3" :
+                   p->den_started ? "RogueSignpostGossip2" : "RogueSignpostGossip1");
+        return;
+    }
     int who = npc_vo_index(npc);
     if (who < 0) {
         p->talk_text = "...";
@@ -5947,7 +6912,13 @@ static void npc_talk(Player *p, const char *npc)
         snprintf(key, sizeof key, "A1Q1SuccessfulAkara");
     } else if (kashya && p->raven_done && !p->raven_rewarded) {
         p->raven_rewarded = 1;
-        p->free_hire = 1; /* como en el original: una mercenaria gratis */
+        if (s_diff == 0 && !p->merc_name) {
+            merc_offers(p);
+            if (!p->num_offers || !merc_hire_offer(p, (int)(rnd() % (uint32_t)p->num_offers), 0)) {
+                p->raven_rewarded = 0;
+                return;
+            }
+        }
         audio_play_name("cursor_questdone", AUDIO_NOPOS, AUDIO_NOPOS);
         snprintf(key, sizeof key, "A1Q2SuccessfulKashya");
     } else if (akara && scroll >= 0) {
@@ -6070,6 +7041,12 @@ static void open_dialog(Player *p, int npc)
         npc_say(p, key);
         save_character(p);
     }
+    if (strcmp(units_id(npc), "navi") == 0)
+        npc_talk(p, "navi");
+    if (strcmp(units_id(npc), "halbu") == 0)
+        audio_voice("data/local/sfx/act4/halbu/hal_hello.flac");
+    else if (strcmp(units_id(npc), "jamella") == 0)
+        audio_voice("data/local/sfx/act4/jamella/young/jam_greetings.flac");
     /* Hablar con Akara (con Fara en Lut Gholein, con Jamella en la Fortaleza, con Malah en Harrogath) cura, como en el original */
     if (strcmp(units_id(npc), "akara") == 0 || strcmp(units_id(npc), "fara") == 0 || strcmp(units_id(npc), "jamella") == 0 ||
         strcmp(units_id(npc), "malah") == 0) {
@@ -6209,7 +7186,7 @@ static void close_ui(Player *p)
     }
     a5_dialog_closed(p, p->dialog_npc); /* Tyrael en la Cámara: el portal del final */
     p->dialog_npc = -1;
-    p->shop_open = p->gambling = 0;
+    p->shop_open = p->gambling = p->repair_open = p->repair_confirm = 0;
     p->hire_open = 0;
     p->imbue_open = 0;
     if (s_voice_owner == (int)(p - s_pl)) { /* se calla al cerrar */
@@ -6240,6 +7217,16 @@ static void dialog_tick(Player *p, const PlayerInput *pi)
     case OPT_TALK:
         npc_talk(p, npc);
         break;
+    case OPT_IDENTIFY: {
+        int count = identify_carried_items(p);
+        show_message(p, count ? "Objetos identificados" : "No hay objetos sin identificar");
+        if (count) {
+            p->message_color = COL(R_GOLD, 15);
+            audio_play_name("cursor_identify_item", AUDIO_NOPOS, AUDIO_NOPOS);
+            save_character(p);
+        }
+        break;
+    }
     case OPT_TRADE:
         p->shop_open = 1;
         p->gambling = p->shop_selling = 0;
@@ -6249,7 +7236,8 @@ static void dialog_tick(Player *p, const PlayerInput *pi)
     case OPT_GAMBLE: /* una lista nueva cada vez que se abre, según su nivel */
         p->gamble_count = 0;
         for (int k = 0; k < GAMBLE_ITEMS; k++)
-            p->gamble_count += items_gamble_roll(k, p->level_num, &p->gamble[p->gamble_count]);
+            p->gamble_count += items_gamble_roll(k, p->level_num, &p->gamble[p->gamble_count],
+                                                 &p->gamble_result[p->gamble_count]);
         p->shop_open = p->gambling = 1;
         p->shop_sel = p->shop_selling = 0;
         break;
@@ -6324,7 +7312,9 @@ static int shop_list(Player *p, Item **out, int max)
             out[n++] = &p->gamble[i];
     } else if (sh) {
         for (int i = 0; i < sh->count && n < max; i++)
-            if (shop_tab_has(p->shop_tab, sh->stock[i].type))
+            if (shop_tab_has(p->shop_tab, sh->stock[i].type) &&
+                (active_gameplay().identification || items_scroll_kind(sh->stock[i].type) != 2) &&
+                (!active_gameplay().scroll_stacks || !items_is_tome(sh->stock[i].type)))
                 out[n++] = &sh->stock[i];
     }
     return n;
@@ -6431,6 +7421,13 @@ static void shop_set_tab(Player *p, int tab)
    que tenga lugar, o una nueva); 0 = no se apila */
 static int shop_fill_count(const Player *p, const ItemType *t)
 {
+    if (!active_gameplay().scroll_stacks && items_scroll_kind(t) && !items_is_tome(t)) {
+        for (int k = 0; k < p->bag_count; k++)
+            if (items_is_tome(p->bag[k].type) && items_scroll_kind(p->bag[k].type) == items_scroll_kind(t) &&
+                p->bag[k].amount < TP_STACK)
+                return TP_STACK - p->bag[k].amount;
+        return 0;
+    }
     int cap = stack_cap(t);
     if (cap <= 0 || is_potion(t))
         return 0;
@@ -6442,48 +7439,179 @@ static int shop_fill_count(const Player *p, const ItemType *t)
 
 /* Vendiendo: la cruceta recorre la mochila (pasado el borde izquierdo vuelve
    a la mercadería) y A vende lo elegido, que el vendedor pone a la venta */
+static void shop_sell_item(Player *p, Shop *sh, Item it)
+{
+    p->gold += items_price(&it, 1);
+    audio_play_name("item_gold", AUDIO_NOPOS, AUDIO_NOPOS);
+    dclone_sold(p, &it);
+    if (sh->count < SHOP_MAX && !shop_unlimited(it.type))
+        sh->stock[sh->count++] = it;
+}
+
+static int shop_can_place_or_swap(const Player *p, const Item *it)
+{
+    for (int i = 0; i < p->bag_count; i++)
+        if (stack_fits(&p->bag[i], it))
+            return 1;
+    const ItemType *t = it->type;
+    for (int y = 0; y + t->inv_h <= BAG_H; y++)
+        for (int x = 0; x + t->inv_w <= BAG_W; x++) {
+            int overlap = -1;
+            for (int b = 0; b < t->inv_h && overlap < 0; b++)
+                for (int a = 0; a < t->inv_w && overlap < 0; a++)
+                    overlap = bag_at(p, x + a, y + b);
+            if ((overlap >= 0 || p->bag_count < BAG_MAX) && bag_fits(p, t, x, y, overlap))
+                return 1;
+        }
+    return 0;
+}
+
 static void sell_tick(Player *p, Shop *sh, const PlayerInput *pi, int dx, int dy)
 {
-    int cell = p->inv_sel - INV_CELL0;
-    if (cell < 0 || cell >= BAG_CELLS)
-        cell = 0;
+    int sel = p->inv_sel;
+    if (sel < 0 || sel >= INV_BELT0)
+        sel = INV_CELL0;
     if (dx || dy) {
-        int next = sell_step(p, cell, dx, dy);
-        if (next < 0 && dx < 0) {
+        int next = nav_nearest(INV_BELT0, sel, dx, dy, inv_rect_cb, p);
+        if (next == sel && dx < 0 && sel >= INV_CELL0 &&
+            sell_step(p, sel - INV_CELL0, dx, 0) < 0) {
             shop_set_tab(p, p->shop_tab);
             return;
         }
-        if (next >= 0)
-            cell = next;
+        sel = next;
     }
-    p->inv_sel = INV_CELL0 + cell;
-    int k = bag_at(p, cell % BAG_W, cell / BAG_W);
-    if (!pi->action || k < 0)
+    p->inv_sel = sel;
+    int cell = sel - INV_CELL0;
+    int k = cell < 0 ? -1 : bag_at(p, cell % BAG_W, cell / BAG_W);
+    if (pi->action) {
+        if (p->held.type)
+            inventory_place(p);
+        else
+            inventory_lift(p);
+        return;
+    }
+    if (!pi->drop || k < 0 || p->held.type)
         return;
     Item it = p->bag[k];
     if (is_quest_item(it.type)) {
         show_message(p, "Eso no se vende");
         return;
     }
-    p->gold += items_price(&it, 1);
-    audio_play_name("item_gold", AUDIO_NOPOS, AUDIO_NOPOS);
     bag_remove(p, k);
-    dclone_sold(p, &it); /* (una Piedra de Jordán en Infierno: el Diablo clon) */
-    if (sh->count < SHOP_MAX && !shop_unlimited(it.type))
-        sh->stock[sh->count++] = it;
+    shop_sell_item(p, sh, it);
+}
+
+static int vendor_repairs(const char *npc)
+{
+    return active_gameplay().durability &&
+           (!strcmp(npc, "charsi") || !strcmp(npc, "fara") || !strcmp(npc, "hratli") ||
+            !strcmp(npc, "halbu") || !strcmp(npc, "larzuk"));
+}
+
+static int repair_cost(const Item *item)
+{
+    int max = durability_max(item);
+    if (max <= 0 || !item->wear)
+        return 0;
+    int64_t price = (int64_t)items_price(item, 0) * item->wear / max / 4;
+    return price < 1 ? 1 : price > 100000000 ? 100000000 : (int)price;
+}
+
+static int repair_list(const Player *p, int *out)
+{
+    int count = 0;
+    for (int i = 0; i < SLOT_COUNT + p->bag_count; i++) {
+        const Item *item = i < SLOT_COUNT ? &p->equip[i] : &p->bag[i - SLOT_COUNT];
+        if (repair_cost(item))
+            out[count++] = i;
+    }
+    return count;
+}
+
+static int repair_total(const Player *p, const int *list, int count, int mode)
+{
+    int64_t total = 0;
+    for (int i = 0; i < count; i++) {
+        int slot = list[i];
+        if ((mode == 0 && i != p->repair_sel) || (mode == 1 && slot >= SLOT_COUNT))
+            continue;
+        total += repair_cost(slot < SLOT_COUNT ? &p->equip[slot] : &p->bag[slot - SLOT_COUNT]);
+    }
+    return total > 2000000000 ? 2000000000 : (int)total;
+}
+
+static void repair_tick(Player *p, const PlayerInput *pi)
+{
+    if (!active_gameplay().durability || (pi->back && !p->repair_confirm)) {
+        p->repair_open = p->repair_confirm = 0;
+        return;
+    }
+    if (pi->back) {
+        p->repair_confirm = 0;
+        return;
+    }
+    int list[SLOT_COUNT + BAG_MAX], count = repair_list(p, list);
+    if (!count)
+        return;
+    if (p->repair_sel >= count)
+        p->repair_sel = count - 1;
+    if (!p->repair_confirm) {
+        int direction = pi->nav_down - pi->nav_up;
+        p->repair_sel = (p->repair_sel + count + direction) % count;
+        if (pi->drop || pi->button[3]) {
+            p->repair_confirm = pi->button[3] ? 2 : 1;
+            return;
+        }
+    }
+    if (!pi->action)
+        return;
+    int mode = p->repair_confirm, total = repair_total(p, list, count, mode);
+    p->repair_confirm = 0;
+    if (!total)
+        return;
+    if (p->gold < total) {
+        show_message(p, "No tenés suficiente oro");
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        int slot = list[i];
+        if ((mode == 0 && i != p->repair_sel) || (mode == 1 && slot >= SLOT_COUNT))
+            continue;
+        Item *item = slot < SLOT_COUNT ? &p->equip[slot] : &p->bag[slot - SLOT_COUNT];
+        item->wear = 0;
+    }
+    p->gold -= total;
+    p->repair_sel = 0;
+    p->stats_dirty = 1;
+    audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
+    save_character(p);
 }
 
 static void shop_tick(Player *p, const PlayerInput *pi)
 {
     units_talk(p->dialog_npc, p->x, p->y);
     Shop *sh = shop_of(units_id(p->dialog_npc));
+    if (p->repair_open) {
+        repair_tick(p, pi);
+        return;
+    }
+    if (!p->gambling && pi->button[3] && vendor_repairs(units_id(p->dialog_npc))) {
+        p->repair_open = 1;
+        p->repair_sel = p->repair_confirm = 0;
+        return;
+    }
     if (pi->back || (pi->inventory && p->gambling) || (!sh && !p->gambling)) {
+        inventory_stow(p);
         p->shop_open = p->gambling = p->shop_selling = 0; /* vuelve al menú del NPC */
         return;
     }
     if (p->shop_tab < 0 || p->shop_tab >= SHOP_SELL)
         p->shop_tab = 0;
     if (!p->gambling) { /* LB / RB: la solapa de al lado; Select: de comprar a vender y al revés */
+        if (p->shop_selling && pi->automap) {
+            inventory_drop(p);
+            return;
+        }
         if (pi->potion_life || pi->automap) {
             shop_set_tab(p, (p->shop_selling ? SHOP_SELL : p->shop_tab) + (pi->automap ? 1 : -1));
             return;
@@ -6496,6 +7624,16 @@ static void shop_tick(Player *p, const PlayerInput *pi)
     int dx = pi->nav_right - pi->nav_left, dy = pi->nav_down - pi->nav_up;
     if (p->shop_selling) {
         sell_tick(p, sh, pi, dx, dy);
+        return;
+    }
+    if (!p->gambling && p->held.type && pi->drop) {
+        if (is_quest_item(p->held.type)) {
+            show_message(p, "Eso no se vende");
+        } else {
+            Item sold = p->held;
+            memset(&p->held, 0, sizeof p->held);
+            shop_sell_item(p, sh, sold);
+        }
         return;
     }
     Item *items[SHOP_LIST_MAX];
@@ -6516,7 +7654,8 @@ static void shop_tick(Player *p, const PlayerInput *pi)
     }
     /* X sobre los Pergaminos de Portal: los que faltan para llenar una pila
        (comprarlos de a uno con el control eran veinte veces A) */
-    if (pi->drop && n > 0 && !p->gambling && strcmp(items[p->shop_sel]->type->code, "tsc") == 0) {
+    if (pi->drop && n > 0 && !p->gambling && shop_fill_count(p, items[p->shop_sel]->type) > 0 &&
+        (strcmp(items[p->shop_sel]->type->code, "tsc") == 0 || strcmp(items[p->shop_sel]->type->code, "isc") == 0)) {
         Item one = *items[p->shop_sel];
         int want = shop_fill_count(p, one.type), price = items_price(&one, 0), got = 0;
         while (got < want && p->gold >= price && bag_add(p, &one)) {
@@ -6531,21 +7670,23 @@ static void shop_tick(Player *p, const PlayerInput *pi)
             inventory_full(p);
         return;
     }
-    if (!pi->action || n == 0)
+    if ((!pi->action && !pi->drop) || n == 0 || p->held.type)
         return;
 
     Item it = *items[p->shop_sel];
     if (p->gambling) { /* recién al comprarlo se sabe qué salió */
+        int k = (int)(items[p->shop_sel] - p->gamble);
         int price = items_gamble_price(it.type, p->level_num);
+        it = p->gamble_result[k];
         if (p->gold < price) {
             show_message(p, "No tenés suficiente oro");
-        } else if (!bag_add(p, &it)) {
-            inventory_full(p);
         } else {
             p->gold -= price;
+            if (!bag_add(p, &it))
+                items_ground_add(&it, p->x + 0.8f, p->y + 0.8f);
             audio_play(it.type->drop_sound, AUDIO_NOPOS, AUDIO_NOPOS);
-            int k = (int)(items[p->shop_sel] - p->gamble);
             p->gamble[k] = p->gamble[--p->gamble_count];
+            p->gamble_result[k] = p->gamble_result[p->gamble_count];
             char label[64], msg[96];
             snprintf(msg, sizeof msg, tr("Salió: %s"), items_label(&it, label, sizeof label));
             show_message(p, msg);
@@ -6557,10 +7698,17 @@ static void shop_tick(Player *p, const PlayerInput *pi)
     int price = items_price(&it, 0);
     if (p->gold < price) {
         show_message(p, "No tenés suficiente oro");
-    } else if (!bag_add(p, &it)) {
-        inventory_full(p);
     } else {
         p->gold -= price;
+        if (pi->drop) {
+            if (!bag_add(p, &it))
+                items_ground_add(&it, p->x + 0.8f, p->y + 0.8f);
+        } else if (shop_can_place_or_swap(p, &it)) {
+            p->held = it;
+            shop_set_tab(p, SHOP_SELL);
+        } else {
+            items_ground_add(&it, p->x + 0.8f, p->y + 0.8f);
+        }
         audio_play(it.type->drop_sound, AUDIO_NOPOS, AUDIO_NOPOS);
         /* Las pociones, las llaves y los portales no se acaban; el resto
            sale de la mercadería */
@@ -6633,7 +7781,7 @@ static void tick_potions(Player *p)
             p->poison_acc -= 1.0f;
             p->hp--;
         }
-        if (p->hp <= 0 && s_god) {
+        if (p->hp <= 0 && (s_god || active_gameplay().god_mode)) {
             p->hp = 1;
             s_god_saves[p - s_pl]++;
         }
@@ -6648,6 +7796,8 @@ static void tick_potions(Player *p)
         refresh_stats(p); /* se terminó el santuario */
     if (p->message_ticks > 0)
         p->message_ticks--;
+    if (p->subtitle_ticks > 0)
+        p->subtitle_ticks--;
 }
 
 /* Lo que suelta un monstruo al morir, desparramado alrededor. Las armas y
@@ -6704,7 +7854,7 @@ static int player_block_chance(const Player *p)
         chance = chance > 75 ? 75 : chance;
         return p->running ? chance / 3 : chance > 0 ? chance : 0;
     }
-    if (!sh || sh->kind != ITEM_ARMOR || p->state >= PS_DYING)
+    if (!sh || sh->kind != ITEM_ARMOR || p->state >= PS_DYING || broken_item(&p->equip[SLOT_SHIELD]))
         return 0;
     int chance = (sh->block + items_stat(&p->equip[SLOT_SHIELD], STAT_BLOCK) + s_classes[p->cls].block_factor +
                   (p->hs_ticks > 0 ? p->hs_block : 0)) * (player_dex(p) - 15) / (2 * lvl);
@@ -6721,6 +7871,8 @@ static int s_blocks[MAX_PLAYERS]; /* bloqueos de cada jugador (para D2_AURA_DEBU
 static void player_blocked_hit(Player *p, int missile)
 {
     s_blocks[p - s_pl]++;
+    if (p->equip[SLOT_SHIELD].type && p->equip[SLOT_SHIELD].type->kind == ITEM_ARMOR)
+        wear_item(p, &p->equip[SLOT_SHIELD], 10);
     if (s_ticks - p->last_block <= 15 && p->last_block)
         return;
     p->last_block = s_ticks ? s_ticks : 1;
@@ -6732,9 +7884,9 @@ static void player_blocked_hit(Player *p, int missile)
 
 static int bone_armor_absorb(Player *p, int dmg);
 
-static void take_damage(Player *p, int dmg, int missile)
+static void take_damage_parts(Player *p, int physical, int elemental, int missile)
 {
-    if (dmg <= 0 || p->state >= PS_DYING || s_god == 1)
+    if ((physical <= 0 && elemental <= 0) || p->state >= PS_DYING || s_god == 1)
         return;
     /* La Amazona: quieta o atacando esquiva los golpes (Esquivar) y los
        proyectiles (Evitar); caminando, los dos (Evadir) */
@@ -6745,10 +7897,17 @@ static void take_damage(Player *p, int dmg, int missile)
             set_player_state(p, PS_HIT, MODE_S1);
         return;
     }
-    if (p->bonus[STAT_RED_DMG_PCT] > 0) /* "% de daño reducido", hasta la mitad como el original */
-        dmg = dmg * (100 - (p->bonus[STAT_RED_DMG_PCT] > 50 ? 50 : p->bonus[STAT_RED_DMG_PCT])) / 100;
-    if (p->bonus[STAT_RED_DMG] > 0) /* "reduce en N el daño", sin bajar de 1 */
-        dmg = dmg - p->bonus[STAT_RED_DMG] < 1 ? 1 : dmg - p->bonus[STAT_RED_DMG];
+    if (!missile)
+        physical = bone_armor_absorb(p, physical);
+    int pdr = p->bonus[STAT_RED_DMG_PCT] + (p->fade_ticks > 0 ? p->fade_pdr : 0);
+    if (physical > 0 && p->bonus[STAT_RED_DMG] > 0) {
+        physical -= p->bonus[STAT_RED_DMG];
+        if (physical < 0)
+            physical = 0;
+    }
+    if (pdr > 0)
+        physical = physical * (100 - (pdr > 50 ? 50 : pdr)) / 100;
+    int dmg = physical + elemental;
     if (p->bonus[STAT_DMG_TO_MANA] > 0) { /* "% del daño recibido va al maná" */
         p->mana += dmg * p->bonus[STAT_DMG_TO_MANA] / 100;
         if (p->mana > p->mana_max)
@@ -6756,15 +7915,18 @@ static void take_damage(Player *p, int dmg, int missile)
     }
     if (p->cls == 7) /* el Brujo: el Resguardo psíquico y el Juramento de sangre */
         dmg = war_take_damage(p, dmg);
-    if (!missile) /* el Nigromante: la Armadura de hueso se lleva los golpes */
-        dmg = bone_armor_absorb(p, dmg);
+
     if (dmg <= 0)
         return;
     dmg = energy_shield(p, dmg); /* la Hechicera: el maná se lleva una parte */
     if (dmg <= 0)
         return;
+    if (active_gameplay().durability) {
+        static const int slots[] = { SLOT_HELM, SLOT_BODY, SLOT_GLOVES, SLOT_BOOTS, SLOT_BELT };
+        wear_item(p, &p->equip[slots[rnd() % (sizeof slots / sizeof slots[0])]], 10);
+    }
     p->hp -= dmg;
-    if (p->hp <= 0 && s_god) { /* la demostración: no muere */
+    if (p->hp <= 0 && (s_god || active_gameplay().god_mode)) { /* la demostración: no muere */
         p->hp = 1;
         s_god_saves[p - s_pl]++;
     }
@@ -6782,6 +7944,11 @@ static void take_damage(Player *p, int dmg, int missile)
         set_player_state(p, PS_HIT, MODE_GH);
 }
 
+static void take_damage(Player *p, int dmg, int missile)
+{
+    take_damage_parts(p, dmg, 0, missile);
+}
+
 static void face_unit(Player *p, int unit)
 {
     float ux, uy;
@@ -6794,7 +7961,9 @@ static void face_unit(Player *p, int unit)
 /* Ataque cuerpo a cuerpo, normal (skill = -1) o con una habilidad */
 static void start_attack(Player *p, int skill)
 {
-    p->target = units_find_melee(p->x, p->y, MELEE_RANGE);
+    float ax, ay;
+    screen_dir_to_world(p->face_x, p->face_y, &ax, &ay);
+    p->target = units_find_aimed(p->x, p->y, MELEE_RANGE, ax, ay, 1);
     if (p->target >= 0)
         face_unit(p, p->target);
     p->attack_skill = skill;
@@ -6835,12 +8004,40 @@ static Item *ammo_item(Player *p, int kind)
     return need && q && q->ammo == need ? &p->equip[SLOT_SHIELD] : NULL;
 }
 
+static int throw_keeps_quantity(const Player *p, const Item *ammo)
+{
+    return ammo->type && items_type_is(ammo->type, "thro") &&
+           p->sk_throw_keep > 0 && (int)(rnd() % 100) < p->sk_throw_keep;
+}
+
+/* A throw rolls once, so piercing cannot replenish the same stack twice. */
+static int settle_weapon_throw(Player *p, Item *ammo, Missile *mi)
+{
+    if (!ammo || !ammo->type || !items_type_is(ammo->type, "thro"))
+        return 0;
+    int critical = (int)(rnd() % 100) < p->sk_throw_crit ||
+                   (p->sk_crit > 0 && (int)(rnd() % 100) < p->sk_crit) ||
+                   (int)(rnd() % 100) < p->bonus[STAT_DEADLY];
+    mi->throw_crit = critical ? 2 : 1;
+    int keep = throw_keeps_quantity(p, ammo);
+    if (critical && p->sk_throw_crit > 0) {
+        if (keep && ammo->amount < ammo->type->max_stack)
+            ammo->amount++;
+        return 1;
+    }
+    return keep;
+}
+
 /* Gasta una flecha, saeta o jabalina. Si se termina, pone otra igual de la
    mochila si hay. */
-static void consume_ammo(Player *p, int kind)
+static void consume_ammo(Player *p, int kind, int check_mastery)
 {
     Item *ammo = ammo_item(p, kind);
-    if (!ammo || --ammo->amount > 0)
+    if (!ammo)
+        return;
+    if (check_mastery && kind == ATK_THROW && throw_keeps_quantity(p, ammo))
+        return;
+    if (--ammo->amount > 0)
         return;
     const ItemType *t = ammo->type;
     memset(ammo, 0, sizeof *ammo);
@@ -6884,6 +8081,10 @@ static int skill_attack_kind(const SkillDef *s)
    no hay ninguno, hacia donde mira. 0 si no tiene munición. */
 static int start_ranged(Player *p, int skill, int kind)
 {
+    if (broken_item(&p->equip[SLOT_WEAPON])) {
+        show_message(p, "Weapon broken");
+        return 0;
+    }
     const SkillDef *s = skill >= 0 ? skills_get(p->cls, skill) : NULL;
     const ItemType *w = p->equip[SLOT_WEAPON].type;
     if (kind == ATK_SHOOT && !items_ammo_for(w)) {
@@ -6898,15 +8099,14 @@ static int start_ranged(Player *p, int skill, int kind)
                                                   : "Te faltan flechas (carcaj en la otra mano)");
         return 0;
     }
-    p->target = units_find_enemy(p->x, p->y, AIM_RANGE);
+    screen_dir_to_world(p->face_x, p->face_y, &p->aim_x, &p->aim_y);
+    p->target = units_find_aimed(p->x, p->y, AIM_RANGE, p->aim_x, p->aim_y, 0);
     if (p->target >= 0) {
         float ux, uy;
         units_position(p->target, 1.0f, &ux, &uy);
         p->aim_x = ux - p->x;
         p->aim_y = uy - p->y;
         face_unit(p, p->target);
-    } else {
-        screen_dir_to_world(p->face_x, p->face_y, &p->aim_x, &p->aim_y);
     }
     p->attack_skill = skill;
     p->attack_kind = kind;
@@ -6915,6 +8115,12 @@ static int start_ranged(Player *p, int skill, int kind)
     int mode = kind == ATK_THROW && player_anim(p, MODE_TH)->ok ? MODE_TH : MODE_A1;
     set_player_state(p, PS_ATTACK, mode);
     return 1;
+}
+
+static void missile_weapon_fire(const Player *p, Missile *mi, int source_damage)
+{
+    mi->weapon_fire_min = (p->bonus[STAT_FIRE_MIN] + p->au_elem_min[0]) * source_damage / 128;
+    mi->weapon_fire_max = (p->bonus[STAT_FIRE_MAX] + p->au_elem_max[0]) * source_damage / 128;
 }
 
 /* Suelta los proyectiles en el cuadro del disparo */
@@ -6936,27 +8142,51 @@ static void fire_ranged(Player *p)
         ax = ux - p->x;
         ay = uy - p->y;
     }
-    int dmin, dmax;
-    weapon_damage_pct(p, thrown, thrown ? p->sk_throw_dmg : 0, &dmin, &dmax); /* Dominio de armas arrojadizas */
+    if (thrown && w->throw_missile) {
+        const char *name = missiles_name_for_id(w->throw_missile);
+        float angle = atan2f(ay, ax), dist = units_alive_enemy(p->target) ? sqrtf(ax * ax + ay * ay) : 7.0f;
+        Missile *mi = name ? missiles_spawn(name, p->x, p->y, cosf(angle), sinf(angle)) : NULL;
+        if (!mi)
+            return;
+        mi->owner = (int)(p - s_pl);
+        mi->level = p->level_num;
+        mi->thrown_potion = 1;
+        mi->flags |= MF_NOHIT;
+        missiles_base_damage(name, &mi->elem, &mi->emin, &mi->emax, &mi->dmin, &mi->dmax);
+        dist = fminf(dist, AIM_RANGE);
+        missiles_lob_to(mi, p->x + cosf(angle) * dist, p->y + sinf(angle) * dist);
+        consume_ammo(p, ATK_THROW, 1);
+        return;
+    }
+    int dmin, dmax, flat_min = 0, flat_max = 0;
+    int damage_pct = thrown ? p->sk_throw_dmg : 0;
+    if (s && s->kind == SK_MAGIC_ARROW)
+        skill_phys(s, lvl, &flat_min, &flat_max);
+    if (s && s->kind == SK_GUIDED_ARROW)
+        damage_pct += skill_calc(s, SC_CALC1, lvl, &ctx);
+    weapon_damage_with_bonus(p, thrown, damage_pct, flat_min, flat_max, &dmin, &dmax);
+    int source_damage = s && s->srcdam > 0 ? s->srcdam : 128;
+    dmin = dmin * source_damage / 128;
+    dmax = dmax * source_damage / 128;
+    if (!thrown)
+        wear_item(p, &p->equip[SLOT_WEAPON], 4);
     const char *name = s && s->missile[0] ? s->missile
                      : thrown ? (items_type_is(w, "taxe") ? "throwaxe" : items_type_is(w, "tkni") ? "throwknife" : "javelin")
                      : items_ammo_for(w) == 2 ? "bolt" : "arrow";
     int n = s ? skill_missiles(s, lvl) : 1;
-    int dmg_pct = 0, flags = 0, elem = ELEM_NONE, emin = 0, emax = 0, elen = 0, radius10 = 0, count = 0;
+    int convert = 0, flags = 0, elem = ELEM_NONE, emin = 0, emax = 0, elen = 0, radius10 = 0, count = 0;
     int ar_pct = (s ? skill_tohit(s, lvl) : 0) + (thrown ? p->sk_throw_ar : 0);
     if (s) {
-        if (s->srcdam > 0 && s->srcdam != 128) { /* Disparo múltiple y Rayo: 75% del daño del arma */
-            dmin = dmin * s->srcdam / 128;
-            dmax = dmax * s->srcdam / 128;
-        }
+
         switch (s->kind) {
         case SK_MAGIC_ARROW:
-            skill_phys(s, lvl, &emin, &emax);
+            convert = 1;
             elem = ELEM_MAG;
             break;
         case SK_FIRE_ARROW:
             skill_elem_syn(s, lvl, &ctx, &emin, &emax);
             elem = ELEM_FIRE;
+            convert = 1;
             break;
         case SK_ICE_ARROW:
             flags |= MF_FREEZE;
@@ -6965,6 +8195,7 @@ static void fire_ranged(Player *p)
             skill_elem_syn(s, lvl, &ctx, &emin, &emax);
             elem = ELEM_COLD;
             elen = skill_elen_syn(s, lvl, &ctx);
+            convert = s->kind == SK_COLD_ARROW;
             break;
         case SK_EXPLODING_ARROW:
             skill_elem_syn(s, lvl, &ctx, &emin, &emax);
@@ -6988,7 +8219,7 @@ static void fire_ranged(Player *p)
             break;
         case SK_GUIDED_ARROW:
             flags |= MF_HOMING | MF_ALWAYS_HIT;
-            dmg_pct = skill_calc(s, SC_CALC1, lvl, &ctx);
+
             break;
         case SK_POISON_JAVELIN:
         case SK_PLAGUE_JAVELIN:
@@ -7001,26 +8232,22 @@ static void fire_ranged(Player *p)
         case SK_LIGHTNING_BOLT:
             skill_elem_syn(s, lvl, &ctx, &emin, &emax);
             elem = ELEM_LTNG;
-            flags |= MF_PIERCE;
-            /* lightningjavelin (DmgCalc1 dl12, dParam1 100): todo el daño del
-               arma pasa a ser de rayo */
-            emin += dmin;
-            emax += dmax;
-            dmin = dmax = 0;
+            flags |= MF_ALWAYS_HIT;
+            convert = 1;
             break;
         case SK_LIGHTNING_FURY: /* al pegar suelta rayos a los de alrededor */
             skill_elem_syn(s, lvl, &ctx, &emin, &emax);
             elem = ELEM_LTNG;
-            flags |= MF_FURY;
+            flags |= MF_FURY | MF_ALWAYS_HIT;
             count = skill_calc(s, SC_CALC1, lvl, &ctx);
             break;
         default:
             break;
         }
     }
-    dmin = dmin * (100 + dmg_pct) / 100;
-    dmax = dmax * (100 + dmg_pct) / 100;
 
+
+    Missile *first = NULL;
     /* Varias flechas salen en abanico */
     float base = atan2f(ay, ax), step = n > 1 ? fminf(0.12f, 1.2f / (float)(n - 1)) : 0.0f;
     for (int k = 0; k < n; k++) {
@@ -7037,12 +8264,20 @@ static void fire_ranged(Player *p)
         mi->emin = emin;
         mi->emax = emax;
         mi->elen = elen;
+        mi->convert_physical = convert ? missiles_damage_conversion(mi, lvl) : 0;
+        missile_weapon_fire(p, mi, source_damage);
         mi->radius10 = radius10;
         mi->count = count;
         mi->flags |= flags;
+        if (!first)
+            first = mi;
     }
-    if (thrown || !s || s->decquant)
-        consume_ammo(p, p->attack_kind);
+    if (first && thrown) {
+        if (!settle_weapon_throw(p, ammo_item(p, ATK_THROW), first))
+            consume_ammo(p, ATK_THROW, 0);
+    } else if (first && (!s || s->decquant)) {
+        consume_ammo(p, p->attack_kind, 0);
+    }
 }
 
 static int roll(int lo, int hi)
@@ -7085,26 +8320,30 @@ static void item_thorns(Player *p, int attacker)
         award_kill(p, attacker, exp);
 }
 
-/* Lo que hacen los objetos con cada golpe que acierta: golpe aplastante,
-   heridas abiertas, empujar, frenar, congelar y hacer huir (como el
-   original; a distancia el aplastante es la mitad) */
-static void item_hit_effects(Player *p, int target, int killed, int ranged)
+/* Crushing Blow removes a share of the target's life before ordinary damage. */
+static int item_crushing_blow(const Player *p, int target, int ranged)
+{
+    int chance = p->bonus[STAT_CRUSH];
+    if (chance <= 0 || (int)(rnd() % 100) >= chance)
+        return 0;
+    int hp, max;
+    units_health(target, &hp, &max);
+    int divisor = units_is_unique(target) ? 8 : 4;
+    if (ranged)
+        divisor *= 2;
+    int amount = (int)((int64_t)hp * 2 / (divisor * (units_player_count_of(target) + 1)));
+    int damage = units_resist(target, ELEM_NONE, amount);
+    if (damage > amount)
+        damage = amount; /* Negative physical resistance cannot amplify Crushing Blow. */
+    return damage > 0 ? units_damage(target, damage) : 0;
+}
+
+/* Item effects on surviving targets. */
+static void item_hit_effects(Player *p, int target, int killed)
 {
     if (killed || !units_alive_enemy(target))
         return;
-    int cb = p->bonus[STAT_CRUSH], ow = p->bonus[STAT_OPEN_WOUNDS], boss = units_is_unique(target);
-    if (cb > 0 && (int)(rnd() % 100) < (ranged ? cb / 2 : cb)) { /* un cuarto de la vida que le queda (los jefes, un octavo) */
-        int hp, mx;
-        units_health(target, &hp, &mx);
-        int dmg = units_resist(target, ELEM_NONE, hp / (boss ? 8 : 4));
-        if (dmg > 0) {
-            int exp = units_damage(target, dmg);
-            if (exp > 0) {
-                award_kill(p, target, exp);
-                return;
-            }
-        }
-    }
+    int ow = p->bonus[STAT_OPEN_WOUNDS], boss = units_is_unique(target);
     if (ow > 0 && (int)(rnd() % 100) < ow) { /* sangra 8 segundos (lo del original por cuadro, en 1/256) */
         int lvl = p->level_num, per = lvl < 15 ? 9 * lvl + 31 : lvl < 30 ? 18 * lvl - 104 : 27 * lvl - 374;
         int total = per * 8 * 25 / 256;
@@ -7203,13 +8442,18 @@ static int missile_hit_unit(Missile *mi, int unit)
             return 0;
     }
     int phys = roll(mi->dmin, mi->dmax), merc = (mi->flags & MF_MERC) != 0;
-    if (!merc && phys > 0 && (int)(rnd() % 100) < crit_chance(p))
+    if (!merc && phys > 0 &&
+        (mi->throw_crit ? mi->throw_crit == 2 : (int)(rnd() % 100) < crit_chance(p)))
         phys *= 2;
     /* Cada parte con su resistencia; las explosiones (también la de Inmolación y
        la congelante, que incluyen al blanco) y el veneno se aplican aparte */
+    int converted = (int)((int64_t)phys * mi->convert_physical / 100);
+    phys -= converted;
     int dmg = units_resist(unit, ELEM_NONE, phys);
+    if (mi->weapon_fire_max > 0)
+        dmg += spell_resist(mi->owner, unit, ELEM_FIRE, roll(mi->weapon_fire_min, mi->weapon_fire_max));
     if (mi->elem != ELEM_POIS && !(mi->flags & (MF_EXPLODE | MF_IMMOLATE | MF_FREEZE_BURST))) {
-        int e = roll(mi->emin, mi->emax);
+        int e = roll(mi->emin, mi->emax) + converted;
         if ((mi->flags & MF_HAMMER) && (units_is_undead(unit) || units_is_demon(unit)))
             e = e * 3 / 2; /* el Martillo: 50% más a los no muertos y los demonios (missiles.txt) */
         if (!merc && p->cls == 7)
@@ -7219,7 +8463,9 @@ static int missile_hit_unit(Missile *mi, int unit)
     missiles_impact_sound(mi);
     if (s_one_hit)
         dmg = 1 << 20;
-    int exp = units_damage(unit, dmg);
+    int exp = !merc && mi->dmax > 0 ? item_crushing_blow(p, unit, 1) : 0;
+    if (!exp)
+        exp = units_damage(unit, dmg);
     s_shown_target = unit;
     s_shown_ticks = 3 * TICK_RATE;
     const char *prog = missiles_prog_overlay(mi); /* ProgOverlay: el destello del rayo */
@@ -7248,14 +8494,14 @@ static int missile_hit_unit(Missile *mi, int unit)
     if ((mi->flags & MF_CHAIN_LTNG) && !merc)
         chain_jump(mi, unit);
     if (!merc && mi->dmax > 0) /* flechas y jabalinas: lo de los objetos */
-        item_hit_effects(p, unit, exp > 0, 1);
+        item_hit_effects(p, unit, exp > 0);
     if (!merc && p->cls == 7) /* el Brujo: el maleficio también con sus proyectiles */
         war_missile_hit(mi, unit, exp > 0);
     if (exp > 0) {
         award_kill(p, unit, exp);
     } else if (mi->elem == ELEM_COLD && mi->elen > 0) {
         if (mi->flags & MF_FREEZE)
-            units_stun(unit, mi->elen);
+            units_freeze(unit, mi->elen);
         else
             units_chill(unit, mi->elen);
     } else if (mi->elem == ELEM_POIS) {
@@ -7293,21 +8539,24 @@ static int missile_hit_player(Missile *mi, Player *p)
         player_blocked_hit(p, 1);
         return 1;
     }
-    int dmg = roll(mi->dmin, mi->dmax);
+    int dmg = bone_armor_absorb(p, roll(mi->dmin, mi->dmax));
+    int elemental = 0;
     if (p->amp_ticks > 0 || p->curse == A4C_DECREPIFY) /* maldecido: el doble (Decrepitud: la mitad más) */
         dmg = dmg * (100 + (p->amp_ticks > 0 ? 100 : 0) + (p->curse == A4C_DECREPIFY ? 50 : 0)) / 100;
     missiles_impact_sound(mi);
     if (mi->elem == ELEM_POIS && mi->elen > 0) { /* (con la resistencia al veneno) */
-        player_poison(p, (float)player_elem_hit(p, ELEM_POIS, roll(mi->emin, mi->emax)) / (float)mi->elen, mi->elen);
+        float rate = mi->poison_rate256 > 0
+            ? (mi->poison_rate256 * (100 - player_resist(p, 3)) / 100) / 256.0f
+            : (float)player_elem_hit(p, ELEM_POIS, roll(mi->emin, mi->emax)) / (float)mi->elen;
+        player_poison(p, rate, mi->elen);
     } else {
         int elem = roll(mi->emin, mi->emax);
         if (mi->elem == ELEM_COLD && p->thaw_ticks > 0)
             elem /= 2;
-        /* como en el original, hasta 75% (más lo que suben el máximo las auras y los objetos) */
-        elem = player_elem_hit(p, mi->elem, elem);
         if (mi->elem == ELEM_FIRE || mi->elem == ELEM_COLD || mi->elem == ELEM_LTNG)
-            elem = cyclone_absorb(p, elem); /* la Armadura de ciclón del Druida */
-        dmg += elem;
+            elem = cyclone_absorb(p, elem); /* Drain Cyclone Armor before resistance. */
+        elem = player_elem_hit(p, mi->elem, elem);
+        elemental = elem;
         if (mi->elem == ELEM_COLD && elem > 0) { /* el frío enfría (la resistencia lo acorta; el deshielo, a la mitad) */
             int res = player_resist(p, 1), len = (mi->elen > 0 ? mi->elen : 2 * TICK_RATE) * (100 - (res > 0 ? res : 0)) / 100;
             if (p->thaw_ticks > 0)
@@ -7320,7 +8569,7 @@ static int missile_hit_player(Missile *mi, Player *p)
         p->drain_lvl = 3; /* shortcut: el Sk1lvl de los tres Gropers de monstats.txt */
         p->drain_ticks = 30 + 10 * p->drain_lvl;
     }
-    take_damage(p, dmg > 0 ? dmg : 1, 1);
+    take_damage_parts(p, dmg, elemental, 1);
     armor_shot(p, mi->source); /* Armadura gélida: le devuelve uno */
     return 1;
 }
@@ -7358,7 +8607,7 @@ static void gas_clouds(const Missile *src)
         c->flags = MF_CLOUD; /* (sin MF_EFFECT: se mueve) */
         c->vx = (float)k_dx[k] / l * sp;
         c->vy = (float)k_dy[k] / l * sp;
-        c->owner = -1;
+        c->owner = src->owner;
         c->source = src->source;
         c->ar = src->ar;
         c->level = src->level;
@@ -7377,6 +8626,17 @@ static void missile_impact(int i)
     Missile *mi = missiles_get(i);
     sorc_missile_end(mi);
     war_missile_end(mi);
+    if (mi->thrown_potion) {
+        const char *effect = missiles_clt_hit_sub(mi);
+        if (mi->elem == ELEM_POIS && missiles_hit_sub(mi)) {
+            gas_clouds(mi);
+        } else {
+            if (effect)
+                missiles_effect(effect, mi->x, mi->y);
+            mi->flags |= MF_EXPLODE;
+            mi->radius10 = 15;
+        }
+    }
     if (mi->owner < 0) { /* de un monstruo: lo que hace al pegar o caer */
         if (getenv("D2_MISS_DEBUG") && (missiles_hit_func(mi) == 24 || missiles_hit_func(mi) == 25))
             printf("proyectil: cae la poción en (%.1f, %.1f) a los %d ticks\n", mi->x, mi->y, mi->age);
@@ -7404,7 +8664,11 @@ static void missile_impact(int i)
             units_position(u, 1.0f, &ux, &uy);
             if ((ux - mi->x) * (ux - mi->x) + (uy - mi->y) * (uy - mi->y) > r * r)
                 continue;
-            int exp = units_damage(u, s_one_hit ? 1 << 20 : spell_resist(mi->owner, u, mi->elem, roll(mi->emin, mi->emax)));
+            int fire = mi->elem == ELEM_FIRE ? roll(mi->weapon_fire_min, mi->weapon_fire_max) : 0;
+            int damage = spell_resist(mi->owner, u, mi->elem, roll(mi->emin, mi->emax) + fire);
+            if (mi->thrown_potion)
+                damage += units_resist(u, ELEM_NONE, roll(mi->dmin, mi->dmax));
+            int exp = units_damage(u, s_one_hit ? 1 << 20 : damage);
             if (exp > 0)
                 award_kill(p, u, exp);
         }
@@ -7430,6 +8694,19 @@ static int already_hit(Missile *mi, int id)
             return 1;
     if (mi->num_hit < MISSILE_HITS)
         mi->hit[mi->num_hit++] = id;
+    return 0;
+}
+
+static int hostile_already_hit(Missile *mi, int target)
+{
+    if (already_hit(mi, target))
+        return 1;
+    if ((mi->flags & MF_GROUP) && mi->group < 0)
+        for (int i = 0; i < missiles_capacity(); i++) {
+            Missile *other = missiles_get(i);
+            if (other && other != mi && (other->flags & MF_GROUP) && other->group == mi->group)
+                already_hit(other, target);
+        }
     return 0;
 }
 
@@ -7717,14 +8994,8 @@ static void tick_missiles(void)
                 for (int k = 0; k < s_num_players && !hit; k++) {
                     Player *p = &s_pl[k];
                     if (p->state >= PS_DYING || (p->level && p->level->town) ||
-                        !missiles_touches(ms, cx, cy, p->x, p->y, PLAYER_FOOT) || already_hit(mi, -1 - k))
+                        !missiles_touches(ms, cx, cy, p->x, p->y, PLAYER_FOOT) || hostile_already_hit(mi, -1 - k))
                         continue;
-                    if ((mi->flags & MF_GROUP) && mi->group < 0) /* una nova de un monstruo: a cada jugador le pega uno solo */
-                        for (int j = 0; j < missiles_capacity(); j++) {
-                            Missile *o = missiles_get(j);
-                            if (o && o != mi && o->group == mi->group)
-                                already_hit(o, -1 - k);
-                        }
                     if (missile_hit_player(mi, p) && kill) {
                         missile_impact(i);
                         hit = 1;
@@ -7736,7 +9007,7 @@ static void tick_missiles(void)
                     if (!units_merc_alive(p->merc_unit))
                         continue;
                     units_position(p->merc_unit, 1.0f, &mx, &my);
-                    if (!missiles_touches(ms, cx, cy, mx, my, units_foot(p->merc_unit)) || already_hit(mi, -10 - k))
+                    if (!missiles_touches(ms, cx, cy, mx, my, units_foot(p->merc_unit)) || hostile_already_hit(mi, -10 - k))
                         continue;
                     if (missile_hit_merc(mi, p) && kill) {
                         missile_impact(i);
@@ -7750,7 +9021,7 @@ static void tick_missiles(void)
                     if (!units_pet_alive(pets[k]))
                         continue;
                     units_position(pets[k], 1.0f, &ux, &uy);
-                    if (!missiles_touches(ms, cx, cy, ux, uy, units_foot(pets[k])) || already_hit(mi, -1000 - pets[k]))
+                    if (!missiles_touches(ms, cx, cy, ux, uy, units_foot(pets[k])) || hostile_already_hit(mi, -1000 - pets[k]))
                         continue;
                     if (missile_hit_pet(mi, pets[k]) && kill) {
                         missile_impact(i);
@@ -7932,6 +9203,7 @@ static void cast_effect(Player *p)
             if (n) {
                 find_on_corpse(p, p->cast_target, s->kind == SK_FIND_ITEM);
                 audio_play_name("barbarian_findheart_1", p->x, p->y);
+                caption_player_speech(p, "findheart_1");
             }
         }
         break;
@@ -7973,6 +9245,8 @@ static int skill_start(Player *p, int skill)
         return 0;
     }
     int cost = skill_mana(s, lvl);
+    if (active_gameplay().unlimited_mana)
+        cost = 0;
     if (p->mana < cost) {
         show_message(p, "No tenés suficiente maná");
         player_say(p, "needmana_1");
@@ -8113,20 +9387,63 @@ static int use_skill(Player *p, int skill)
     return busy;
 }
 
+static void player_move(Player *p, float sx, float sy, int sprint);
+
+static int approach_melee(Player *p, int button)
+{
+    int zone = zone_at(p->x, p->y);
+    int target = units_find_melee_attacker((int)(p - s_pl), zone, p->x, p->y, 6.0f);
+    if (target < 0)
+        return 0;
+    float x, y;
+    units_position(target, 1.0f, &x, &y);
+    float dx = x - p->x, dy = y - p->y;
+    float reach = MELEE_RANGE + units_radius(target) - 0.45f;
+    if (dx * dx + dy * dy <= reach * reach) {
+        face_unit(p, target);
+        p->face_x = dx - dy;
+        p->face_y = (dx + dy) * 0.5f;
+        p->approach_until = 0;
+        start_attack(p, -1);
+        p->target = target;
+        return 1;
+    }
+    float before_x = p->x, before_y = p->y;
+    player_move(p, dx - dy, (dx + dy) * 0.5f, 0);
+    if (p->x == before_x && p->y == before_y) {
+        p->approach_until = 0;
+        return 1;
+    }
+    p->approach_button = button;
+    return 1;
+}
+
 /* Lo que hace el botón A, B, X o Y fuera de los menús */
 static int use_button(Player *p, int b, int in_town)
 {
-    int what = p->buttons[b];
+    int what = p->buttons[p->skill_set][b];
     p->last_button = b;
     if (what == BTN_EMPTY)
         return 0;
+    if (what == BTN_PORTAL) {
+        int scroll = tp_find(p);
+        if (scroll < 0) {
+            show_message(p, "No Town Portal scrolls");
+            return 0;
+        }
+        return tp_cast(p, scroll);
+    }
     if (in_town) {
-        if (what >= 0 && skills_get(p->cls, what)->aura && p->skill_lvl[what] > 0)
+        if (what >= 0 && skills_get(p->cls, what)->aura && eff_lvl(p, what) > 0)
             aura_select(p, what); /* las auras se pueden elegir en el pueblo */
         else if (what >= 0) {
             show_message(p, "En el pueblo no se pelea");
             player_say(p, "not_in_town_1"); /* "Aquí no" o "No en el poblado" (grupo de 2) */
         }
+        return 0;
+    }
+    if (broken_item(&p->equip[SLOT_WEAPON]) && (what == BTN_ATTACK || what == BTN_THROW)) {
+        show_message(p, "Weapon broken");
         return 0;
     }
     if (what == BTN_THROW) {
@@ -8137,10 +9454,21 @@ static int use_button(Player *p, int b, int in_town)
         return start_ranged(p, -1, ATK_THROW);
     }
     if (what == BTN_ATTACK) {
+        const ItemType *weapon = p->equip[SLOT_WEAPON].type;
+        if (weapon && weapon->throw_missile)
+            return start_ranged(p, -1, ATK_THROW);
         if (!player_anim(p, MODE_A1)->ok)
             return 0;
         if (items_ammo_for(p->equip[SLOT_WEAPON].type) && p->form == FORM_NONE) /* con arco o ballesta, dispara (no transformado) */
             return start_ranged(p, -1, ATK_SHOOT);
+        float ax, ay;
+        screen_dir_to_world(p->face_x, p->face_y, &ax, &ay);
+        if (units_find_aimed(p->x, p->y, MELEE_RANGE, ax, ay, 1) < 0) {
+            p->approach_until = s_ticks + TICK_RATE;
+            if (approach_melee(p, b))
+                return 1;
+            p->approach_until = 0;
+        }
         start_attack(p, -1);
         return 1;
     }
@@ -8160,13 +9488,15 @@ static void player_move(Player *p, float sx, float sy, int sprint)
     float slen = sqrtf(sx * sx + sy * sy);
     if (slen <= 0.2f)
         return;
-    p->running = sprint && !p->exhausted && p->stamina > 0.0f;
+    p->running = sprint && (active_gameplay().no_stamina || (!p->exhausted && p->stamina > 0.0f));
     float wx, wy;
     screen_dir_to_world(sx, sy, &wx, &wy);
     float wl = sqrtf(wx * wx + wy * wy);
     float step = (p->running ? c->run_speed * RUN_BONUS : c->walk_speed * WALK_BONUS) / TICK_RATE *
-                 (100 + p->bonus[STAT_MOVE] + p->sk_speed + p->au_speed + frenzy_bonus(p, 0) + p->quick_speed + p->dru_speed) /
+                 (100 + p->bonus[STAT_MOVE] + p->sk_speed + p->au_speed + frenzy_bonus(p, 0) + p->quick_speed + p->dru_speed + (p->blaze_ticks > 0 ? p->blaze_speed : 0)) /
                  100.0f * (float)(100 - cold_slow(p)) / 100.0f;
+    GameplaySettings gameplay = active_gameplay();
+    step *= (p->running ? gameplay.run_pct : gameplay.walk_pct) / 100.0f;
     wx = wx / wl * step;
     wy = wy / wl * step;
 
@@ -8249,7 +9579,7 @@ static int talk_npc_near(const Player *p, int in_town)
     /* afuera solo los que están ahí para hablar: Tyrael encadenado y en la Cámara, el espíritu de Izual y Hadriel en el río */
     const char *id = npc >= 0 ? units_id(npc) : "";
     return npc >= 0 && (in_town || !strcmp(id, "tyrael1") || !strcmp(id, "tyrael3") || !strcmp(id, "izualghost") ||
-                        !strcmp(id, "malachai"))
+                        !strcmp(id, "malachai") || !strcmp(id, "navi"))
                ? npc
                : -1;
 }
@@ -8274,6 +9604,205 @@ static void chat_tick(Player *p, const PlayerInput *pi)
     }
     if (pi->action || pi->back)
         p->chat_open = 0;
+}
+
+#define LOOT_PICKUP_RANGE 1.8f
+#define LOOT_SELECT_RANGE 5.0f
+#define LOOT_APPROACH_RANGE 12.0f
+#include "lootfilter.inc"
+
+static int loot_pickable(const Player *p, const Item *it)
+{
+    return it && (s_net_local || loot_decision(p, it) != LF_HIDE);
+}
+
+static int nearest_pickable_loot(const Player *p)
+{
+    int item = items_ground_nearest(p->x, p->y, LOOT_PICKUP_RANGE, 0);
+    if (item < 0 || loot_pickable(p, items_ground_item(item, NULL, NULL)))
+        return item;
+    float best = LOOT_PICKUP_RANGE * LOOT_PICKUP_RANGE;
+    item = -1;
+    for (int i = 0; i < items_ground_count(); i++) {
+        float x, y;
+        const Item *it = items_ground_item(i, &x, &y);
+        if (!it || !strcmp(it->type->code, "gld") || !loot_pickable(p, it))
+            continue;
+        float d = (x - p->x) * (x - p->x) + (y - p->y) * (y - p->y);
+        if (d < best) {
+            best = d;
+            item = i;
+        }
+    }
+    return item;
+}
+
+static int ground_in_range(const Player *p, int index, float range)
+{
+    float x, y;
+    const Item *item = items_ground_item(index, &x, &y);
+    if (!loot_pickable(p, item) || strcmp(item->type->code, "gld") == 0)
+        return 0;
+    float dx = x - p->x, dy = y - p->y;
+    return dx * dx + dy * dy < range * range;
+}
+
+static int selected_ground_loot(const Player *p)
+{
+    int slot = p->ground_choice - 1;
+    return p->ground_choice && items_ground_serial(slot) == p->ground_choice_serial &&
+           ground_in_range(p, slot, LOOT_APPROACH_RANGE) ? slot : -1;
+}
+
+static int take_ground_loot(Player *p, int index)
+{
+    const Item *item = items_ground_item(index, NULL, NULL);
+    if (!item || (!pick_up(p, item) && (bag_index_of(p, "box") < 0 || !cube_add(p, item))))
+        return 0;
+    audio_play_name("item_pickup", p->x, p->y);
+    items_ground_remove(index);
+    p->ground_choice = 0;
+    refresh_look(p);
+    return 1;
+}
+
+static void apply_death_penalties(Player *p)
+{
+    int rules = active_gameplay().death_penalties;
+    p->gold_lost = 0;
+    if (rules & DEATH_GOLD) {
+        int pct = p->level_num < 20 ? p->level_num : 20;
+        int exempt = s_num_players == 1 ? 500 * p->level_num : 0;
+        int taxable = p->gold > exempt ? p->gold - exempt : 0;
+        int64_t total = (int64_t)taxable + (s_num_players > 1 ? p->stash_gold : 0);
+        int toll = (int)(total * pct / 100);
+        int from_pocket = toll < taxable ? toll : taxable;
+        p->gold -= from_pocket;
+        p->stash_gold -= toll - from_pocket;
+        p->gold_lost = toll;
+        const ItemType *gold = items_find("gld");
+        if (gold && p->gold > exempt) {
+            Item dropped = { .type = gold, .amount = p->gold - exempt };
+            items_ground_add(&dropped, p->x, p->y);
+            p->gold = exempt;
+        }
+    }
+
+    uint32_t lost_xp = 0;
+    if ((rules & DEATH_XP) && s_diff > 0 && p->level_num < 99) {
+        const CharClass *cls = &s_classes[p->cls];
+        uint32_t floor = cls->exp_next[p->level_num - 1], next = cls->exp_next[p->level_num];
+        if (next != UINT32_MAX && next > floor && p->exp > floor) {
+            uint32_t penalty = (next - floor) / (s_diff == 1 ? 20u : 10u);
+            lost_xp = penalty < p->exp - floor ? penalty : p->exp - floor;
+            p->exp -= lost_xp;
+        }
+    }
+
+    DeathCorpse *corpse = NULL;
+    for (int i = 0; i < DEATH_CORPSES && !corpse; i++)
+        if (!p->corpses[i].used)
+            corpse = &p->corpses[i];
+    if (!corpse)
+        return;
+
+    int gear = 0;
+    if (rules & DEATH_GEAR) {
+        for (int i = 0; i < SLOT_COUNT; i++)
+            gear |= p->equip[i].type != NULL;
+        for (int i = 0; i < 2; i++)
+            gear |= p->alternate_hands[i].type != NULL;
+    }
+    if (!gear && !lost_xp)
+        return;
+    *corpse = (DeathCorpse){ .x = p->x, .y = p->y, .xp = lost_xp * 3 / 4,
+                            .used = 1, .act = s_act, .weapon_set = p->weapon_set, .sector = p->sector };
+    if (gear) {
+        memcpy(corpse->gear, p->equip, sizeof p->equip);
+        memcpy(corpse->gear + SLOT_COUNT, p->alternate_hands, sizeof p->alternate_hands);
+        memset(p->equip, 0, sizeof p->equip);
+        memset(p->alternate_hands, 0, sizeof p->alternate_hands);
+        refresh_look(p);
+        refresh_stats(p);
+    }
+}
+
+static void corpse_position(const Player *p, const DeathCorpse *corpse, float *x, float *y)
+{
+    *x = corpse->act ? corpse->x : s_town_x + (float)(p - s_pl) * 3 + 2;
+    *y = corpse->act ? corpse->y : s_town_y - (float)(p - s_pl);
+}
+
+static int corpse_near(const Player *p)
+{
+    int best = -1;
+    float distance = LOOT_PICKUP_RANGE * LOOT_PICKUP_RANGE;
+    for (int i = 0; i < DEATH_CORPSES; i++) {
+        const DeathCorpse *corpse = &p->corpses[i];
+        if (!corpse->used || (corpse->act && corpse->act != s_act))
+            continue;
+        float x, y;
+        corpse_position(p, corpse, &x, &y);
+        float dx = x - p->x, dy = y - p->y;
+        if (dx * dx + dy * dy < distance && world_level_at(x, y) == p->level) {
+            best = i;
+            distance = dx * dx + dy * dy;
+        }
+    }
+    return best;
+}
+
+static void recover_corpse(Player *p, int index)
+{
+    DeathCorpse *corpse = &p->corpses[index];
+    int remaining = 0;
+    for (int i = 0; i < SLOT_COUNT + 2; i++) {
+        Item *item = &corpse->gear[i];
+        if (!item->type)
+            continue;
+        int slot = i < SLOT_COUNT ? i : i == SLOT_COUNT ? SLOT_WEAPON : SLOT_SHIELD;
+        int alternate = (i >= SLOT_COUNT) ^ (slot <= SLOT_SHIELD && p->weapon_set != corpse->weapon_set);
+        Item *dest = alternate ? &p->alternate_hands[slot] : &p->equip[slot];
+        const Item *main = alternate ? &p->alternate_hands[0] : &p->equip[SLOT_WEAPON];
+        const Item *off = alternate ? &p->alternate_hands[1] : &p->equip[SLOT_SHIELD];
+        int compatible = slot == SLOT_SHIELD ? player_offhand_ok(p, main->type, item->type)
+                       : slot == SLOT_WEAPON ? player_offhand_ok(p, item->type, off->type) : 1;
+        if (!dest->type && compatible && meets_item(p, item)) {
+            *dest = *item;
+            refresh_stats(p);
+        } else if (!bag_add(p, item)) {
+            remaining = 1;
+            continue;
+        }
+        *item = (Item){0};
+    }
+    uint32_t xp = corpse->xp;
+    corpse->xp = 0;
+    corpse->used = remaining;
+    refresh_look(p);
+    if (xp)
+        gain_exp(p, xp);
+    if (remaining)
+        inventory_full(p);
+    save_character(p);
+}
+
+static int cycle_ground_choice(Player *p)
+{
+    int count = items_ground_count();
+    int current = selected_ground_loot(p);
+    if (current < 0)
+        current = nearest_pickable_loot(p);
+    for (int step = 1; step <= count; step++) {
+        int next = (current + step) % count;
+        if (ground_in_range(p, next, LOOT_SELECT_RANGE)) {
+            p->ground_choice = next + 1;
+            p->ground_choice_serial = items_ground_serial(next);
+            p->loot_walk_until = 0;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerInput *pi)
@@ -8305,6 +9834,14 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
     if (p->levelup_ticks > 0)
         p->levelup_ticks--;
 
+    int skill_set = pi->swap_skills == SKILL_SET_TOGGLE ? (p->skill_set ^ 1)
+                  : pi->swap_skills == SKILL_SET_KEEP ? p->skill_set
+                  : pi->swap_skills == SKILL_SET_SECONDARY;
+    if (skill_set != p->skill_set) {
+        p->skill_set = skill_set;
+        p->repeat_mask = 0;
+        p->approach_until = 0;
+    }
     p->held_mask = 0;
     for (int b = 0; b < 4; b++)
         p->held_mask |= (pi->held[b] ? 1 : 0) << b;
@@ -8325,9 +9862,54 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
     if (p->state >= PS_DYING || p->dialog_npc >= 0 || p->reading || p->wp_open || p->inv_open)
         p->chat_open = 0; /* la lista de frases, solo jugando */
     if (p->state < PS_DYING) {
-        if (pi->chat && p->dialog_npc < 0 && !p->reading && !p->wp_open && !p->inv_open)
-            p->chat_open = !p->chat_open;
-        if (pi->inventory && p->dialog_npc < 0 && !p->wp_open) {
+        if (!pi->action && selected_ground_loot(p) < 0)
+            p->ground_choice = 0;
+        if (p->dialog_npc < 0 && !p->reading && !p->wp_open && !p->inv_open) {
+            if (pi->chat)
+                p->chat_open = !p->chat_open;
+            if (pi->loot_cycle && !p->chat_open)
+                cycle_ground_choice(p);
+        }
+        if (pi->swap_weapons && p->state == PS_NORMAL && (p->dialog_npc < 0 || p->shop_open) &&
+            !p->wp_open && !p->reading && !p->held.type &&
+            (!p->inv_open || p->inv_page == PAGE_INVENTORY)) {
+            const Item *selected = (p->inv_open || p->shop_selling) && p->inv_sel >= INV_CELL0 ?
+                                   cursor_item(p) : NULL;
+            if (p->shop_open && !p->shop_selling && !p->gambling && !p->repair_open) {
+                Item *list[SHOP_LIST_MAX];
+                int n = shop_list(p, list, SHOP_LIST_MAX);
+                selected = p->shop_sel >= 0 && p->shop_sel < n ? list[p->shop_sel] : NULL;
+            }
+            const ItemType *type = selected ? selected->type : NULL;
+            int ring = type && type->slot == SLOT_RING1 && p->equip[SLOT_RING1].type && p->equip[SLOT_RING2].type;
+            int dual = type && type->slot == SLOT_WEAPON && offhand_weapon_ok(p, type);
+            if (ring) {
+                p->compare_secondary ^= 1;
+            } else if (dual && !p->compare_offhand) {
+                p->compare_offhand = 1;
+            } else {
+                const int hands[] = { SLOT_WEAPON, SLOT_SHIELD };
+                for (int i = 0; i < 2; i++) {
+                    Item old = p->equip[hands[i]];
+                    p->equip[hands[i]] = p->alternate_hands[i];
+                    p->alternate_hands[i] = old;
+                }
+                p->weapon_set ^= 1;
+                p->compare_secondary = 0;
+                p->compare_offhand = 0;
+                refresh_look(p);
+                save_character(p);
+            }
+        }
+        if (pi->inventory && p->stash_open) {
+            if (p->inv_sel >= INV_STASH0) {
+                p->stash_cursor = p->inv_sel;
+                p->inv_sel = p->backpack_cursor;
+            } else {
+                p->backpack_cursor = p->inv_sel;
+                p->inv_sel = p->stash_cursor;
+            }
+        } else if (pi->inventory && p->dialog_npc < 0 && !p->wp_open) {
             inventory_stow(p);
             if (p->inv_open)
                 inventory_close(p);
@@ -8342,7 +9924,7 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
         }
         if (p->stash_open && !p->inv_open) /* se cerró por otro lado */
             inventory_close(p);
-        /* Directo al árbol de habilidades o a los atributos (Select + Y o X; teclado: T / U, G / H); la
+        /* Directo al árbol de habilidades o a los atributos (Start + Y o X; teclado: T / U, G / H); la
            misma página otra vez la cierra */
         int page = pi->skill_tree ? PAGE_SKILLS : pi->stats_page ? PAGE_STATS : -1;
         if (page >= 0 && p->dialog_npc < 0 && !p->wp_open) {
@@ -8399,16 +9981,18 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
             chat_tick(p, pi);
             pi = &none; /* la cruceta y A son de la lista; el stick sigue caminando */
         }
-        if (pi->potion_life)
-            drink(p, 0);
-        if (pi->potion_mana)
-            drink(p, 1);
-        if (pi->potion_stamina)
-            drink(p, 2);
-        if (pi->belt >= 1 && pi->belt <= BELT_SLOTS) /* la cruceta: esa casilla, sea la poción que sea */
+        if (pi->belt >= 1 && pi->belt <= BELT_SLOTS) {
             drink_slot(p, pi->belt - 1);
+        } else {
+            if (pi->potion_life)
+                drink(p, 0);
+            if (pi->potion_mana)
+                drink(p, 1);
+            if (pi->potion_stamina)
+                drink(p, 2);
+        }
         if (pi->automap)
-            p->map_open = !p->map_open;
+            p->map_open = (p->map_open + 1) % 3;
     }
     if (p->frozen_ticks > 0) { /* congelado: puede tomar pociones, pero ni se mueve ni ataca */
         p->frozen_ticks--;
@@ -8452,6 +10036,14 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
             set_player_state(p, PS_NORMAL, MODE_NU);
         return;
     case PS_ATTACK: {
+        if (p->attack_kind != ATK_MELEE && p->held_mask && sx * sx + sy * sy > 0.04f) {
+            float length = sqrtf(sx * sx + sy * sy);
+            p->face_x = sx / length;
+            p->face_y = sy / length;
+            p->sector = sector_from_screen(sx, sy);
+            screen_dir_to_world(p->face_x, p->face_y, &p->aim_x, &p->aim_y);
+            p->target = -1;
+        }
         if (p->charge_ticks > 0) { /* Carga: corriendo hacia el monstruo */
             charge_tick(p);
             return;
@@ -8510,27 +10102,98 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
         waypoints_light();
         audio_play_name("object_waypoint_open", p->x, p->y);
         save_character(p);
-        open_waypoints(p, wp);
-        return;
     }
 
     /* El oro se junta solo al pasar por encima (como en el Resurrected), con el sonido de su pila */
     int gold = items_ground_nearest(p->x, p->y, 1.0f, 1);
-    if (gold >= 0) {
+    int autopick = loot_for(p)->autopick;
+    if (gold >= 0 && (s_net_local || (autopick & LOOT_AUTO_GOLD))) {
         const Item *g = items_ground_item(gold, NULL, NULL);
         int snd = gold_pickup_sound(g->amount * (100 + p->bonus[STAT_GOLD_PCT]) / 100);
         audio_play(snd >= 0 ? snd : g->type->drop_sound, p->x, p->y);
         pick_up(p, g);
         items_ground_remove(gold);
     }
+    if (!s_net_local && (autopick & (LOOT_AUTO_POTIONS | LOOT_AUTO_SCROLLS | LOOT_AUTO_KEYS | LOOT_AUTO_QUEST))) {
+        for (int i = 0; i < items_ground_count(); i++) {
+            float x, y;
+            const Item *it = items_ground_item(i, &x, &y);
+            if (!it || (p->ground_choice == i + 1 && p->ground_choice_serial == items_ground_serial(i)) ||
+                (x - p->x) * (x - p->x) + (y - p->y) * (y - p->y) >= 1.0f)
+                continue;
+            if ((autopick & LOOT_AUTO_QUEST) && is_quest_item(it->type) &&
+                ground_in_range(p, i, 1.0f) &&
+                (pick_up(p, it) || (bag_index_of(p, "box") >= 0 && cube_add(p, it)))) {
+                char name[64], message[96];
+                snprintf(message, sizeof message, "Picked up %s", items_label(it, name, sizeof name));
+                show_message(p, message);
+                audio_play_name("item_pickup", p->x, p->y);
+                items_ground_remove(i);
+                if (p->ground_choice == i + 1)
+                    p->ground_choice = 0;
+                save_character(p);
+                continue;
+            }
+            const char *code = it->type->code;
+            int kind = is_potion(it->type) ? LOOT_AUTO_POTIONS : strcmp(code, "key") == 0 ? LOOT_AUTO_KEYS
+                     : strcmp(code, "tsc") == 0 || strcmp(code, "isc") == 0 ? LOOT_AUTO_SCROLLS : 0;
+            if (!(autopick & kind))
+                continue;
+            for (int k = 0; k < p->bag_count; k++) {
+                if (!stack_fits(&p->bag[k], it))
+                    continue;
+                p->bag[k].amount += it->amount > 0 ? it->amount : 1;
+                items_ground_remove(i);
+                if (p->ground_choice == i + 1)
+                    p->ground_choice = 0;
+                audio_play_name("item_pickup", p->x, p->y);
+                break;
+            }
+        }
+    }
 
     /* Un botón de habilidad mantenido la repite, como mantener el clic en el original: cuando termina
        la animación (acá, el personaje ya está libre) se vuelve a usar como si se apretara otra vez. Solo
        si al apretarlo usó la habilidad o pegó (no hablar, levantar o usar algo) y sin paneles abiertos
        (`none`); si no se puede (maná, demora), se reintenta cada un cuarto de segundo sin avisar */
-    int pressed = pi->action;
+    int skill_pressed = 0;
     for (int b = 1; b < NUM_BUTTONS; b++)
-        pressed |= pi->button[b];
+        skill_pressed |= pi->button[b];
+    int pressed = pi->action || skill_pressed;
+    if (p->loot_walk_until) {
+        int slot = p->loot_walk_slot;
+        if (pi == &none || skill_pressed || pi->loot_cycle || sx * sx + sy * sy > 0.04f ||
+            p->state != PS_NORMAL || p->frozen_ticks ||
+            (int32_t)(s_ticks - p->loot_walk_until) >= 0 ||
+            items_ground_serial(slot) != p->loot_walk_serial ||
+            !ground_in_range(p, slot, LOOT_APPROACH_RANGE)) {
+            p->loot_walk_until = 0;
+        } else if (ground_in_range(p, slot, LOOT_PICKUP_RANGE)) {
+            p->loot_walk_until = 0;
+            if (!take_ground_loot(p, slot))
+                inventory_full(p);
+            return;
+        } else {
+            float x, y;
+            items_ground_item(slot, &x, &y);
+            float dx = x - p->x, dy = y - p->y;
+            float old_x = p->x, old_y = p->y;
+            player_move(p, dx - dy, (dx + dy) * 0.5f, 0);
+            if (p->x == old_x && p->y == old_y)
+                p->loot_walk_until = 0;
+            return;
+        }
+    }
+    if (p->approach_until) {
+        if (pi == &none || pressed || sx * sx + sy * sy > 0.04f || in_town ||
+            s_ticks >= p->approach_until || p->buttons[p->skill_set][p->approach_button] != BTN_ATTACK) {
+            p->approach_until = 0;
+        } else if (approach_melee(p, p->approach_button)) {
+            return;
+        } else {
+            p->approach_until = 0;
+        }
+    }
     if (!pressed && pi != &none && (p->repeat_mask & p->held_mask) && (int)(s_ticks - (uint32_t)p->repeat_wait) >= 0) {
         int b = p->last_button >= 0 && ((p->repeat_mask & p->held_mask) >> p->last_button & 1) ? p->last_button : -1;
         for (int k = 0; k < NUM_BUTTONS && b < 0; k++)
@@ -8549,7 +10212,27 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
     /* El botón de acción levanta un objeto si hay uno al lado y ningún
        monstruo cerca; si no, ataca. En el pueblo no se pelea. */
     if (pi->action) {
-        int it = items_ground_nearest(p->x, p->y, 1.8f, 0);
+        if (p->ground_choice) {
+            int target = selected_ground_loot(p);
+            p->repeat_mask = 0;
+            if (target < 0) {
+                p->ground_choice = 0;
+            } else if (ground_in_range(p, target, LOOT_PICKUP_RANGE)) {
+                if (!take_ground_loot(p, target))
+                    inventory_full(p);
+            } else {
+                p->loot_walk_slot = target;
+                p->loot_walk_serial = p->ground_choice_serial;
+                p->loot_walk_until = s_ticks + 5 * TICK_RATE;
+            }
+            return;
+        }
+        int corpse = corpse_near(p);
+        if (corpse >= 0 && units_find_enemy(p->x, p->y, MELEE_RANGE) < 0) {
+            recover_corpse(p, corpse);
+            return;
+        }
+        int it = nearest_pickable_loot(p);
         int npc = talk_npc_near(p, in_town);
         /* Con la mochila llena el objeto se queda y A sigue con lo demás (si
            no, un objeto al lado de una Piedra Cairn no dejaba tocarla) */
@@ -8560,22 +10243,17 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
                entraba tapaba lo demás, también la Gidbinn) */
             int tried[16], nt = 0;
             for (int k = it; k >= 0 && !took && nt < 16;) {
-                const Item *g = items_ground_item(k, NULL, NULL);
-                if (pick_up(p, g)) {
-                    /* como el original: levantarlo suena item_pickup (el cursor); su dropsound es al caer al suelo */
-                    audio_play_name("item_pickup", p->x, p->y);
-                    items_ground_remove(k);
-                    refresh_look(p);
+                if (take_ground_loot(p, k)) {
                     took = 1;
                     break;
                 }
                 tried[nt++] = k;
-                float bd = 1.8f * 1.8f;
+                float bd = LOOT_PICKUP_RANGE * LOOT_PICKUP_RANGE;
                 k = -1;
                 for (int i = 0; i < items_ground_count(); i++) {
                     float gx, gy;
                     int seen = 0;
-                    if (!items_ground_item(i, &gx, &gy))
+                    if (!loot_pickable(p, items_ground_item(i, &gx, &gy)))
                         continue;
                     for (int t = 0; t < nt; t++)
                         seen |= tried[t] == i;
@@ -8614,7 +10292,8 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
         } else if (quest_interact(p)) { /* se usan una sola vez: aunque haya monstruos cerca */
             return;
         } else if (!full && use_button(p, 0, in_town)) {
-            p->repeat_mask |= 1; /* (pegó o usó la habilidad: si lo mantiene, repite) */
+            if (p->buttons[p->skill_set][0] != BTN_PORTAL)
+                p->repeat_mask |= 1;
             if (getenv("D2_USE_LOG"))
                 printf("uso: tick %u J%d botón 0\n", s_ticks, (int)(p - s_pl) + 1);
             return;
@@ -8622,7 +10301,8 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
     } else {
         for (int b = 1; b < NUM_BUTTONS; b++)
             if (pi->button[b] && use_button(p, b, in_town)) {
-                p->repeat_mask |= 1 << b;
+                if (p->buttons[p->skill_set][b] != BTN_PORTAL)
+                    p->repeat_mask |= 1 << b;
                 if (getenv("D2_USE_LOG"))
                     printf("uso: tick %u J%d botón %d\n", s_ticks, (int)(p - s_pl) + 1, b);
                 return;
@@ -8640,44 +10320,14 @@ static void player_tick(Player *p, float sx, float sy, int sprint, const PlayerI
 
     player_move(p, sx, sy, pi->always_run ? !sprint : sprint); /* con "correr siempre", el gatillo camina */
 
-    /* Pisar la boca de la cueva (o su salida) lleva al otro lado; si esa
-       zona no estaba armada, se arma ahora */
-    /* Los de pisar (no los portales ni las escaleras, que van con A); el de
-       llegada no cuenta hasta salir de él */
-    const Warp *warp = NULL;
-    int on_lock = 0;
-    float warp_d = 1e9f;
-    for (int i = 0; i < world_warp_count(); i++) {
-        const Warp *w = world_warp(i);
-        if (w->portal || w->margin > 0 || !world_zone_loaded(w->from) || p->x < w->x0 - WARP_TOUCH ||
-            p->x >= w->x1 + WARP_TOUCH || p->y < w->y0 - WARP_TOUCH || p->y >= w->y1 + WARP_TOUCH)
-            continue;
-        if (p->warp_lock && w->from == p->lock_from && w->to == p->lock_to) {
-            on_lock = 1;
-            continue;
-        }
-        /* Si toca dos (las escaleras pegadas de la torre), la más cercana */
-        float dx = p->x < w->x0 ? w->x0 - p->x : p->x > w->x1 ? p->x - w->x1 : 0.0f;
-        float dy = p->y < w->y0 ? w->y0 - p->y : p->y > w->y1 ? p->y - w->y1 : 0.0f;
-        if (dx * dx + dy * dy < warp_d) {
-            warp_d = dx * dx + dy * dy;
-            warp = w;
-        }
-    }
-    if (warp && on_lock) {
-        /* Recién llegado por un salto pegado a otro: hasta salir del de llegada no se toma otro */
-        warp = NULL;
-    }
-    if (!on_lock)
-        p->warp_lock = 0;
-    if (warp)
-        use_warp(p, warp);
-
     /* Correr gasta estamina (en el pueblo no, como en el original); caminar o
        quedarse quieto la recupera de a poco. Si se agota, no se puede volver
        a correr hasta que se llene. */
     p->running = p->running && p->moving;
-    if (p->running && !in_town && p->stamina_boost_ticks == 0) {
+    if (active_gameplay().no_stamina) {
+        p->stamina = p->stamina_max;
+        p->exhausted = 0;
+    } else if (p->running && !in_town && !stamina_boost_active(p)) {
         p->stamina -= c->run_drain;
         if (p->stamina <= 0.0f) {
             p->stamina = 0.0f;
@@ -8813,6 +10463,7 @@ void game_print_status(void)
    arranca en el pueblo, como en el original. */
 
 #define SAVE_MAGIC "D2PORT-SAVE 1"
+#define NEW_CHARACTER_MAGIC "D2PORT-NEW 1\n"
 
 /* Opciones (el volumen) en opciones.txt, junto a las partidas */
 static void load_options(void)
@@ -8828,6 +10479,9 @@ static void load_options(void)
     while (fgets(line, sizeof line, f)) {
         sscanf(line, "efectos %d", &sfx);
         sscanf(line, "musica %d", &music);
+        sscanf(line, "dialogue_volume %d", &s_voice_option);
+        if (sscanf(line, "gameplay_subtitles %d", &s_subtitles) == 1)
+            s_subtitles = s_subtitles != 0;
         if (sscanf(line, "correr %d", &s_always_run) == 1)
             s_always_run = s_always_run != 0;
         if (sscanf(line, "posicion %d", &s_show_pos) == 1)
@@ -8836,10 +10490,57 @@ static void load_options(void)
             s_show_perf = s_show_perf != 0;
         if (sscanf(line, "color16 %d", &s_color16) == 1)
             s_color16 = s_color16 != 0;
+        int legacy_crt;
+        if (sscanf(line, "crt %d", &legacy_crt) == 1)
+            s_scanlines = s_curvature = legacy_crt ? 100 : 0;
+        if (sscanf(line, "scanlines %d", &s_scanlines) == 1)
+            s_scanlines = graphics_limit(s_scanlines, 0, 200);
+        if (sscanf(line, "crt_curve %d", &s_curvature) == 1)
+            s_curvature = graphics_limit(s_curvature, 0, 200);
+        if (sscanf(line, "crt_fill %d", &s_crt_fill) == 1)
+            s_crt_fill = s_crt_fill != 0;
+        if (sscanf(line, "brightness %d", &s_brightness) == 1)
+            s_brightness = graphics_limit(s_brightness, 0, 200);
+        if (sscanf(line, "color_filter %d", &s_color_filter) == 1)
+            s_color_filter = graphics_limit(s_color_filter, 0, 2);
+        if (sscanf(line, "vel_caminar %d", &s_walk_pct) == 1)
+            s_walk_pct = speed_percent(s_walk_pct);
+        if (sscanf(line, "vel_correr %d", &s_run_pct) == 1)
+            s_run_pct = speed_percent(s_run_pct);
+        if (sscanf(line, "sin_estamina %d", &s_no_stamina) == 1)
+            s_no_stamina = s_no_stamina != 0;
+        if (sscanf(line, "texto_objeto %d", &s_tooltip_size) == 1)
+            s_tooltip_size = speed_percent(s_tooltip_size);
+        if (sscanf(line, "texto_botin %d", &s_loot_text) == 1)
+            s_loot_text = speed_percent(s_loot_text);
+        if (sscanf(line, "ocultar_botin %d", &s_hide_combat_loot) == 1)
+            s_hide_combat_loot = s_hide_combat_loot != 0;
+        if (sscanf(line, "auto_loot %d", &s_auto_loot) == 1)
+            s_auto_loot &= LOOT_AUTO_MASK;
+        if (sscanf(line, "hidden_quality %d", &s_hidden_quality) == 1)
+            s_hidden_quality &= 31;
+        if (sscanf(line, "tam_mapa %d", &s_map_size) == 1)
+            s_map_size = speed_percent(s_map_size);
+        if (sscanf(line, "paleta_mapa %d", &s_map_palette) == 1)
+            s_map_palette = s_map_palette != 0;
+        if (sscanf(line, "durabilidad %d", &s_item_durability) == 1)
+            s_item_durability = s_item_durability != 0;
+        if (sscanf(line, "potion_match_tier %d", &s_potion_match_tier) == 1)
+            s_potion_match_tier = s_potion_match_tier != 0;
+        if (sscanf(line, "death_penalties %d", &s_death_penalties) == 1)
+            s_death_penalties &= DEATH_ALL;
+        if (sscanf(line, "scroll_stacks %d", &s_scroll_stacks) == 1)
+            s_scroll_stacks = s_scroll_stacks != 0;
+        if (sscanf(line, "skill_switch_toggle %d", &s_skill_switch_default) == 1)
+            s_skill_switch_default = s_skill_switch_default != 0;
+        if (sscanf(line, "identificacion %d", &s_identification) == 1)
+            s_identification = s_identification != 0;
         sscanf(line, "idioma %7s", s_lang_pref);
     }
     fclose(f);
     audio_set_volume(sfx, music);
+    audio_set_voice_volume(s_voice_option);
+    items_set_identification(active_gameplay().identification);
 }
 
 static void save_options(void)
@@ -8853,8 +10554,20 @@ static void save_options(void)
     audio_get_volume(&sfx, &music);
     fprintf(f, "efectos %d\nmusica %d\ncorrer %d\nposicion %d\nrendimiento %d\n", sfx, music, s_always_run, s_show_pos,
             s_show_perf);
+    if (s_voice_option >= 0)
+        fprintf(f, "dialogue_volume %d\n", s_voice_option);
+    fprintf(f, "gameplay_subtitles %d\n", s_subtitles);
+    fprintf(f, "vel_caminar %d\nvel_correr %d\nsin_estamina %d\n", s_walk_pct, s_run_pct, s_no_stamina);
+    fprintf(f, "identificacion %d\ntexto_objeto %d\ndurabilidad %d\n", s_identification, s_tooltip_size, s_item_durability);
+    fprintf(f, "scroll_stacks %d\ndeath_penalties %d\npotion_match_tier %d\n", s_scroll_stacks, s_death_penalties, s_potion_match_tier);
+    fprintf(f, "skill_switch_toggle %d\n", s_skill_switch_default);
+    fprintf(f, "texto_botin %d\nocultar_botin %d\ntam_mapa %d\npaleta_mapa %d\n",
+            s_loot_text, s_hide_combat_loot, s_map_size, s_map_palette);
+    fprintf(f, "auto_loot %d\nhidden_quality %d\n", s_auto_loot, s_hidden_quality);
     if (s_color16 >= 0)
         fprintf(f, "color16 %d\n", s_color16);
+    fprintf(f, "scanlines %d\ncrt_curve %d\ncrt_fill %d\nbrightness %d\ncolor_filter %d\n",
+            s_scanlines, s_curvature, s_crt_fill, s_brightness, s_color_filter);
     if (s_lang_pref[0])
         fprintf(f, "idioma %s\n", s_lang_pref);
     fclose(f);
@@ -8874,6 +10587,8 @@ void game_set_save_dir(const char *dir)
         migrate_old_saves();
         load_options();
     }
+    input_mapping_load(s_save_dir);
+    apply_graphics();
 }
 
 static int save_path(int slot, char *buf, size_t cap)
@@ -8934,7 +10649,7 @@ static void save_diff(FILE *f, const Player *p, int d)
         fprintf(f, "%scowking 1\n", pre);
     if (p->respec_done)
         fprintf(f, "%srespec 1\n", pre);
-    fprintf(f, "%sinact %d\n", pre, p->act);
+    fprintf(f, "%sinact %d\n", pre, p->act > p->net_previous_act ? p->act : p->net_previous_act);
     fprintf(f, "%sqseen %u\n", pre, (unsigned)p->quest_seen);
     fprintf(f, "%sfreehire %d\n", pre, p->free_hire);
     fprintf(f, "%sacttop %d\n", pre, p->act_top);
@@ -8946,10 +10661,27 @@ static void save_character_to(FILE *f, const Player *p)
     char line[1024];
     fprintf(f, "%s\nclass %s\nlevel %d\nexp %u\nlife %d\nmana %d\ngold %d\n", SAVE_MAGIC, s_classes[p->cls].token,
             p->level_num, (unsigned)p->exp, p->hp_base, p->mana_base, p->gold);
+    if (p->name[0])
+        fprintf(f, "character_name %s\n", p->name);
     for (int s = 0; s < SLOT_COUNT; s++)
         if (p->equip[s].type) {
             items_to_text(&p->equip[s], line, sizeof line);
             fprintf(f, "equip %d %s\n", s, line);
+        }
+    for (int i = 0; i < DEATH_CORPSES; i++) {
+        const DeathCorpse *corpse = &p->corpses[i];
+        for (int k = 0; corpse->used && k < SLOT_COUNT + 2; k++) {
+            if (!corpse->gear[k].type)
+                continue;
+            items_to_text(&corpse->gear[k], line, sizeof line);
+            fprintf(f, "corpsegear %d %d %d %s\n", i, k, corpse->weapon_set, line);
+        }
+    }
+    fprintf(f, "weaponset %d\n", p->weapon_set);
+    for (int i = 0; i < 2; i++)
+        if (p->alternate_hands[i].type) {
+            items_to_text(&p->alternate_hands[i], line, sizeof line);
+            fprintf(f, "altweapon %d %s\n", i, line);
         }
     for (int i = 0; i < p->bag_count; i++) {
         items_to_text(&p->bag[i], line, sizeof line);
@@ -8959,6 +10691,11 @@ static void save_character_to(FILE *f, const Player *p)
         if (p->belt[i].type) {
             items_to_text(&p->belt[i], line, sizeof line);
             fprintf(f, "belt %d %s\n", i, line);
+            fprintf(f, "beltseed %d %s\n", i, belt_preference(p, i)->code);
+            for (int k = 0; k < p->belt_under_count[i]; k++) {
+                items_to_text(&p->belt_under[i][k], line, sizeof line);
+                fprintf(f, "beltunder %d %s\n", i, line);
+            }
         }
     for (int i = 0; i < p->cube_count; i++) { /* lo del Cubo Horádrico */
         items_to_text(&p->cube[i], line, sizeof line);
@@ -8966,23 +10703,39 @@ static void save_character_to(FILE *f, const Player *p)
     }
     /* El cofre: las pestañas compradas, el oro, el acto más alto y la que se
        veía; después cada objeto con su pestaña y lugar */
-    fprintf(f, "stash %d %d %d %d\n", p->stash_bought, p->stash_gold, p->act_max, p->stash_tab);
+    fprintf(f, "stash %d %d %d %d\n", p->stash_bought, p->stash_gold, p->act_max,
+            p->stash_tab < STASH_SHARED0 ? p->stash_tab : 0);
     for (int t = 0; t < STASH_TABS; t++)
         for (int i = 0; i < p->stash_count[t]; i++) {
             items_to_text(&p->stash[t][i], line, sizeof line);
             fprintf(f, "stashat %d %d %d %s\n", t, p->stash_x[t][i], p->stash_y[t][i], line);
         }
+    for (int t = 0; t < STASH_TABS; t++)
+        if (p->stash_names[t][0] || p->stash_icons[t])
+            fprintf(f, "stashname %d %d %s\n", t, p->stash_icons[t], p->stash_names[t]);
     fprintf(f, "stats %d %d %d %d %d %d\n", p->stat_add[0], p->stat_add[1], p->stat_add[2], p->stat_add[3],
             p->stat_points, p->hp_extra);
     fprintf(f, "skillpoints %d\n", p->skill_points);
+    fprintf(f, "skill_switch_toggle %d\n", p->skill_switch_toggle);
+    fprintf(f, "controller_xbox %d\n", p->controller_xbox);
+    fprintf(f, "always_run %d\n", p->always_run);
+    if (input_mapping_valid(p->controller_map)) {
+        fputs("controller_map", f);
+        for (int i = 0; i < INPUT_MAPPING_COUNT; i++)
+            fprintf(f, " %d", p->controller_map[i]);
+        fputc('\n', f);
+    }
     for (int i = 0; i < skills_count(p->cls); i++)
         if (p->skill_lvl[i] > 0)
             fprintf(f, "skill %d %s\n", p->skill_lvl[i], skills_get(p->cls, i)->key);
-    for (int b = 0; b < NUM_BUTTONS; b++)
-        fprintf(f, "button %d %s\n", b, p->buttons[b] == BTN_ATTACK ? "*attack"
-                                        : p->buttons[b] == BTN_EMPTY ? "*empty"
-                                        : p->buttons[b] == BTN_THROW ? "*throw"
-                                                                     : skills_get(p->cls, p->buttons[b])->key);
+    for (int set = 0; set < 2; set++)
+        for (int b = 0; b < NUM_BUTTONS; b++) {
+            int skill = p->buttons[set][b];
+            const char *key = skill == BTN_ATTACK ? "*attack" : skill == BTN_THROW ? "*throw"
+                             : skill == BTN_PORTAL ? "*portal" : skill == BTN_EMPTY ? "*empty"
+                             : skills_get(p->cls, skill)->key;
+            fprintf(f, "%s %d %s\n", set ? "button2" : "button", b, key);
+        }
     for (int d = 0; d < 3; d++) /* lo de cada dificultad: la que se juega, de los campos; las otras (y todas en el Eco), como se leyeron */
         if (d == s_diff && !s_eco)
             save_diff(f, p, d);
@@ -9006,60 +10759,427 @@ static void save_character_to(FILE *f, const Player *p)
         }
 }
 
-static void save_character(const Player *p)
+#define CHECKPOINT_HEADER SAVE_MAGIC " CHECKPOINT"
+#define AUTOSAVE_COUNT 3
+
+typedef struct {
+    unsigned long long generation;
+    int valid;
+    int exists;
+} SaveCheckpoint;
+
+static void checkpoint_path(char *out, size_t cap, const char *path, int copy)
 {
-    char path[300], tmp[310];
-    if (s_demo)
-        return; /* el personaje de la demostración no se guarda */
-    if (!save_path(p->slot, path, sizeof path))
-        return;
-    compat_mkdir(s_save_dir);
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
+    if (copy == 0)
+        snprintf(out, cap, "%s", path);
+    else
+        snprintf(out, cap, "%s.auto%d", path, copy);
+}
+
+static uint32_t checkpoint_hash(uint32_t hash, const char *bytes, size_t len)
+{
+    for (size_t i = 0; i < len; i++)
+        hash = (hash ^ (unsigned char)bytes[i]) * UINT32_C(16777619);
+    return hash;
+}
+
+static SaveCheckpoint inspect_checkpoint(FILE *f, int allow_legacy)
+{
+    SaveCheckpoint result = { .exists = 1 };
+    char line[2048], token[8];
+    if (!fgets(line, sizeof line, f))
+        return result;
+    size_t header_len = strcspn(line, "\r\n");
+    int sealed = header_len == strlen(CHECKPOINT_HEADER) &&
+                 memcmp(line, CHECKPOINT_HEADER, header_len) == 0;
+    if (!sealed && (!allow_legacy || header_len != strlen(SAVE_MAGIC) ||
+                    memcmp(line, SAVE_MAGIC, header_len) != 0))
+        return result;
+
+    uint32_t hash = UINT32_C(2166136261);
+    int has_class = 0, has_level = 0;
+    while (fgets(line, sizeof line, f)) {
+        size_t len = strlen(line);
+        if (!len || line[len - 1] != '\n')
+            return result;
+        if (sealed && strncmp(line, "checkpoint ", 11) == 0) {
+            unsigned long long generation;
+            unsigned expected;
+            int used = 0;
+            if (sscanf(line, "checkpoint %llu %x %n", &generation, &expected, &used) == 2 &&
+                used == (int)len && generation > 0 && generation < ~0ULL &&
+                expected == hash && has_class && has_level && fgetc(f) == EOF && !ferror(f)) {
+                result.generation = generation;
+                result.valid = 1;
+            }
+            return result;
+        }
+        hash = checkpoint_hash(hash, line, len);
+        int level;
+        if (sscanf(line, "class %7s", token) == 1) {
+            for (int k = 0; k < NUM_CLASSES; k++)
+                if (strcmp(s_classes[k].token, token) == 0)
+                    has_class = 1;
+        } else if (sscanf(line, "level %d", &level) == 1 && level > 0 && level <= 99) {
+            has_level = 1;
+        }
+    }
+    result.valid = !sealed && !ferror(f) && has_class && has_level;
+    return result;
+}
+
+static FILE *open_checkpoint(const char *path, int allow_legacy, SaveCheckpoint *result)
+{
+    FILE *f = fopen(path, "rb");
     if (!f) {
-        fprintf(stderr, "no pude guardar en %s\n", tmp);
+        *result = (SaveCheckpoint){ .exists = errno != ENOENT };
+        return NULL;
+    }
+    *result = inspect_checkpoint(f, allow_legacy);
+    if (result->valid && fseek(f, 0, SEEK_SET) == 0)
+        return f;
+    result->valid = 0;
+    fclose(f);
+    return NULL;
+}
+
+static int shared_stash_path(char *out, size_t cap)
+{
+    if (!s_save_dir[0])
+        return 0;
+    snprintf(out, cap, "%s/shared-stash.sav", s_save_dir);
+    return 1;
+}
+
+static FILE *shared_stash_open(int *slot, SaveCheckpoint *info)
+{
+    char path[300], line[1024];
+    *info = (SaveCheckpoint){0};
+    *slot = 0;
+    if (!shared_stash_path(path, sizeof path))
+        return NULL;
+    FILE *f = open_checkpoint(path, 0, info);
+    if (!f)
+        return NULL;
+    if (fgets(line, sizeof line, f) && fgets(line, sizeof line, f) &&
+        sscanf(line, "shared_owner %d", slot) == 1 && *slot >= 0 && *slot <= SAVE_SLOTS)
+        return f;
+    fclose(f);
+    info->valid = 0;
+    return NULL;
+}
+
+static FILE *open_latest_checkpoint(const char *path, int *damaged)
+{
+    char candidate[320];
+    FILE *best = NULL;
+    unsigned long long newest = 0;
+    *damaged = 0;
+    for (int i = 0; i <= AUTOSAVE_COUNT; i++) {
+        checkpoint_path(candidate, sizeof candidate, path, i);
+        SaveCheckpoint info;
+        FILE *f = open_checkpoint(candidate, i == 0, &info);
+        if (!f) {
+            *damaged |= info.exists;
+        } else if (!best || info.generation > newest) {
+            if (best)
+                fclose(best);
+            best = f;
+            newest = info.generation;
+        } else {
+            fclose(f);
+        }
+    }
+    int slot;
+    char journal_slot[300];
+    SaveCheckpoint info;
+    FILE *shared = shared_stash_open(&slot, &info);
+    if (shared) {
+        if (info.generation >= newest && save_path(slot, journal_slot, sizeof journal_slot) &&
+            strcmp(path, journal_slot) == 0) {
+            if (best)
+                fclose(best);
+            best = shared;
+            rewind(best);
+        } else {
+            fclose(shared);
+        }
+    }
+    return best;
+}
+
+static char *character_text(const Player *p, size_t *len);
+
+static int replace_stash_file(FILE *source, const char *path)
+{
+    char tmp[330], buf[4096];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *out = fopen(tmp, "wb");
+    if (!out)
+        return 0;
+    rewind(source);
+    size_t n;
+    int ok = 1;
+    while ((n = fread(buf, 1, sizeof buf, source)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            ok = 0;
+            break;
+        }
+    }
+    ok = ok && !ferror(source) && fflush(out) == 0 && compat_sync_file(out) == 0;
+    ok = fclose(out) == 0 && ok;
+    ok = ok && compat_replace(tmp, path) == 0;
+    if (!ok)
+        remove(tmp);
+    else if (compat_sync_directory(s_save_dir) != 0)
+        fprintf(stderr, "Could not sync save directory: %s\n", s_save_dir);
+    return ok;
+}
+
+/* Before reusing the shared journal, its character snapshot must exist in the slot. */
+static int shared_stash_flush(void)
+{
+    int slot;
+    SaveCheckpoint info;
+    FILE *shared = shared_stash_open(&slot, &info);
+    if (!shared)
+        return !info.exists;
+    char path[300], candidate[320];
+    int ok = slot == 0;
+    if (save_path(slot, path, sizeof path)) {
+        for (int i = 0; i <= AUTOSAVE_COUNT && !ok; i++) {
+            checkpoint_path(candidate, sizeof candidate, path, i);
+            SaveCheckpoint saved;
+            FILE *f = open_checkpoint(candidate, i == 0, &saved);
+            if (f) {
+                fclose(f);
+                ok = saved.generation >= info.generation;
+            }
+        }
+        if (!ok)
+            ok = replace_stash_file(shared, path);
+    }
+    fclose(shared);
+    return ok;
+}
+
+static void shared_stash_load(void)
+{
+    memset(s_shared_pages, 0, sizeof s_shared_pages);
+    s_shared_available = !s_net_local && !s_demo && s_save_dir[0];
+    if (!s_shared_available)
+        return;
+    SaveCheckpoint info;
+    int slot;
+    FILE *f = shared_stash_open(&slot, &info);
+    if (!f) {
+        s_shared_available = !info.exists;
         return;
     }
-    save_character_to(f, p);
-    /* Se escribe aparte y se reemplaza al final: si se corta la luz a la
-       mitad, queda la partida anterior entera */
-    int ok = fflush(f) == 0;
-    ok &= fclose(f) == 0;
-    if (!ok || compat_replace(tmp, path) != 0)
-        fprintf(stderr, "no pude guardar %s\n", path);
+    char line[2048];
+    while (fgets(line, sizeof line, f)) {
+        int tab, icon, offset = 0;
+        if (sscanf(line, "shared_name %d %d %n", &tab, &icon, &offset) == 2 && offset > 0) {
+            if (tab >= 0 && tab < SHARED_PAGES) {
+                SharedStashPage *page = &s_shared_pages[tab];
+                snprintf(page->name, sizeof page->name, "%.*s", (int)strcspn(line + offset, "\r\n"), line + offset);
+                page->icon = icon >= 0 && icon < STASH_ICON_COUNT ? icon : 0;
+            }
+            continue;
+        }
+        if (strncmp(line, "shared_item ", 12) != 0)
+            continue;
+        int t, x, y, used = 0;
+        Item it;
+        if (sscanf(line, "shared_item %d %d %d %n", &t, &x, &y, &used) != 3 ||
+            used <= 0 || t < 0 || t >= SHARED_PAGES || !items_from_text(line + used, &it) ||
+            !stash_add_at(NULL, STASH_SHARED0 + t, &it, x, y)) {
+            s_shared_available = 0;
+            break;
+        }
+    }
+    fclose(f);
+}
+
+static int shared_stash_commit(const Player *p)
+{
+    char path[300], tmp[330], slot_path[300];
+    if (!shared_stash_path(path, sizeof path) || compat_mkdir(s_save_dir) != 0)
+        return 0;
+    unsigned long long generation = 1;
+    if (p) {
+        if (!save_path(p->slot, slot_path, sizeof slot_path))
+            return 0;
+        for (int i = 0; i <= AUTOSAVE_COUNT; i++) {
+            char candidate[320];
+            checkpoint_path(candidate, sizeof candidate, slot_path, i);
+            SaveCheckpoint info;
+            FILE *f = open_checkpoint(candidate, i == 0, &info);
+            if (f) {
+                fclose(f);
+                if (info.generation >= generation)
+                    generation = info.generation + 1;
+            }
+        }
+    }
+    FILE *body = tmpfile();
+    if (!body)
+        return 0;
+    fprintf(body, "shared_owner %d\n", p ? p->slot : 0);
+    if (p) {
+        size_t len;
+        char *data = character_text(p, &len);
+        const char *start = data ? strchr(data, '\n') : NULL;
+        int ok = start && fwrite(start + 1, 1, len - (size_t)(start + 1 - data), body) ==
+                                   len - (size_t)(start + 1 - data);
+        free(data);
+        if (!ok) {
+            fclose(body);
+            return 0;
+        }
+    } else {
+        fprintf(body, "class %s\nlevel 1\n", s_classes[0].token);
+    }
+    for (int t = 0; t < SHARED_PAGES; t++) {
+        const SharedStashPage *page = &s_shared_pages[t];
+        if (page->name[0] || page->icon)
+            fprintf(body, "shared_name %d %d %s\n", t, page->icon, page->name);
+        for (int i = 0; i < page->count; i++) {
+            char item[1024];
+            items_to_text(&page->items[i], item, sizeof item);
+            fprintf(body, "shared_item %d %d %d %s\n", t, page->x[i], page->y[i], item);
+        }
+    }
+    int ok = !ferror(body) && fflush(body) == 0 && fseek(body, 0, SEEK_SET) == 0;
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *out = ok ? fopen(tmp, "wb") : NULL;
+    if (!out) {
+        fclose(body);
+        return 0;
+    }
+    ok = fprintf(out, CHECKPOINT_HEADER "\n") > 0;
+    char buf[4096];
+    uint32_t hash = UINT32_C(2166136261);
+    size_t n;
+    while (ok && (n = fread(buf, 1, sizeof buf, body)) > 0) {
+        ok = fwrite(buf, 1, n, out) == n;
+        hash = checkpoint_hash(hash, buf, n);
+    }
+    ok = ok && !ferror(body) && fprintf(out, "checkpoint %llu %08x\n", generation, (unsigned)hash) > 0 &&
+         fflush(out) == 0 && compat_sync_file(out) == 0;
+    fclose(body);
+    ok = fclose(out) == 0 && ok;
+    if (ok) {
+        SaveCheckpoint info;
+        FILE *check = open_checkpoint(tmp, 0, &info);
+        ok = check != NULL && info.generation == generation;
+        if (check)
+            fclose(check);
+    }
+    ok = ok && compat_replace(tmp, path) == 0;
+    if (!ok)
+        remove(tmp);
+    else if (compat_sync_directory(s_save_dir) != 0)
+        fprintf(stderr, "Could not sync shared stash directory: %s\n", s_save_dir);
+    return ok;
+}
+
+static int shared_stash_before_delete(int slot)
+{
+    int owner;
+    SaveCheckpoint info;
+    FILE *f = shared_stash_open(&owner, &info);
+    if (!f)
+        return 1;
+    fclose(f);
+    if (slot != owner)
+        return 1;
+    shared_stash_load();
+    return s_shared_available && shared_stash_commit(NULL);
+}
+
+static int write_checkpoint(const Player *p, int automatic)
+{
+    char path[300], target[320], tmp[330];
+    if (s_demo || p->net_departed || !save_path(p->slot, path, sizeof path) || compat_mkdir(s_save_dir) != 0)
+        return 0;
+
+    unsigned long long newest = 0, oldest = ~0ULL;
+    int replace = 0, valid = 0, damaged = 0;
+    for (int i = 0; i <= AUTOSAVE_COUNT; i++) {
+        checkpoint_path(target, sizeof target, path, i);
+        SaveCheckpoint info;
+        FILE *f = open_checkpoint(target, i == 0, &info);
+        if (f)
+            fclose(f);
+        valid |= info.valid;
+        damaged |= info.exists && !info.valid;
+        if (info.valid && info.generation > newest)
+            newest = info.generation;
+        if (automatic && i > 0 && info.generation < oldest) {
+            oldest = info.generation;
+            replace = i;
+        }
+    }
+    int owner;
+    SaveCheckpoint journal;
+    FILE *shared = shared_stash_open(&owner, &journal);
+    if (shared) {
+        fclose(shared);
+        if (owner == p->slot) {
+            valid = 1;
+            if (journal.generation > newest)
+                newest = journal.generation;
+        }
+    }
+    if (!valid && damaged)
+        return 0; /* Keep damaged characters available for external recovery. */
+
+    size_t len;
+    char *text = character_text(p, &len);
+    const char *body = text ? strchr(text, '\n') : NULL;
+    if (!body) {
+        free(text);
+        return 0;
+    }
+    body++;
+    size_t body_len = len - (size_t)(body - text);
+    uint32_t hash = checkpoint_hash(UINT32_C(2166136261), body, body_len);
+    checkpoint_path(target, sizeof target, path, replace);
+    snprintf(tmp, sizeof tmp, "%s.tmp", target);
+    FILE *f = fopen(tmp, "wb");
+    int ok = 0;
+    if (f) {
+        ok = fprintf(f, CHECKPOINT_HEADER "\n") > 0 &&
+             fwrite(body, 1, body_len, f) == body_len &&
+             fprintf(f, "checkpoint %llu %08x\n", newest + 1, (unsigned)hash) > 0 &&
+             fflush(f) == 0 && compat_sync_file(f) == 0;
+        if (fclose(f) != 0)
+            ok = 0;
+    }
+    free(text);
+    if (ok) {
+        SaveCheckpoint info;
+        f = open_checkpoint(tmp, 0, &info);
+        ok = f != NULL && info.generation == newest + 1;
+        if (f)
+            fclose(f);
+    }
+    if (!ok || compat_replace(tmp, target) != 0 || compat_sync_directory(s_save_dir) != 0) {
+        remove(tmp);
+        fprintf(stderr, "Could not commit save checkpoint: %s\n", target);
+        return 0;
+    }
+    return 1;
+}
+
+static void save_character(const Player *p)
+{
+    write_checkpoint(p, 0);
 }
 
 /* Partidas de antes de que se sacara el Tomo de Portal: sus cargas pasan a
    ser pergaminos (en la mochila, apilados; en el cubo, en su lugar) */
-static void tomes_to_scrolls(Player *p)
-{
-    const ItemType *tsc = items_find("tsc");
-    for (int k = p->bag_count - 1; k >= 0; k--) {
-        if (strcmp(p->bag[k].type->code, "tbk") != 0)
-            continue;
-        int n = p->bag[k].amount;
-        bag_remove(p, k);
-        while (tsc && n > 0) {
-            Item it = items_make(tsc);
-            it.amount = n < TP_STACK ? n : TP_STACK;
-            n -= it.amount;
-            if (!bag_add(p, &it))
-                break; /* (no debería pasar: el tomo dejó su lugar) */
-        }
-    }
-    for (int k = p->cube_count - 1; k >= 0; k--) {
-        if (strcmp(p->cube[k].type->code, "tbk") != 0)
-            continue;
-        if (tsc && p->cube[k].amount > 0) {
-            Item it = items_make(tsc);
-            it.amount = p->cube[k].amount < TP_STACK ? p->cube[k].amount : TP_STACK;
-            p->cube[k] = it;
-        } else {
-            cube_remove(p, k);
-        }
-    }
-}
-
 /* Lee el personaje de `f` (y lo cierra); `path` es para los mensajes */
 static int load_character_from(FILE *f, Player *p, const char *path)
 {
@@ -9069,6 +11189,7 @@ static int load_character_from(FILE *f, Player *p, const char *path)
         fprintf(stderr, "%s no es una partida guardada\n", path);
         return 0;
     }
+    p->skill_switch_toggle = s_skill_switch_default;
     const CharClass *c = &s_classes[p->cls];
     int got_points = 0, got_stats = 0, saved_life = 0, got_talk = 0, got_stash = 0, got_top = 0, baal_done[3] = { 0, 0, 0 };
     (void)c;
@@ -9096,7 +11217,17 @@ static int load_character_from(FILE *f, Player *p, const char *path)
         }
         if (ld > 0)
             memmove(line, rest, strlen(rest) + 1);
-        if (sscanf(line, "diffmax %d", &a) == 1) {
+        if (sscanf(line, "corpsegear %d %d %d %n", &a, &b, &q[0], &used) == 3 &&
+            used > 0 && a >= 0 && a < DEATH_CORPSES && b >= 0 && b < SLOT_COUNT + 2 &&
+            items_from_text(line + used, &it)) {
+            p->corpses[a].gear[b] = it;
+            p->corpses[a].used = 1;
+            p->corpses[a].weapon_set = q[0] != 0;
+            continue;
+        }
+        if (sscanf(line, "character_name %15[A-Za-z_-]", p->name) == 1) {
+            continue;
+        } else if (sscanf(line, "diffmax %d", &a) == 1) {
             p->diff_max = a < 0 ? 0 : a > 2 ? 2 : a;
             continue;
         }
@@ -9127,6 +11258,34 @@ static int load_character_from(FILE *f, Player *p, const char *path)
             got_stats = 1;
             continue;
         }
+        if (sscanf(line, "skill_switch_toggle %d", &a) == 1) {
+            p->skill_switch_toggle = a != 0;
+            continue;
+        }
+        if (sscanf(line, "always_run %d", &a) == 1) {
+            p->always_run = a != 0;
+            continue;
+        }
+        if (sscanf(line, "controller_xbox %d", &a) == 1) {
+            p->controller_xbox = a != 0;
+            continue;
+        }
+        if (strncmp(line, "controller_map ", 15) == 0) {
+            const char *part = line + 15;
+            int mapping[INPUT_MAPPING_COUNT];
+            int n = 0;
+            for (; n < INPUT_MAPPING_COUNT; n++) {
+                char *next;
+                long value = strtol(part, &next, 10);
+                if (next == part || value < 0 || value >= INPUT_MAPPING_COUNT)
+                    break;
+                mapping[n] = (int)value;
+                part = next;
+            }
+            if (n == INPUT_MAPPING_COUNT && !*part && input_mapping_valid(mapping))
+                memcpy(p->controller_map, mapping, sizeof mapping);
+            continue;
+        }
         if (sscanf(line, "skillpoints %d", &a) == 1) {
             p->skill_points = a > 0 ? a : 0;
             got_points = 1;
@@ -9138,14 +11297,15 @@ static int load_character_from(FILE *f, Player *p, const char *path)
                 p->skill_lvl[s] = a > SKILL_MAX_LEVEL ? SKILL_MAX_LEVEL : a;
             continue;
         }
-        if (sscanf(line, "button %d %n", &a, &used) == 1 && used > 0 && a >= 0 && a < NUM_BUTTONS) {
+        int set = strncmp(line, "button2 ", 8) == 0;
+        if (sscanf(line, set ? "button2 %d %n" : "button %d %n", &a, &used) == 1 &&
+            used > 0 && a >= 0 && a < NUM_BUTTONS) {
             const char *v = line + used;
-            p->buttons[a] = strcmp(v, "*attack") == 0 ? BTN_ATTACK
-                          : strcmp(v, "*empty") == 0  ? BTN_EMPTY
-                          : strcmp(v, "*throw") == 0  ? BTN_THROW
-                                                      : skills_find(p->cls, v);
-            if (p->buttons[a] == -1 && strcmp(v, "*attack") != 0)
-                p->buttons[a] = BTN_EMPTY; /* habilidad que ya no existe */
+            int skill = skills_find(p->cls, v);
+            p->buttons[set][a] = strcmp(v, "*attack") == 0 ? BTN_ATTACK
+                               : strcmp(v, "*throw") == 0 ? BTN_THROW
+                               : strcmp(v, "*portal") == 0 ? BTN_PORTAL
+                               : skill >= 0 ? skill : BTN_EMPTY;
             continue;
         }
         if (sscanf(line, "level %d", &a) == 1)
@@ -9241,6 +11401,11 @@ static int load_character_from(FILE *f, Player *p, const char *path)
             p->act_max = q[2] < 1 ? 1 : q[2] > STASH_ACTS ? STASH_ACTS : q[2];
             p->stash_tab = q[3];
             got_stash = 1;
+        } else if (sscanf(line, "stashname %d %d %n", &a, &b, &used) == 2 && used > 0) {
+            if (a >= 0 && a < STASH_TABS) {
+                snprintf(p->stash_names[a], sizeof p->stash_names[a], "%.*s", (int)strcspn(line + used, "\r\n"), line + used);
+                p->stash_icons[a] = b >= 0 && b < STASH_ICON_COUNT ? b : 0;
+            }
         } else if (sscanf(line, "stashat %d %d %d %n", &q[0], &a, &b, &used) == 3 && used > 0 &&
                    items_from_text(line + used, &it)) {
             int t = q[0] < 0 ? 0 : q[0] >= STASH_TABS ? STASH_TABS - 1 : q[0], done = stash_add_at(p, t, &it, a, b);
@@ -9248,6 +11413,11 @@ static int load_character_from(FILE *f, Player *p, const char *path)
                 done = stash_add(p, k, &it);
             if (!done)
                 bag_add(p, &it);
+        } else if (sscanf(line, "weaponset %d", &a) == 1) {
+            p->weapon_set = a == 1;
+        } else if (sscanf(line, "altweapon %d %n", &a, &used) == 1 && used > 0 &&
+                   a >= 0 && a < 2 && items_from_text(line + used, &it)) {
+            p->alternate_hands[a] = it;
         } else if (sscanf(line, "equip %d %n", &a, &used) == 1 && used > 0 && items_from_text(line + used, &it)) {
             if (a >= 0 && a < SLOT_COUNT && (items_slot_ok(it.type, a) || (a == SLOT_SHIELD && it.type->kind == ITEM_WEAPON)))
                 p->equip[a] = it;
@@ -9259,9 +11429,19 @@ static int load_character_from(FILE *f, Player *p, const char *path)
                 bag_add(p, &it);
         } else if (strncmp(line, "bag ", 4) == 0 && items_from_text(line + 4, &it)) {
             bag_add(p, &it);
-        } else if (sscanf(line, "belt %d %n", &a, &used) == 1 && used > 0 && items_from_text(line + used, &it)) {
-            if (a >= 0 && a < BELT_SLOTS)
-                p->belt[a] = it;
+        } else if (sscanf(line, "belt %d %n", &a, &used) == 1 && used > 0 &&
+                   a >= 0 && a < BELT_SLOTS && items_from_text(line + used, &it) && is_potion(it.type)) {
+            p->belt[a] = it;
+            p->belt_seed[a] = it.type;
+        } else if (sscanf(line, "beltseed %d %n", &a, &used) == 1 && used > 0 && a >= 0 && a < BELT_SLOTS) {
+            const ItemType *type = items_find(line + used);
+            if (p->belt[a].type && is_potion(type) && potion_family(type) == potion_family(p->belt[a].type))
+                p->belt_seed[a] = type;
+        } else if (sscanf(line, "beltunder %d %n", &a, &used) == 1 && used > 0 &&
+                   a >= 0 && a < BELT_SLOTS && p->belt_under_count[a] < 3 &&
+                   items_from_text(line + used, &it) && is_potion(it.type)) {
+            if (p->belt[a].type && potion_family(it.type) == potion_family(p->belt[a].type))
+                p->belt_under[a][p->belt_under_count[a]++] = it;
         }
     }
     fclose(f);
@@ -9297,7 +11477,6 @@ static int load_character_from(FILE *f, Player *p, const char *path)
         p->act_top = s_diff == 0 ? p->act_max : p->act;
     if (p->act > p->act_top)
         p->act_top = p->act;
-    tomes_to_scrolls(p);
     (void)c;
     printf("partida cargada: %s (nivel %d)\n", path, p->level_num);
     return 1;
@@ -9356,15 +11535,25 @@ static int load_character(Player *p)
     char path[300];
     int i = (int)(p - s_pl);
     if (i >= 0 && i < MAX_PLAYERS && s_carry[i]) { /* la campaña de la demostración: el de la dificultad anterior */
+        if (s_net_local && !strncmp(s_carry[i], NEW_CHARACTER_MAGIC, sizeof NEW_CHARACTER_MAGIC - 1)) {
+            sscanf(s_carry[i] + sizeof NEW_CHARACTER_MAGIC - 1, "%15[A-Za-z_-]", p->name);
+            return 0;
+        }
         FILE *f = mem_reader(s_carry[i], s_carry_len[i]);
         return f ? load_character_from(f, p, "el personaje de la demostración") : 0;
     }
     if (!save_path(p->slot, path, sizeof path))
         return 0;
-    FILE *f = fopen(path, "r");
+    int damaged;
+    FILE *f = open_latest_checkpoint(path, &damaged);
     if (!f)
         return 0;
-    return load_character_from(f, p, path);
+    int loaded = load_character_from(f, p, path);
+    if (loaded && damaged) {
+        show_message(p, "Damaged save skipped. Loaded a valid checkpoint.");
+        p->message_ticks = 6 * TICK_RATE;
+    }
+    return loaded;
 }
 
 void game_save(void)
@@ -9380,9 +11569,12 @@ int game_slot_info(int slot, SlotInfo *info)
     memset(info, 0, sizeof *info);
     if (!save_path(slot, path, sizeof path))
         return 0;
-    FILE *f = fopen(path, "r");
-    if (!f)
+    int damaged;
+    FILE *f = open_latest_checkpoint(path, &damaged);
+    if (!f) {
+        info->damaged = damaged;
         return 0;
+    }
     if (fgets(line, sizeof line, f) && strncmp(line, SAVE_MAGIC, strlen(SAVE_MAGIC)) == 0) {
         info->used = 1;
         info->level = 1;
@@ -9393,6 +11585,8 @@ int game_slot_info(int slot, SlotInfo *info)
                 for (int k = 0; k < NUM_CLASSES; k++)
                     if (strcmp(tok, s_classes[k].token) == 0)
                         info->cls = k;
+            } else if (sscanf(line, "character_name %15[A-Za-z_-]", info->name) == 1) {
+                continue;
             } else if (sscanf(line, "level %d", &a) == 1) {
                 info->level = a;
             } else if (sscanf(line, "gold %d", &a) == 1) {
@@ -9419,14 +11613,38 @@ int game_slot_info(int slot, SlotInfo *info)
 void game_delete_slot(int slot)
 {
     char path[300];
-    if (save_path(slot, path, sizeof path))
-        remove(path);
+    if (save_path(slot, path, sizeof path)) {
+        if (!shared_stash_before_delete(slot))
+            return;
+        char candidate[320], tmp[330];
+        for (int i = 0; i <= AUTOSAVE_COUNT; i++) {
+            checkpoint_path(candidate, sizeof candidate, path, i);
+            remove(candidate);
+            snprintf(tmp, sizeof tmp, "%s.tmp", candidate);
+            remove(tmp);
+        }
+        char filter[384];
+        for (int i = -1; i < LOOT_PROFILES; i++)
+            if (loot_profile_path(slot, i, filter, sizeof filter))
+                remove(filter);
+    }
     game_previews_changed();
 }
 
 const char *game_class_name(int cls)
 {
     return tr(s_classes[cls >= 0 && cls < NUM_CLASSES ? cls : 0].title);
+}
+
+void game_set_creation_name(int slot, const char *name)
+{
+    if (slot > 0 && slot <= SAVE_SLOTS)
+        snprintf(s_creation_names[slot - 1], sizeof s_creation_names[0], "%s", name);
+}
+
+void game_clear_creation_names(void)
+{
+    memset(s_creation_names, 0, sizeof s_creation_names);
 }
 
 const char *game_class_voice(int cls)
@@ -9474,15 +11692,49 @@ static void migrate_old_saves(void)
     }
 }
 
+static void player_equipment_tints(const Player *p, const uint8_t *tints[COMP_COUNT])
+{
+    const uint8_t *body = items_world_tint(&p->equip[SLOT_BODY]);
+    tints[COMP_RA] = tints[COMP_LA] = tints[COMP_TR] = tints[COMP_LG] = tints[COMP_S1] = tints[COMP_S2] = body;
+    tints[COMP_HD] = items_helm_tint(&p->equip[SLOT_HELM]);
+    const Item *main = &p->equip[SLOT_WEAPON], *off = &p->equip[SLOT_SHIELD];
+    tints[items_type_is(main->type, "bow") ? COMP_LH : COMP_RH] = items_world_tint(main);
+    if (off->type)
+        tints[off->type->kind == ITEM_WEAPON ? COMP_LH : COMP_SH] = items_world_tint(off);
+}
+
 /* ---- Personajes para la pantalla de selección ----
    Se carga la partida en un jugador de prueba y solo la animación de estar
    parado en el pueblo, con su equipo. */
-#define PREVIEWS (SAVE_SLOTS + 1 + NUM_CLASSES)
+#define SLOT_PREVIEWS 10
+#define PREVIEWS (SLOT_PREVIEWS + NUM_CLASSES)
 static CharAnim s_preview[PREVIEWS];
+static CharLook s_preview_look[SLOT_PREVIEWS];
+static char s_preview_weapon_class[SLOT_PREVIEWS][4];
+static CharAnim s_preview_gesture[SLOT_PREVIEWS];
+static int s_preview_gesture_attempted[SLOT_PREVIEWS];
+
+static const char *preview_gesture_mode(int cls)
+{
+    return cls == 2 || cls == 4 || cls == 7 ? "sc" : "a1";
+}
+static const uint8_t *s_preview_tints[PREVIEWS][COMP_COUNT];
 static int      s_preview_state[PREVIEWS]; /* 0 = sin cargar, 1 = bien, -1 = no hay */
+static int s_preview_slot[SLOT_PREVIEWS];
+static unsigned s_preview_used[SLOT_PREVIEWS], s_preview_clock;
+static CharAnim s_creation_anim;
+static int s_creation_anim_class = -1, s_creation_anim_pose;
 
 void game_previews_changed(void)
 {
+    charanim_free(&s_creation_anim);
+    s_creation_anim_class = -1;
+    for (int k = 0; k < SLOT_PREVIEWS; k++)
+        charanim_free(&s_preview_gesture[k]);
+    memset(s_preview_gesture_attempted, 0, sizeof s_preview_gesture_attempted);
+    memset(s_preview_slot, 0, sizeof s_preview_slot);
+    memset(s_preview_used, 0, sizeof s_preview_used);
+    s_preview_clock = 0;
     for (int k = 0; k < PREVIEWS; k++) {
         if (s_preview_state[k] > 0)
             charanim_free(&s_preview[k]);
@@ -9508,42 +11760,138 @@ static void load_preview(int k, int slot, int cls)
     CharLook look;
     char wclass[4];
     build_look(&tmp, &look, wclass, sizeof wclass);
+    memset(s_preview_tints[k], 0, sizeof s_preview_tints[k]);
+    player_equipment_tints(&tmp, s_preview_tints[k]);
+    if (slot > 0) {
+        s_preview_look[k] = look;
+        memcpy(s_preview_weapon_class[k], wclass, sizeof s_preview_weapon_class[k]);
+    }
     s_preview_state[k] = charanim_load(&s_preview[k], &look, "tn", wclass) == 0 ||
                          charanim_load(&s_preview[k], &look, "tn", "hth") == 0 ? 1 : -1;
 }
 
+static void draw_preview_anim(const CharAnim *a, int k, int x, int y, int sector, int tick, int once, int light)
+{
+    int frames = charanim_frames(a);
+    if (frames <= 0)
+        return;
+    int frame = tick * (a->speed > 0 ? a->speed : 256) / 256;
+    frame = once && frame >= frames ? frames - 1 : frame % frames;
+    const uint8_t *warmth = fb_firelight_palette(light);
+    if (!warmth) {
+        charanim_draw_layers_tinted(a, sector, frame, x, y, s_preview_tints[k]);
+        return;
+    }
+    uint8_t lit_tints[COMP_COUNT][256];
+    const uint8_t *tints[COMP_COUNT];
+    for (int comp = 0; comp < COMP_COUNT; comp++) {
+        const uint8_t *tint = s_preview_tints[k][comp];
+        tints[comp] = warmth;
+        if (tint) {
+            for (int color = 0; color < 256; color++)
+                lit_tints[comp][color] = warmth[tint[color]];
+            tints[comp] = lit_tints[comp];
+        }
+    }
+    charanim_draw_layers_tinted(a, sector, frame, x, y, tints);
+}
+
 static void draw_preview(int k, int x, int y, int tick)
 {
-    if (s_preview_state[k] <= 0)
+    if (s_preview_state[k] > 0)
+        draw_preview_anim(&s_preview[k], k, x, y, 0, tick, 0, 0);
+}
+
+static void draw_slot_hero(int slot, int x, int y, int tick, int gesture_tick)
+{
+    if (slot < 1 || slot > SAVE_SLOTS)
         return;
-    const CharAnim *a = &s_preview[k];
-    int frames = charanim_frames(a);
-    int frame = frames > 0 ? (tick * (a->speed > 0 ? a->speed : 256) / 256) % frames : 0;
-    charanim_draw(a, 0, frame, x, y);
+    int k = 0;
+    for (int i = 0; i < SLOT_PREVIEWS; i++) {
+        if (s_preview_slot[i] == slot) {
+            k = i;
+            break;
+        }
+        if (s_preview_used[i] < s_preview_used[k])
+            k = i;
+    }
+    if (s_preview_slot[k] != slot) {
+        charanim_free(&s_preview_gesture[k]);
+        s_preview_gesture_attempted[k] = 0;
+        if (s_preview_state[k] > 0)
+            charanim_free(&s_preview[k]);
+        s_preview_slot[k] = slot;
+        SlotInfo info;
+        if (game_slot_info(slot, &info))
+            load_preview(k, slot, info.cls);
+        else
+            s_preview_state[k] = -1;
+    }
+    s_preview_used[k] = ++s_preview_clock;
+    if (gesture_tick >= 0 && s_preview_state[k] > 0) {
+        CharAnim *gesture = &s_preview_gesture[k];
+        if (!s_preview_gesture_attempted[k]) {
+            SlotInfo info;
+            s_preview_gesture_attempted[k] = 1;
+            if (game_slot_info(slot, &info))
+                charanim_load(gesture, &s_preview_look[k], preview_gesture_mode(info.cls),
+                              s_preview_weapon_class[k]);
+        }
+        int frame = gesture_tick * (gesture->speed > 0 ? gesture->speed : 256) / 256;
+        if (gesture->ok && frame < charanim_frames(gesture)) {
+            draw_preview_anim(gesture, k, x, y, 0, gesture_tick, 1, 0);
+            return;
+        }
+    }
+    draw_preview(k, x, y, tick);
 }
 
 void game_draw_slot_hero(int slot, int x, int y, int tick)
 {
-    if (slot < 1 || slot > SAVE_SLOTS)
-        return;
-    if (s_preview_state[slot] == 0) {
-        SlotInfo info;
-        if (game_slot_info(slot, &info))
-            load_preview(slot, slot, info.cls);
-        else
-            s_preview_state[slot] = -1;
-    }
-    draw_preview(slot, x, y, tick);
+    draw_slot_hero(slot, x, y, tick, -1);
+}
+
+void game_draw_lobby_hero(int slot, int x, int y, int tick, int gesture_tick)
+{
+    draw_slot_hero(slot, x, y, tick, gesture_tick);
 }
 
 void game_draw_class_hero(int cls, int x, int y, int tick)
 {
     if (cls < 0 || cls >= NUM_CLASSES)
         return;
-    int k = SAVE_SLOTS + 1 + cls;
+    int k = SLOT_PREVIEWS + cls;
     if (s_preview_state[k] == 0)
         load_preview(k, 0, cls);
     draw_preview(k, x, y, tick);
+}
+
+void game_draw_creation_hero(int cls, int x, int y, int sector, int pose, int tick, int light)
+{
+    if (cls < 0 || cls >= NUM_CLASSES)
+        return;
+    int k = SLOT_PREVIEWS + cls;
+    if (s_preview_state[k] == 0)
+        load_preview(k, 0, cls);
+    if (pose != CREATION_IDLE && (s_creation_anim_class != cls || s_creation_anim_pose != pose)) {
+        static Player tmp;
+        charanim_free(&s_creation_anim);
+        memset(&tmp, 0, sizeof tmp);
+        tmp.cls = cls;
+        give_start_items(&tmp);
+        CharLook look;
+        char wclass[4];
+        build_look(&tmp, &look, wclass, sizeof wclass);
+        const char *mode = pose == CREATION_WALK ? "tw" : preview_gesture_mode(cls);
+        if (charanim_load(&s_creation_anim, &look, mode, wclass) != 0)
+            charanim_load(&s_creation_anim, &look, mode, "hth");
+        s_creation_anim_class = cls;
+        s_creation_anim_pose = pose;
+    }
+    if (pose != CREATION_IDLE && charanim_frames(&s_creation_anim) > 0)
+        draw_preview_anim(&s_creation_anim, k, x, y, sector, tick, pose == CREATION_GESTURE, light);
+    else if (s_preview_state[k] > 0)
+        draw_preview_anim(&s_preview[k], k, x, y, sector, tick, 0, light);
 }
 
 /* ---- Misiones 3 a 6 del Acto 1 ----
@@ -9564,6 +11912,11 @@ static int   s_stones_lit;             /* cuántas se tocaron en orden */
 static float s_cairn_x = -1, s_cairn_y; /* el centro de las piedras: ahí aparece el portal */
 static int   s_countess_dead, s_andariel_dead;
 static int   s_cain_unit = -1;         /* Caín en el campamento, después de rescatarlo */
+static int s_cain_departure = -1, s_cain_portal = -1;
+static int s_cain_departure_zone = -1, s_cain_departure_ticks;
+static int s_cain_gibbet = -1, s_cain_drop_ticks;
+static float s_cain_drop_x, s_cain_drop_y;
+static float s_cain_exit_x, s_cain_exit_y;
 #define PORTAL_TRISTRAM 0
 #define PORTAL_CAIRN    1
 /* El Acto 2: del sótano 3 al Santuario y de vuelta (siempre abiertos), del
@@ -9653,7 +12006,6 @@ static void tp_used(const Player *p, const Warp *w)
 
 /* Prueba: D2_TPTEST=1 (con D2_START afuera del pueblo) abre un portal con
    un pergamino, entra, llega al pueblo y vuelve por el mismo, que se cierra */
-static int  tp_find(const Player *p);
 static int  tp_portal_objects(void)
 {
     int ids[16];
@@ -9715,7 +12067,8 @@ static int tp_find(const Player *p)
 {
     int best = -1;
     for (int k = 0; k < p->bag_count; k++)
-        if (strcmp(p->bag[k].type->code, "tsc") == 0 && (best < 0 || p->bag[k].amount < p->bag[best].amount))
+        if (items_scroll_kind(p->bag[k].type) == 1 && p->bag[k].amount > 0 &&
+            (best < 0 || p->bag[k].amount < p->bag[best].amount))
             best = k;
     return best;
 }
@@ -9753,6 +12106,8 @@ static int tp_cast(Player *p, int bag_index)
     if (bag_index < 0 || bag_index >= p->bag_count)
         return 0;
     Item *it = &p->bag[bag_index];
+    if (items_scroll_kind(it->type) != 1 || it->amount <= 0)
+        return 0;
     if (s_eco) {
         show_message(p, "En el Eco del Odio no hay portales");
         return 0;
@@ -9764,7 +12119,7 @@ static int tp_cast(Player *p, int bag_index)
     int town = world_zone_at(&s_map, s_town_x, s_town_y), zone = world_zone_at(&s_map, p->x, p->y);
     if (town < 0 || zone < 0)
         return 0;
-    if (it->amount > 1) /* de la pila, uno */
+    if (it->amount > 1 || items_is_tome(it->type))
         it->amount--;
     else
         bag_remove(p, bag_index);
@@ -9830,6 +12185,8 @@ static const struct { const char *cls; int bit; } k_a2_objects[] = {
 };
 static int   s_a2_opened;    /* los de k_a2_objects que ya se abrieron */
 static int   s_summ_dead, s_duriel_dead; /* el Invocador y Duriel murieron en esta partida */
+#define ORIFICE_OPEN_TICKS (3 * TICK_RATE)
+static int s_orifice_ticks, s_orifice_sound = -1;
 static float s_tome_x = -1, s_tome_y, s_orifice_x = -1, s_orifice_y, s_tyrael_x = -1, s_tyrael_y;
 static float s_tyr_portal_x = -1, s_tyr_portal_y; /* el portal de Tyrael: donde estaba el que le habló */
 static int   s_tyr_told;     /* 1: Tyrael abrió el portal en esta partida; 2: ya dijeron la frase de las Tumbas */
@@ -9864,15 +12221,19 @@ const char *game_take_movie(void)
 static int party_lacks(size_t field, int bit)
 {
     for (int i = 0; i < s_num_players; i++)
-        if (!(*(const int *)((const char *)&s_pl[i] + field) & bit))
+        if (!s_pl[i].net_departed && !(*(const int *)((const char *)&s_pl[i] + field) & bit))
             return 1;
     return 0;
 }
 
 static int party_max(size_t field)
 {
+    if (s_net_local)
+        return *(const int *)((const char *)&s_pl[0] + field);
     int m = 0;
     for (int i = 0; i < s_num_players; i++) {
+        if (s_pl[i].net_departed)
+            continue;
         int v = *(const int *)((const char *)&s_pl[i] + field);
         if (v > m)
             m = v;
@@ -9883,6 +12244,8 @@ static int party_max(size_t field)
 static void party_raise(size_t field, int value)
 {
     for (int i = 0; i < s_num_players; i++) {
+        if (s_pl[i].net_departed)
+            continue;
         int *v = (int *)((char *)&s_pl[i] + field);
         if (*v < value)
             *v = value;
@@ -10003,6 +12366,16 @@ static void play_vo(Player *p, const char *key)
         s_voice_owner = (int)(p - s_pl);
 }
 
+static void start_reading(Player *p, const char *key)
+{
+    if (!key || !str_exists(key))
+        return;
+    p->reading = str_get(key);
+    p->reading_line = 0;
+    p->talk_ticks = 0;
+    play_vo(p, key);
+}
+
 /* Donde se llega a Tristram: la marca del original, cerca del pueblo quemado */
 static int tristram_arrival(float *x, float *y)
 {
@@ -10050,10 +12423,10 @@ static void spawn_portal_objects(int z)
     units_zone_end();
 }
 
-/* El palacio se abre al terminar el Sol Mancillado (o cuando Drognan da el pedido) */
+/* Jerhyn grants entry after Drognan starts the Arcane Sanctuary quest. */
 static int palace_open(void)
 {
-    return party_max(offsetof(Player, sun_q)) >= 4 || party_max(offsetof(Player, arcane_q)) >= 1;
+    return party_max(offsetof(Player, arcane_q)) >= 2;
 }
 
 /* La tumba verdadera de Tal Rasha de esta partida: su glifo (los objetos
@@ -10118,7 +12491,7 @@ static void a2_open_portals(int z)
         }
     }
     /* el del orificio a la guarida (OBJECT_PORTAL_TO_DURIELS_LAIR, 13 al oeste y 3 al sur) */
-    if (party_max(offsetof(Player, staff_q)) >= 3 && s_orifice_x >= 0 && lair >= 0) {
+    if (!s_orifice_ticks && party_max(offsetof(Player, staff_q)) >= 3 && s_orifice_x >= 0 && lair >= 0) {
         float ax, ay;
         lair_arrival(lair, &ax, &ay);
         world_portal(PORTAL_DURIEL, staff, s_orifice_x - 13.0f, s_orifice_y + 3.0f, lair, ax, ay);
@@ -10182,6 +12555,75 @@ static int hratli_moved(void)
     return moved;
 }
 
+static void flavie_zone_loaded(int z)
+{
+    int moor = world_level_zone(2), plains = world_level_zone(3), npc;
+    if (moor < 0 || plains < 0 || (z != moor && z != plains) ||
+        !world_zone_loaded(moor) || units_find_all("navi", &npc, 1) == 1)
+        return;
+    for (int i = 0; i < world_link_count(); i++) {
+        const WorldLink *link = world_link(i);
+        if (!((link->a == moor && link->b == plains) || (link->b == moor && link->a == plains)))
+            continue;
+        int x0, y0, x1, y1;
+        world_zone_rect(moor, &x0, &y0, &x1, &y1);
+        int vertical = fabsf(link->x - (x0 + x1) * TILE_SUB * 0.5f) / (x1 - x0) >
+                       fabsf(link->y - (y0 + y1) * TILE_SUB * 0.5f) / (y1 - y0);
+        int best = 100, gx = 0, gy = 0;
+        for (int dy = -12; dy <= 12; dy++)
+            for (int dx = -12; dx <= 12; dx++) {
+                int side = abs(vertical ? dy : dx);
+                int depth = abs(vertical ? dx : dy);
+                int score = abs(side - 6) * 2 + abs(depth - 5);
+                int x = (int)floorf(link->x) + dx, y = (int)floorf(link->y) + dy;
+                if (score >= best || side < 3 || depth < 2 ||
+                    world_zone_at(&s_map, x + 0.5f, y + 0.5f) != moor || map_blocked(&s_map, x, y))
+                    continue;
+                best = score;
+                gx = x;
+                gy = y;
+            }
+        if (best < 100) {
+            units_zone_begin(moor);
+            units_spawn_npc("navi", gx + 0.5f, gy + 0.5f);
+            units_zone_end();
+        }
+        return;
+    }
+}
+
+static int tristram_cain(int unit, int zone)
+{
+    if (unit < 0 || unit >= units_count() || units_zone(unit) != zone)
+        return 0;
+    const char *id = units_id(unit);
+    return strncmp(id, "cain", 4) == 0 && id[4] >= '1' && id[4] <= '6' && id[5] == '\0';
+}
+
+static int tristram_cain_release(int zone, float x, float y)
+{
+    int cain = -1;
+    float best = 0.0f;
+    for (int i = 0; i < units_count(); i++) {
+        if (!tristram_cain(i, zone))
+            continue;
+        float px, py;
+        units_position(i, 1.0f, &px, &py);
+        float dx = px - x, dy = py - y, distance = dx * dx + dy * dy;
+        if (cain < 0 || distance < best) {
+            best = distance;
+            cain = i;
+        }
+    }
+    for (int i = 0; i < units_count(); i++)
+        if (i != cain && tristram_cain(i, zone))
+            units_remove(i);
+    if (cain < 0)
+        cain = units_spawn_npc("cain1", x, y);
+    units_stage_npc(cain, x, y);
+    return cain;
+}
+
 static void quest_zone_loaded(int z)
 {
     if (s_eco) { /* el Eco del Odio: ni misiones ni portales; la arena, sin sus monstruos */
@@ -10194,8 +12636,19 @@ static void quest_zone_loaded(int z)
         a4_zone_loaded(z);
     if (s_act == 5)
         a5_zone_loaded(z);
-    if (s_act == 1)
+    if (s_act == 1) {
         cow_zone_loaded(z);
+        flavie_zone_loaded(z);
+        int gheed;
+        if (world_zone_is_town(z) && units_find_all("gheed", &gheed, 1) != 1) {
+            int x0, y0, x1, y1;
+            world_zone_rect(z, &x0, &y0, &x1, &y1);
+            /* Fallback to the Gheed marker in the east-facing encampment preset. */
+            units_zone_begin(z);
+            units_spawn_npc("gheed", x0 * TILE_SUB + 116.5f, y0 * TILE_SUB + 118.5f);
+            units_zone_end();
+        }
+    }
     if (s_act == 5)
         uber_zone_loaded(z);
     int cain = party_max(offsetof(Player, cain_q));
@@ -10225,7 +12678,15 @@ static void quest_zone_loaded(int z)
     }
     tp_zone_loaded(z); /* los portales al pueblo que caen ahí */
     object_done(z, "InifussTree", cain >= 2);
-    object_done(z, "Gibbet", cain >= 5);
+    if (cain >= 5) {
+        int gibbet;
+        if (units_find_all("Gibbet", &gibbet, 1) == 1 && units_zone(gibbet) == z && gibbet != s_cain_gibbet)
+            units_object_mode(gibbet, "s1", NULL);
+    }
+    if (cain >= 5 && z == world_level_zone(38))
+        for (int i = 0; i < units_count(); i++)
+            if (i != s_cain_departure && tristram_cain(i, z))
+                units_remove(i);
     object_done(z, "Malus", party_max(offsetof(Player, malus_q)) >= 2);
     object_done(z, "TowerTome", party_max(offsetof(Player, tower_q)) >= 1);
     for (unsigned k = 0; k < sizeof k_a2_objects / sizeof k_a2_objects[0]; k++)
@@ -10408,10 +12869,22 @@ static int quest_interact(Player *p)
             bossfx_cairn(px, py, s_cairn_x, s_cairn_y, units_zone(u));
         }
     } else if (strcmp(cls, "Gibbet") == 0) {
-        units_object_mode(u, "op", "on");
+        units_object_mode(u, "op", "s1");
         audio_play_name("object_gibbet_drop", ux, uy);
         party_raise(offsetof(Player, cain_q), 5);
         play_vo(p, "A1Q4RescuedByHeroCain");
+        s_cain_departure_zone = units_zone(u);
+        float px = ux + 2.0f, py = uy;
+        if (map_blocked(&s_map, (int)px, (int)py)) {
+            px = p->x;
+            py = p->y;
+        }
+        s_cain_gibbet = u;
+        s_cain_drop_x = ux;
+        s_cain_drop_y = uy + 0.6f;
+        s_cain_drop_ticks = 3 * TICK_RATE;
+        s_cain_exit_x = px;
+        s_cain_exit_y = py;
         for (int i = 0; i < s_num_players; i++)
             player_say(&s_pl[i], "act1_rescue_cain");
         quest_banner("Rescataste a Deckard Caín: te espera en el campamento", "music_quest_compelling");
@@ -10426,17 +12899,13 @@ static int quest_interact(Player *p)
         audio_play_name("object_tome", ux, uy);
         party_raise(offsetof(Player, tower_q), 1);
         /* Se lee como lo que dice un NPC: el texto en el recuadro y la voz */
-        p->reading = str_get("A1Q5InitQuestTome");
-        p->talk_ticks = 0;
-        play_vo(p, "A1Q5InitQuestTome");
+        start_reading(p, "A1Q5InitQuestTome");
     } else if (strcmp(cls, "ArcaneTome") == 0) {
         /* El diario de Horazon: el narrador lee el texto (habla de los glifos)
            y se abre el portal rojo al Canyon */
         units_object_mode(u, "op", "on");
         audio_play_name("object_tome", ux, uy);
-        p->reading = str_get("A2Q4SuccessfulNarrator");
-        p->talk_ticks = 0;
-        play_vo(p, "A2Q4SuccessfulNarrator");
+        start_reading(p, "A2Q4SuccessfulNarrator");
         if (party_max(offsetof(Player, arcane_q)) < 4) {
             for (int i = 0; i < s_num_players; i++) {
                 if (s_pl[i].arcane_q < 4)
@@ -10471,9 +12940,11 @@ static int quest_interact(Player *p)
             if (o->tombs_q < 2)
                 o->tombs_q = 2;
         }
-        quest_done("qstsa2q2", "music_quest_compelling");
-        a2_open_portals(-1);
-        audio_play_name("object_xportalopen", ux, uy);
+        s_orifice_x = ux;
+        s_orifice_y = uy;
+        s_orifice_ticks = ORIFICE_OPEN_TICKS;
+        missiles_preload("horadricstaff");
+        s_orifice_sound = audio_play_name("quest_horadric_staff_spin", ux, uy);
     } else if (a2_object_bit(cls)) {
         int bit = a2_object_bit(cls);
         s_a2_opened |= bit;
@@ -10489,25 +12960,103 @@ static int quest_interact(Player *p)
    al llegar a los lugares de las misiones */
 static void quest_tick(void)
 {
+    if (s_orifice_ticks > 0) {
+        if (s_act != 2) {
+            s_orifice_ticks = 0;
+            audio_stop(s_orifice_sound);
+            s_orifice_sound = -1;
+        } else if (--s_orifice_ticks == 0) {
+            audio_stop(s_orifice_sound);
+            s_orifice_sound = -1;
+            a2_open_portals(-1);
+            int portal;
+            if (units_find_all("DurielPortal", &portal, 1) == 1) {
+                units_object_mode(portal, "op", "on");
+                audio_play_name("object_xportalopen", s_orifice_x - 13.0f, s_orifice_y + 3.0f);
+            }
+            quest_done("qstsa2q2", "music_quest_compelling");
+        } else if (s_orifice_ticks == TICK_RATE / 2) {
+            bfx_ground(s_orifice_x, s_orifice_y, s_orifice_x - 13.0f, s_orifice_y + 3.0f);
+            audio_play_name("quest_horadric_staff_light", s_orifice_x, s_orifice_y);
+        }
+    }
+    if (s_cain_gibbet >= 0) {
+        int gibbet = s_cain_gibbet;
+        int valid = gibbet < units_count() && units_zone(gibbet) == s_cain_departure_zone &&
+                    strcmp(units_id(gibbet), "Gibbet") == 0;
+        if (!valid || units_object_cur_mode(gibbet) != 1 || --s_cain_drop_ticks <= 0) {
+            /* The gibbet's S1 frame shows the empty cage while the NPC walks away. */
+            if (valid && units_object_cur_mode(gibbet) != 3)
+                units_object_mode(gibbet, "s1", NULL);
+            s_cain_gibbet = -1;
+            if (world_zone_loaded(s_cain_departure_zone)) {
+                units_zone_begin(s_cain_departure_zone);
+                s_cain_departure = tristram_cain_release(s_cain_departure_zone, s_cain_drop_x, s_cain_drop_y);
+                units_zone_end();
+                s_cain_departure_ticks = 8 * TICK_RATE;
+            }
+        }
+    }
+    if (s_cain_departure_ticks > 0) {
+        s_cain_departure_ticks--;
+        int cain = s_cain_departure;
+        int valid = tristram_cain(cain, s_cain_departure_zone);
+        if (s_cain_departure_ticks == 4 * TICK_RATE && world_zone_loaded(s_cain_departure_zone)) {
+            units_zone_begin(s_cain_departure_zone);
+            s_cain_portal = units_spawn_object("TownPortal", s_cain_exit_x, s_cain_exit_y, "on");
+            units_zone_end();
+            audio_play_name("object_townportal", s_cain_exit_x, s_cain_exit_y);
+            if (valid)
+                units_walk_to(cain, s_cain_exit_x, s_cain_exit_y);
+        }
+        if (valid && s_cain_departure_ticks < 4 * TICK_RATE) {
+            float x, y;
+            units_position(cain, 1.0f, &x, &y);
+            float dx = x - s_cain_exit_x, dy = y - s_cain_exit_y;
+            if (dx * dx + dy * dy < 0.36f || s_cain_departure_ticks <= 1) {
+                units_remove(cain);
+                s_cain_departure = -1;
+                s_cain_departure_ticks = 0;
+            }
+        }
+        if (!s_cain_departure_ticks && s_cain_portal >= 0) {
+            if (s_cain_portal < units_count() && units_zone(s_cain_portal) == s_cain_departure_zone &&
+                !strcmp(units_id(s_cain_portal), "TownPortal"))
+                units_remove(s_cain_portal);
+            s_cain_portal = -1;
+        }
+    }
     int id;
     if (!s_countess_dead && units_find_all("The Countess", &id, 1) == 1 && units_is_corpse(id)) {
         s_countess_dead = 1;
-        party_raise(offsetof(Player, tower_q), 2);
-        quest_done("qstsa1q5", NULL);
+        int new_local = 0;
+        for (int i = 0; i < s_num_local; i++)
+            new_local |= s_pl[s_local[i]].tower_q < 2;
+        if (new_local)
+            quest_done("qstsa1q5", NULL);
         for (int i = 0; i < s_num_players; i++)
-            player_say(&s_pl[i], "act1_complete_tower");
-        save_party();
+            if (s_pl[i].tower_q < 2) {
+                s_pl[i].tower_q = 2;
+                player_say(&s_pl[i], "act1_complete_tower");
+                save_character(&s_pl[i]);
+            }
     }
     if (!s_andariel_dead && units_find_all("andariel", &id, 1) == 1 && units_is_corpse(id)) {
         s_andariel_dead = 1;
         float ax, ay;
         units_position(id, 1.0f, &ax, &ay);
         bossfx_start(BFX_ANDY, ax, ay);
-        party_raise(offsetof(Player, andy_q), 2);
-        quest_done("qstsa1q6", "music_quest_andariel");
+        int new_local = 0;
+        for (int i = 0; i < s_num_local; i++)
+            new_local |= s_pl[s_local[i]].andy_q < 2;
+        if (new_local)
+            quest_done("qstsa1q6", "music_quest_andariel");
         for (int i = 0; i < s_num_players; i++)
-            player_say(&s_pl[i], "act1_complete_andariel");
-        save_party();
+            if (s_pl[i].andy_q < 2) {
+                s_pl[i].andy_q = 2;
+                player_say(&s_pl[i], "act1_complete_andariel");
+                save_character(&s_pl[i]);
+            }
     }
     /* Radament: suelta un Libro de Habilidad para cada uno que no la cumplió */
     if (!s_rada_dead && units_find_all("Radament", &id, 1) == 1 && units_is_corpse(id)) {
@@ -10584,7 +13133,7 @@ static void quest_tick(void)
         }
     }
     /* Caín aparece junto a la fogata cuando alguien lo rescató */
-    if (s_cain_unit < 0 && party_max(offsetof(Player, cain_q)) >= 5) {
+    if (s_act == 1 && s_cain_unit < 0 && party_max(offsetof(Player, cain_q)) >= 5) {
         units_zone_begin(world_zone_at(&s_map, s_town_x, s_town_y));
         s_cain_unit = units_spawn_npc("cain1", s_town_x + 5.0f, s_town_y - 4.0f);
         units_zone_end();
@@ -10666,12 +13215,18 @@ static void quest_reset(void)
     a4_quest_reset();
     a5_quest_reset();
     s_a2_opened = s_rada_dead = s_sun_timer = s_summ_dead = s_duriel_dead = s_tyr_told = 0;
+    s_orifice_ticks = 0;
+    audio_stop(s_orifice_sound);
+    s_orifice_sound = -1;
     s_tome_x = s_orifice_x = s_tyrael_x = s_tyr_portal_x = -1;
     for (int k = PORTAL_ARCANE_IN; k <= PORTAL_TYRAEL; k++)
         world_portal(k, -1, 0, 0, -1, 0, 0);
     if (s_cain_unit >= 0)
         units_remove(s_cain_unit);
     s_cain_unit = -1;
+    s_cain_departure = s_cain_portal = s_cain_departure_zone = s_cain_gibbet = -1;
+    s_cain_drop_ticks = 0;
+    s_cain_departure_ticks = 0;
     world_portal(PORTAL_TRISTRAM, -1, 0, 0, -1, 0, 0);
     world_portal(PORTAL_CAIRN, -1, 0, 0, -1, 0, 0);
     tp_reset();
@@ -11129,9 +13684,51 @@ static void draw_quest_log(const Player *p, int x, int y, int act, int sel, uint
 
 static void draw_quest_page(const Player *p)
 {
-    draw_panel_header(p, "Misiones", "Cruceta: elegir   Y: inventario   B: cerrar");
+    draw_panel_header(p, "Misiones", "D-pad: select   A: replay   B: close");
     draw_quest_log(p, panel_x(p), PANEL_Y, p->qlog_act > 0 ? p->qlog_act : 1, p->qlog_sel, p->qlog_anim,
-                   "Cruceta: elegir misión", quest_act_reached(p, 2) ? "LB / RB: otro acto" : NULL);
+                   "A: Replay dialogue", quest_act_reached(p, 2) ? "LB / RB: Change act" : NULL);
+}
+
+static void quest_log_replay(Player *p)
+{
+    static const char *const intro[QUEST_ACTS][6] = {
+        { "A1Q1InitAkara", "A1Q2InitKashya", "A1Q3InitCharsi", "A1Q4InitAkara", "A1Q5InitQuestTome", "A1Q6InitCain" },
+        { "A2Q1InitAtma", "A2Q2EarlyReturnScrollCain", "A2Q3AfterInitDrognan", "A2Q4InitDrognan", "A2Q5EarlyReturnCain", "A2Q6InitJerhyn" },
+        { "A3Q1InitAlkor", "A3Q2InitCain", "A3Q3InitHratli", "A3Q4Init1CainAct3", "A3Q5InitOrmus", "A3Q6InitOrmus" },
+        { "A4Q1InitTyrael", "A4Q3InitHasStoneCain", "A4Q2InitTyrael" },
+        { "A5Q1InitLarzuk", "A5Q2InitQualKehk", "A5Q3InitMalah", "A5Q4InitAnya", "A5Q5InitQualKehk", "A5Q6InitAncients" },
+    };
+    int act = p->qlog_act, q = p->qlog_sel, state;
+    if (act < 1 || act > QUEST_ACTS || q < 0 || q >= quest_slots(act))
+        return;
+    const char *goal = quest_info(p, act, q, &state);
+    if (act == 2 && q == 3 && p->arcane_q >= 4) {
+        start_reading(p, "A2Q4SuccessfulNarrator");
+        return;
+    }
+    char key[64], prefix[12];
+    snprintf(prefix, sizeof prefix, "A%dQ%d", act, act == 4 ? k_a4_quest_key[q] : q + 1);
+    for (int id = QUEST_LINES - 1; id >= 0; id--) {
+        if (strncmp(k_talk_lines[id], prefix, strlen(prefix)) != 0)
+            continue;
+        for (int who = 0; who < NPC_TALKERS; who++)
+            if (talk_heard_get(p, who, id) && talk_line_key(p, id, k_npc_vo[who].vo, key, sizeof key)) {
+                start_reading(p, key);
+                return;
+            }
+    }
+    const char *line = intro[act - 1][q];
+    if (act == 2 && q == 1 && p->staff_q >= 3)
+        line = "A2Q2SuccessfulStaffCain";
+    if (act == 4 && q == 1 && !player_has(p, "mss"))
+        line = "A4Q3InitNoStoneCain";
+    if (state == 0 || !line || !str_exists(line)) {
+        if (goal && strcmp(goal, "qstsa5q22") != 0 && strcmp(goal, "qstsa4q23") != 0)
+            line = goal;
+        else if (state == 0)
+            line = NULL;
+    }
+    start_reading(p, line);
 }
 
 /* La cruceta elige la misión (de costado pasa al otro acto), LB y RB
@@ -11166,18 +13763,37 @@ static void quest_page_tick(Player *p, const PlayerInput *pi)
             p->qlog_sel = quest_slots(p->qlog_act) - 1;
         audio_play_name("cursor_pass", AUDIO_NOPOS, AUDIO_NOPOS);
     }
+    if (pi->action || pi->button[0])
+        quest_log_replay(p);
 }
 
-/* El tomo: el texto en un recuadro (B o A lo cierran) */
+#define READING_LINES (TALK_LINES * 8)
+
+static int reading_width(const Player *p)
+{
+    int x0, x1;
+    half_range(p, &x0, &x1);
+    int w = x1 - x0 - 40;
+    return w > 520 ? 520 : w;
+}
+
 static void reading_tick(Player *p, const PlayerInput *pi)
 {
-    p->talk_ticks++;
     if (pi->back || pi->action || pi->inventory) {
         p->reading = NULL;
         if (s_voice_owner == (int)(p - s_pl)) {
             audio_voice_stop();
             s_voice_owner = -1;
         }
+        return;
+    }
+    int step = (pi->nav_down - pi->nav_up) + TALK_LINES * (pi->nav_right - pi->nav_left);
+    if (step) {
+        char lines[READING_LINES][128];
+        int n = wrap_text(p->reading, reading_width(p) - 40, FONT_FORMAL, lines, READING_LINES);
+        int last = n > TALK_LINES ? n - TALK_LINES : 0;
+        int line = p->reading_line + step;
+        p->reading_line = line < 0 ? 0 : line > last ? last : line;
     }
 }
 
@@ -11185,17 +13801,18 @@ static void draw_reading(const Player *p)
 {
     int x0, x1;
     half_range(p, &x0, &x1);
-    int w = x1 - x0 - 40 > 520 ? 520 : x1 - x0 - 40, x = (x0 + x1) / 2 - w / 2, y = 70;
-    char lines[TALK_LINES * 4][128];
-    int n = wrap_text(p->reading, w - 40, FONT_FORMAL, lines, TALK_LINES * 4);
-    int first = p->talk_ticks > TALK_WAIT ? (p->talk_ticks - TALK_WAIT) / TALK_LINE_TICKS : 0;
-    if (first > n - TALK_LINES)
-        first = n - TALK_LINES > 0 ? n - TALK_LINES : 0;
+    int w = reading_width(p), x = (x0 + x1) / 2 - w / 2, y = 70;
+    char lines[READING_LINES][128];
+    int n = wrap_text(p->reading, w - 40, FONT_FORMAL, lines, READING_LINES);
+    int first = p->reading_line, last = n > TALK_LINES ? n - TALK_LINES : 0;
+    if (first > last)
+        first = last;
     int h = 30 + TALK_LINES * 22 + 20;
     ui_dark_box(x, y, w, h);
     for (int k = 0; k < TALK_LINES && first + k < n; k++)
         font_draw_centered(x + w / 2, y + 16 + k * 22, lines[first + k], FONT_FORMAL, COL(R_GRAY, 15));
-    font_draw_centered(x + w / 2, y + h + 4, "B: cerrar", 1, COL(R_STONE, 12));
+    font_draw_centered(x + w / 2, y + h - 15, last ? "Up/Down: Scroll   Left/Right: Page   B: Close"
+                                                      : "B: Close", 1, COL(R_GRAY, 14));
 }
 
 /* La lista de frases (R3), en el medio de su mitad de la pantalla */
@@ -11473,6 +14090,8 @@ static int zone_load(int z)
 static int zone_needed_now(int z)
 {
     for (int i = 0; i < s_num_players; i++) {
+        if (s_pl[i].net_departed)
+            continue;
         float px[2] = { s_pl[i].x, 0 }, py[2] = { s_pl[i].y, 0 };
         int n = 1;
         if (units_merc_alive(s_pl[i].merc_unit)) {
@@ -11507,6 +14126,8 @@ static void zones_tick(void)
 {
     uint64_t pinned = 0, soon = 0;
     for (int i = 0; i < s_num_players; i++) {
+        if (s_pl[i].net_departed)
+            continue;
         float px[2] = { s_pl[i].x, 0 }, py[2] = { s_pl[i].y, 0 };
         int n = 1;
         if (units_merc_alive(s_pl[i].merc_unit)) {
@@ -11623,7 +14244,8 @@ static void act_switch(int act)
     for (int i = 0; i < MAX_PLAYERS; i++) {
         Player *p = &s_pl[i];
         close_ui(p);
-        p->inv_open = p->wp_open = p->map_open = 0;
+        p->inv_open = p->wp_open = p->map_open = p->ground_choice = 0;
+        p->loot_walk_until = 0;
         if (i < s_num_players) {
             sorc_clear(p);
             pal_clear(p);
@@ -11651,11 +14273,12 @@ static void act_switch(int act)
     overlays_clear();
     bossfx_clear();
     skillfx_clear();
-    automap_reset();
     map_free(&s_map);
     s_act = act >= 1 && act <= 5 ? act : 1;
     if (world_layout(&s_map, s_world_seed, s_act) != 0)
         fprintf(stderr, "no pude armar el acto %d\n", s_act);
+    /* Size the exploration cache using the destination act's map. */
+    automap_reset();
     prefetch_act_tiles(s_act);
     char pal[8];
     snprintf(pal, sizeof pal, "act%d", s_act);
@@ -11680,6 +14303,8 @@ static void act_switch(int act)
     units_merc_hide_all();
     for (int i = 0; i < s_num_players; i++) {
         Player *p = &s_pl[i];
+        if (p->net_departed)
+            continue;
         place_at(p, i, x, y);
         set_player_state(p, PS_NORMAL, MODE_TN);
         p->act = s_act;
@@ -12206,7 +14831,7 @@ static void a2_quest_test(void)
                 printf("A2: en el orificio: %s\n", act ? act : "(nada)");
                 quest_interact(p);
                 a2t_log(p, "puso el Báculo");
-                a2t_cross(p, z, world_level_zone(73), "del orificio a la guarida");
+
             } else {
                 printf("A2: no está el orificio\n");
             }
@@ -12215,8 +14840,9 @@ static void a2_quest_test(void)
         step = 7;
         break;
     case 7:
-        if ((int)s_ticks < wait)
+        if ((int)s_ticks < wait || s_orifice_ticks > 0)
             return;
+        a2t_cross(p, world_level_zone(world_staff_tomb()), world_level_zone(73), "del orificio a la guarida");
         a2t_log(p, "en la guarida");
         a2t_kill(world_level_zone(73), "duriel");
         step = 8;
@@ -12437,8 +15063,8 @@ static void shop_test(void)
         return;
     Item it = p->bag[k];
     int gold = p->gold, bag = p->bag_count, stock = sh->count, price = items_price(&it, 1);
-    SHOP_PRESS(action);
-    stash_check(price > 0 && p->gold == gold + price && p->bag_count == bag - 1, "A: lo vende y le pagan lo que decía", &bad);
+    SHOP_PRESS(drop);
+    stash_check(price > 0 && p->gold == gold + price && p->bag_count == bag - 1, "X: sells the selected backpack item", &bad);
     stash_check(shop_unlimited(it.type) ? sh->count == stock
                                         : sh->count == stock + 1 && sh->stock[sh->count - 1].type == it.type,
                 "el vendedor lo pone a la venta", &bad);
@@ -12461,7 +15087,7 @@ static void shop_test(void)
         p->inv_sel = INV_CELL0 + quest;
         bag = p->bag_count;
         gold = p->gold;
-        SHOP_PRESS(action);
+        SHOP_PRESS(drop);
         stash_check(p->bag_count == bag && p->gold == gold, "lo de las misiones no se vende", &bad);
     }
     for (int t = 0; t < BAG_W + 2 && p->shop_selling; t++)
@@ -12476,19 +15102,57 @@ static void shop_test(void)
     SHOP_PRESS(potion_life);
     SHOP_PRESS(potion_life);
     stash_check(p->shop_selling, "LB desde Armadura: Vender (da la vuelta)", &bad);
-    SHOP_PRESS(automap);
-    stash_check(!p->shop_selling && p->shop_tab == SHOP_ARMOR, "RB desde Vender: Armadura", &bad);
+    SHOP_PRESS(inventory);
+    stash_check(!p->shop_selling && p->shop_tab == SHOP_ARMOR, "Start exits the backpack side", &bad);
     p->gold = 1000000;
     p->shop_sel = 0;
     gold = p->gold;
     bag = p->bag_count;
-    stock = sh->count;
     Item *list[SHOP_LIST_MAX];
     int n = shop_list(p, list, SHOP_LIST_MAX), cost = n > 0 ? items_price(list[0], 0) : 0;
     SHOP_PRESS(action);
-    stash_check(n > 0 && p->gold == gold - cost && p->bag_count == bag + 1, "A en la mercadería: compra", &bad);
+    stash_check(n > 0 && p->gold == gold - cost && p->held.type && p->shop_selling && p->bag_count == bag,
+                "A buys to hand and opens the backpack side", &bad);
+
+    const ItemType *ring = items_find("rin"), *cap = items_find("cap");
+    p->bag_count = 0;
+    if (ring && cap) {
+        Item small = items_make(ring);
+        bag_add_at(p, &small, 0, 0);
+        p->inv_sel = INV_CELL0;
+        SHOP_PRESS(action);
+        stash_check(p->held.type == ring && p->bag_count == 1, "A swaps held purchase with an inventory item", &bad);
+        SHOP_PRESS(inventory);
+        gold = p->gold;
+        SHOP_PRESS(drop);
+        stash_check(!p->held.type && p->gold == gold + items_price(&small, 1),
+                    "X sells the displaced item from the vendor side", &bad);
+
+        p->bag_count = 0;
+        for (int y = 0; y < BAG_H; y++)
+            for (int x = 0; x < BAG_W; x++)
+                bag_add_at(p, &small, x, y);
+        shop_set_tab(p, SHOP_ARMOR);
+        sh->stock[0] = items_make(cap);
+        sh->count = 1;
+        p->shop_sel = 0;
+        gold = p->gold;
+        cost = items_price(&sh->stock[0], 0);
+        SHOP_PRESS(action);
+        int ground = items_ground_nearest(p->x, p->y, 2.0f, 0);
+        const Item *dropped = items_ground_item(ground, NULL, NULL);
+        stash_check(!p->held.type && p->gold == gold - cost && dropped && dropped->type == cap,
+                    "an unplaceable purchase drops at the player", &bad);
+        if (dropped && dropped->type == cap)
+            items_ground_remove(ground);
+        shop_set_tab(p, SHOP_SELL);
+        p->inv_sel = INV_CELL0;
+        bag = p->bag_count;
+        SHOP_PRESS(automap);
+        stash_check(p->shop_selling && p->bag_count == bag - 1, "RB drops from the shop backpack", &bad);
+    }
     SHOP_PRESS(back);
-    stash_check(!p->shop_open && p->dialog_npc == u, "B: vuelve al menú de Charsi", &bad);
+    stash_check(!p->shop_open && p->dialog_npc == u, "B closes the shop", &bad);
 #undef SHOP_PRESS
     close_ui(p);
     printf("prueba de la tienda: %s (%d mal)\n", bad ? "FALLA" : "BIEN", bad);
@@ -12520,6 +15184,23 @@ static void stash_test(void)
         }
         stash_show(p);
         p->inv_sel = mode == 2 ? INV_STAB0 + stash_tabs(p) : INV_STASH0;
+        if (mode >= 5 && mode <= 7) {
+            p->inv_sel = INV_STAB0;
+            snprintf(p->stash_names[0], sizeof p->stash_names[0], "RUNES");
+            p->stash_icons[0] = 1;
+            p->stash_icons[1] = STASH_ITEM_ICON_COUNT + ('H' - 'A');
+            p->stash_icons[2] = STASH_ITEM_ICON_COUNT + 26 + 7;
+            if (mode >= 6) {
+                PlayerInput edit = { 0 };
+                edit.button[3] = 1;
+                inventory_tick(p, &edit);
+                if (mode == 7) {
+                    PlayerInput symbols = { 0 };
+                    symbols.drop = 1;
+                    inventory_tick(p, &symbols);
+                }
+            }
+        }
         if (mode == 4) {
             inventory_lift(p);
             p->inv_sel = INV_STASH0 + 4 + STASH_W * 2;
@@ -12531,7 +15212,8 @@ static void stash_test(void)
     int bad = 0;
     printf("prueba del cofre (J1 en %s, acto %d, el más alto %d)\n", p->level ? p->level->name : "?", p->act, p->act_max);
 
-    /* Los pergaminos se apilan de a TP_STACK; el tomo ya no se vende ni cae */
+    int saved_scroll_stacks = s_scroll_stacks;
+    s_scroll_stacks = 1;
     p->bag_count = 0;
     for (int k = 0; k < 25; k++) {
         Item it = items_make(tsc);
@@ -12541,19 +15223,23 @@ static void stash_test(void)
                     (stack_count(&p->bag[0]) == TP_STACK || stack_count(&p->bag[1]) == TP_STACK),
                 "25 pergaminos: una pila de 20 y otra de 5", &bad);
     stash_check(tp_find(p) >= 0 && stack_count(&p->bag[tp_find(p)]) == 5, "se gasta primero la pila chica", &bad);
-    stash_check(!items_supported(tbk), "el Tomo de Portal no se vende ni cae", &bad);
     Item stack = p->bag[0];
     stash_check(items_price(&stack, 0) == items_price(&(Item){ .type = tsc, .amount = 1 }, 0) * stack_count(&stack),
                 "una pila vale lo que sus pergaminos", &bad);
-    /* Una partida vieja con un tomo de 7 cargas: 7 pergaminos más */
+    s_scroll_stacks = 0;
     p->bag_count = 0;
     Item one = items_make(tsc), tome = items_make(tbk);
     tome.amount = 7;
-    bag_add(p, &one);
     bag_add_at(p, &tome, 5, 0);
-    tomes_to_scrolls(p);
-    stash_check(p->bag_count == 1 && stack_count(&p->bag[0]) == 8, "el tomo viejo pasa a ser 7 pergaminos", &bad);
-    stash_check(shop_fill_count(p, tsc) == TP_STACK - 8, "X en la tienda: los 12 que faltan para la pila", &bad);
+    bag_add(p, &one);
+    stash_check(p->bag_count == 1 && p->bag[0].type == tbk && p->bag[0].amount == 8,
+                "matching scroll fills the tome", &bad);
+    stash_check(shop_fill_count(p, tsc) == TP_STACK - 8, "shop can fill the tome", &bad);
+    p->bag_count = 0;
+    bag_add(p, &one);
+    bag_add(p, &one);
+    stash_check(p->bag_count == 2, "loose scrolls stay separate in tome mode", &bad);
+    s_scroll_stacks = saved_scroll_stacks;
 
     /* Las pestañas: una por acto, más las compradas al triple cada vez */
     int act_max = p->act_max;
@@ -12565,15 +15251,13 @@ static void stash_test(void)
     p->gold = 60000;
     p->stash_gold = 0;
     stash_buy(p);
-    stash_check(p->stash_bought == 1 && stash_tabs(p) == 4 && p->gold == 10000 && stash_price(p) == 3 * STASH_PRICE,
-                "compró la cuarta (50000) y la que sigue cuesta el triple", &bad);
-    p->gold = 100000;
-    stash_buy(p);
-    stash_check(p->stash_bought == 1 && p->gold == 100000, "sin oro suficiente no se compra", &bad);
+    stash_check(p->stash_bought == 1 && stash_tabs(p) == 4 && p->gold == 60000 && stash_price(p) == 0,
+                "extra tabs unlock without spending gold", &bad);
+    p->gold = 0;
     p->stash_gold = 60000;
     stash_buy(p);
-    stash_check(p->stash_bought == 2 && p->gold == 0 && p->stash_gold == 10000, "paga con lo que lleva y el resto del cofre",
-                &bad);
+    stash_check(p->stash_bought == 2 && p->gold == 0 && p->stash_gold == 60000,
+                "a free unlock leaves stashed gold untouched", &bad);
     for (int k = 0; k < 10; k++) {
         p->gold = p->stash_gold = 1000000000;
         stash_buy(p);
@@ -12628,6 +15312,8 @@ static void stash_test(void)
 
     /* Se guarda y se vuelve a cargar igual */
     p->stash_gold = 4321;
+    snprintf(p->stash_names[1], sizeof p->stash_names[1], "RUNES AND GEMS");
+    p->stash_icons[1] = 1;
     int slot = p->slot;
     if (!slot)
         p->slot = SAVE_SLOTS;
@@ -12642,6 +15328,7 @@ static void stash_test(void)
         same &= back.stash_count[t] == p->stash_count[t];
     same &= back.stash[2][0].type == key && back.stash[2][0].amount == 10 && back.stash_x[1][0] == p->stash_x[1][0];
     stash_check(same, "se guarda y se carga igual (pestañas, lugares, pilas, oro)", &bad);
+    stash_check(strcmp(back.stash_names[1], "RUNES AND GEMS") == 0 && back.stash_icons[1] == 1, "tab name and icon survive reload", &bad);
     inventory_close(p);
     stash_check(!p->inv_open && !p->stash_open, "B lo cierra", &bad);
 
@@ -12659,16 +15346,133 @@ static void stash_test(void)
         stash_check(0, "hay un cofre en el pueblo", &bad);
     }
 
-    /* Al morir: el nivel % (hasta 20) del oro que lleva; el del cofre no */
+    /* Death settings and corpse recovery use this isolated character fixture. */
     *p = saved;
-    int lvl = p->level_num;
+    int previous_rules = s_death_penalties, previous_diff = s_diff;
+    s_death_penalties = DEATH_ALL;
+    s_diff = 1;
     p->level_num = 10;
     p->gold = 10000;
     p->stash_gold = 5000;
-    set_player_state(p, PS_DYING, MODE_DT);
-    stash_check(p->gold == 9000 && p->gold_lost == 1000 && p->stash_gold == 5000, "al morir en el nivel 10 pierde el 10%", &bad);
+    uint32_t floor = s_classes[p->cls].exp_next[9], next = s_classes[p->cls].exp_next[10];
+    uint32_t penalty = (next - floor) / 20;
+    p->exp = next - 1;
+    const ItemType *weapon = p->equip[SLOT_WEAPON].type;
+    apply_death_penalties(p);
+    stash_check(p->gold == 5000 && p->gold_lost == 500 && p->stash_gold == 5000,
+                "death gold loss preserves solo exemption and stash", &bad);
+    stash_check(p->exp == next - 1 - penalty && p->corpses[0].xp == penalty * 3 / 4,
+                "nightmare death XP and corpse recovery credit", &bad);
+    stash_check(p->corpses[0].used && !p->equip[SLOT_WEAPON].type,
+                "equipped weapon stays with corpse", &bad);
+    size_t corpse_len = 0;
+    char *corpse_save = character_text(p, &corpse_len);
+    static Player restored;
+    memset(&restored, 0, sizeof restored);
+    restored.cls = p->cls;
+    FILE *corpse_file = corpse_save ? mem_reader(corpse_save, corpse_len) : NULL;
+    int corpse_loaded = corpse_file && load_character_from(corpse_file, &restored, "corpse test");
+    stash_check(corpse_loaded && restored.corpses[0].used && !restored.corpses[0].act &&
+                restored.corpses[0].gear[SLOT_WEAPON].type == weapon,
+                "unrecovered equipment returns to town on reload", &bad);
+    free(corpse_save);
+    recover_corpse(p, 0);
+    stash_check(!p->corpses[0].used && p->equip[SLOT_WEAPON].type == weapon &&
+                p->exp == next - 1 - penalty + penalty * 3 / 4,
+                "corpse restores weapon and eligible experience", &bad);
     *p = saved;
-    p->level_num = lvl;
+    s_death_penalties = 0;
+    apply_death_penalties(p);
+    stash_check(p->gold == saved.gold && p->equip[SLOT_WEAPON].type == saved.equip[SLOT_WEAPON].type && p->exp == saved.exp,
+                "disabled penalties preserve gold, equipment and experience", &bad);
+    s_diff = previous_diff;
+    s_death_penalties = previous_rules;
+    *p = saved;
+    const ItemType *weak = items_find("hp1"), *strong = items_find("hp3"), *mana = items_find("mp1");
+    if (weak && strong && mana) {
+        const int old_match = s_potion_match_tier;
+        p->bag_count = 0;
+        p->equip[SLOT_BELT] = items_make(items_find("hbl"));
+        p->belt[0] = items_make(weak);
+        p->belt_seed[0] = weak;
+        p->belt_under_count[0] = 0;
+        Item low = items_make(weak), high = items_make(strong), other = items_make(mana);
+        stash_check(pick_up(p, &low) && belt_count(p, 0) == 1 && bag_index_of(p, "hp1") >= 0,
+                    "looted potion reaches the backpack before timed refill", &bad);
+        bag_add(p, &high);
+        s_potion_match_tier = 1;
+        int choice = belt_refill_candidate(p, 0);
+        stash_check(choice >= 0 && p->bag[choice].type == weak, "Same Tier follows manual potion", &bad);
+        s_potion_match_tier = 0;
+        choice = belt_refill_candidate(p, 0);
+        stash_check(choice >= 0 && p->bag[choice].type == strong, "Strongest refill selects highest available tier", &bad);
+        stash_check(belt_refill(p, 0) && belt_count(p, 0) == 2 && p->belt[0].type == strong,
+                    "different tiers share a belt slot", &bad);
+        size_t belt_len = 0;
+        char *belt_save = character_text(p, &belt_len);
+        FILE *belt_file = belt_save ? mem_reader(belt_save, belt_len) : NULL;
+        memset(&restored, 0, sizeof restored);
+        restored.cls = p->cls;
+        int belt_loaded = belt_file && load_character_from(belt_file, &restored, "mixed belt test");
+        stash_check(belt_loaded && belt_count(&restored, 0) == 2 && restored.belt[0].type == strong &&
+                    belt_preference(&restored, 0) == weak,
+                    "mixed belt tiers and manual preference survive reload", &bad);
+        free(belt_save);
+        for (int i = 0; i < 2; i++)
+            belt_add_one(p, 0, &high);
+        int full = belt_count(p, 0) == 4;
+        p->held = other;
+        p->inv_sel = INV_BELT0;
+        inventory_place(p);
+        stash_check(full && !p->held.type && belt_count(p, 0) == 1 &&
+                    belt_preference(p, 0) == mana && bag_index_of(p, "hp3") >= 0,
+                    "full slot can change family and returns replaced potions", &bad);
+        belt_take_one(p, 0);
+        stash_check(!p->belt[0].type && belt_refill_candidate(p, 0) < 0,
+                    "an empty slot stays unassigned", &bad);
+        s_potion_match_tier = old_match;
+        *p = saved;
+    }
+    if (key && mode == 1) {
+        static const int directions[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+        int loot = -1;
+        for (int d = 0; d < 4 && loot < 0; d++) {
+            float x = p->x, y = p->y;
+            int blocked = 0;
+            for (int step = 0; step < 12 && !blocked; step++) {
+                float nx = x + directions[d][0] * 0.25f, ny = y + directions[d][1] * 0.25f;
+                blocked = player_blocked(nx, ny, x, y);
+                x = nx;
+                y = ny;
+            }
+            if (!blocked && world_level_at(x, y) == p->level) {
+                Item drop = items_make(key);
+                loot = items_ground_add(&drop, x, y);
+            }
+        }
+        stash_check(loot >= 0, "walk-to-loot fixture has room", &bad);
+        if (loot >= 0) {
+            p->bag_count = 0;
+            p->ground_choice = loot + 1;
+            p->ground_choice_serial = items_ground_serial(loot);
+            Item closer_drop = items_make(key);
+            int closer = items_ground_add(&closer_drop, p->x + 1.2f, p->y);
+            stash_check(closer >= 0 && ground_in_range(p, closer, LOOT_PICKUP_RANGE),
+                        "walk-to-loot fixture has a closer drop", &bad);
+            const PlayerInput press = { .action = 1 }, idle = {0};
+            player_tick(p, 0, 0, 0, &press);
+            stash_check(p->loot_walk_until && items_ground_item(loot, NULL, NULL),
+                        "action queues selected distant loot", &bad);
+            for (int t = 0; t < 75 && p->loot_walk_until; t++)
+                player_tick(p, 0, 0, 0, &idle);
+            stash_check(!items_ground_item(loot, NULL, NULL) && bag_index_of(p, "key") >= 0 &&
+                        items_ground_item(closer, NULL, NULL),
+                        "walking to selected loot leaves the closer drop on the ground", &bad);
+            items_ground_remove(closer);
+            items_ground_remove(loot);
+        }
+        *p = saved;
+    }
     if (!slot) {
         char path[300];
         if (save_path(SAVE_SLOTS, path, sizeof path))
@@ -12982,7 +15786,7 @@ static void guide_tick(const InputState *in)
 {
     int back = in->player[0].back || in->player[1].back;
     if (back || in->escape || in->start) {
-        s_guide_open = 0;
+        s_pause->guide_open = 0;
         audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
         return;
     }
@@ -12990,19 +15794,19 @@ static void guide_tick(const InputState *in)
     int rb = in->player[0].potion_mana || in->player[1].potion_mana;
     int dc = (in->menu_right || rb) - (in->menu_left || lb);
     if (dc) {
-        s_guide_cat = (s_guide_cat + CUBE_CATS + dc) % CUBE_CATS;
-        s_guide_sel = s_guide_top = 0;
+        s_pause->guide_cat = (s_pause->guide_cat + CUBE_CATS + dc) % CUBE_CATS;
+        s_pause->guide_sel = s_pause->guide_top = 0;
         audio_play_name("cursor_pass", AUDIO_NOPOS, AUDIO_NOPOS);
     }
-    int n = guide_count(s_guide_cat), dy = in->menu_down - in->menu_up;
+    int n = guide_count(s_pause->guide_cat), dy = in->menu_down - in->menu_up;
     if (dy && n > 0) {
-        s_guide_sel = (s_guide_sel + n + dy) % n;
+        s_pause->guide_sel = (s_pause->guide_sel + n + dy) % n;
         audio_play_name("cursor_pass", AUDIO_NOPOS, AUDIO_NOPOS);
     }
-    if (s_guide_sel < s_guide_top)
-        s_guide_top = s_guide_sel;
-    if (s_guide_sel >= s_guide_top + guide_rows(s_guide_cat))
-        s_guide_top = s_guide_sel - guide_rows(s_guide_cat) + 1;
+    if (s_pause->guide_sel < s_pause->guide_top)
+        s_pause->guide_top = s_pause->guide_sel;
+    if (s_pause->guide_sel >= s_pause->guide_top + guide_rows(s_pause->guide_cat))
+        s_pause->guide_top = s_pause->guide_sel - guide_rows(s_pause->guide_cat) + 1;
 }
 
 /* D2_INVSHOW=modo (depuración, para las capturas): el J1 con anillos,
@@ -13107,6 +15911,7 @@ uint64_t game_state_hash(void)
         HMIX(p->mana);
         HMIX(p->exp);
         HMIX(p->state);
+        HMIX(p->net_departed);
         HMIX(p->gold);
         HMIX(p->bag_count);
     }
@@ -13127,10 +15932,54 @@ uint64_t game_state_hash(void)
     return h;
 }
 
+static int dialog_text_width(const Player *p)
+{
+    int x0, x1;
+    half_range(p, &x0, &x1);
+    int w = x1 - x0 - 60;
+    return w > 440 ? 440 : w;
+}
+
+static int dialog_first_line(const Player *p, int total)
+{
+    int last = total > TALK_LINES ? total - TALK_LINES : 0;
+    int first = p->talk_scroll_line;
+    if (first < 0) {
+        int per_line = p->talk_voice > 0 ? (p->talk_voice - TALK_WAIT) / (last + 1) : TALK_LINE_TICKS;
+        first = (p->talk_ticks - TALK_WAIT) / (per_line > 1 ? per_line : 1);
+    }
+    return first < 0 ? 0 : first > last ? last : first;
+}
+
+static void dialog_scroll_local(Player *p, float axis_y)
+{
+    if (p->dialog_npc < 0 || !p->talk_text || p->shop_open || p->hire_open || p->imbue_open)
+        return;
+    int direction = axis_y < -0.55f ? -1 : axis_y > 0.55f ? 1 : 0;
+    if (direction != p->talk_scroll_dir) {
+        p->talk_scroll_dir = direction;
+        p->talk_scroll_wait = 0;
+    }
+    if (!direction || p->talk_scroll_wait-- > 0)
+        return;
+    char lines[64][128];
+    int total = wrap_text(p->talk_text, dialog_text_width(p) - 40, FONT_FORMAL, lines, 64);
+    if (total <= TALK_LINES)
+        return;
+    int line = dialog_first_line(p, total) + direction, last = total - TALK_LINES;
+    p->talk_scroll_line = line < 0 ? 0 : line > last ? last : line;
+    p->talk_scroll_wait = TICK_RATE / 6;
+}
+
 /* Los controles del jugador local k (0 o 1) con lo de esta máquina: con un solo jugador, cualquier
    joystick lo maneja; el mouse mueve al primero; y la opción "correr siempre" */
 static void local_input(const InputState *in, int k, PlayerInput *out)
 {
+    float right_y = in->right_y[k];
+    if (s_num_local == 1 && fabsf(in->right_y[1]) > fabsf(right_y))
+        right_y = in->right_y[1];
+    if (!s_pause->paused && !s_local_pause[k].paused)
+        dialog_scroll_local(&s_pl[s_local[k]], right_y);
     PlayerInput pi = in->player[k];
     float sx = pi.move_x, sy = pi.move_y;
     if (s_num_local == 1) {
@@ -13142,6 +15991,7 @@ static void local_input(const InputState *in, int k, PlayerInput *out)
         pi.potion_life |= o->potion_life;
         pi.potion_mana |= o->potion_mana;
         pi.potion_stamina |= o->potion_stamina;
+        pi.swap_skills |= o->swap_skills;
         if (!pi.belt)
             pi.belt = o->belt;
         pi.automap |= o->automap;
@@ -13155,6 +16005,8 @@ static void local_input(const InputState *in, int k, PlayerInput *out)
         pi.nav_left |= o->nav_left;
         pi.nav_right |= o->nav_right;
         pi.chat |= o->chat;
+        pi.loot_cycle |= o->loot_cycle;
+        pi.swap_weapons |= o->swap_weapons;
         for (int b = 0; b < NUM_BUTTONS; b++)
             pi.button[b] |= o->button[b];
         for (int b = 0; b < 4; b++)
@@ -13170,20 +16022,35 @@ static void local_input(const InputState *in, int k, PlayerInput *out)
     }
     pi.move_x = sx;
     pi.move_y = sy;
-    pi.always_run = s_always_run;
+    pi.always_run = s_pl[s_local[k]].always_run;
+    if (s_pl[s_local[k]].skill_switch_toggle)
+        pi.swap_skills = (pi.swap_skills & SKILL_SWITCH_PRESSED) ? SKILL_SET_TOGGLE : SKILL_SET_KEEP;
+    else
+        pi.swap_skills = (pi.swap_skills & SKILL_SWITCH_HELD) ? SKILL_SET_SECONDARY : SKILL_SET_PRIMARY;
     *out = pi;
 }
 
 /* En red: los controles de los de esta máquina para mandar (con la pausa abierta, quietos) */
 int game_local_inputs(const InputState *in, PlayerInput *out)
 {
+    int personal_pause = personal_pause_enabled();
+    if (personal_pause && local_pause_tick(in) == 2)
+        s_local_pause_exit = 1;
     for (int k = 0; k < s_num_local; k++) {
         local_input(in, k, &out[k]);
-        if (s_paused) {
+        if (s_pause->paused || (personal_pause && (s_local_pause_consumed & (1u << k)))) {
             int run = out[k].always_run;
             memset(&out[k], 0, sizeof out[k]);
             out[k].always_run = run;
+            if (!s_pl[s_local[k]].skill_switch_toggle)
+                out[k].swap_skills = SKILL_SET_PRIMARY;
         }
+        if (k == 0 && s_net_host) {
+            out[k].gameplay_command = s_pending_gameplay;
+            s_pending_gameplay = 0;
+        }
+        if (s_local_leave_requested & (1u << k))
+            out[k] = (PlayerInput){ .disconnected = 1 };
     }
     return s_num_local;
 }
@@ -13199,7 +16066,15 @@ void game_set_frame(const PlayerInput *all)
    cada jugador de esta máquina, en orden; llena slots y classes para game_start_slots. */
 void game_net_begin(const NetStart *ns, const int *local_slots, int *slots, int *classes)
 {
+    s_host_gameplay = (GameplaySettings){ speed_percent(ns->gameplay.walk_pct),
+                                         speed_percent(ns->gameplay.run_pct), ns->gameplay.no_stamina != 0,
+                                         ns->gameplay.identification != 0, ns->gameplay.god_mode != 0,
+                                         ns->gameplay.unlimited_mana != 0, ns->gameplay.durability != 0,
+                                         ns->gameplay.scroll_stacks != 0, ns->gameplay.death_penalties & DEATH_ALL,
+                                         ns->gameplay.potion_match_tier != 0 };
     s_net_local = 1;
+    s_net_host = ns->me == 0;
+    s_pending_gameplay = 0;
     s_num_local = 0;
     for (int i = 0; i < MAX_PLAYERS; i++) {
         slots[i] = 0;
@@ -13222,8 +16097,15 @@ void game_net_begin(const NetStart *ns, const int *local_slots, int *slots, int 
                     s_lay_slot[i]++;
                 s_lay_n[i]++;
             }
-        s_lay_n[i] = s_lay_n[i] < 1 ? 1 : s_lay_n[i] > MAX_LOCAL ? MAX_LOCAL : s_lay_n[i];
-        s_lay_slot[i] = s_lay_slot[i] < MAX_LOCAL ? s_lay_slot[i] : MAX_LOCAL - 1;
+        if (s_lay_n[i] > 2) {
+            int second = s_lay_n[i] == 3 ? 1 : 2;
+            if (s_lay_slot[i] >= second) {
+                s_lay_slot[i] -= second;
+                s_lay_n[i] -= second;
+            } else {
+                s_lay_n[i] = second;
+            }
+        }
         if (ns->save_len[i] > 0) {
             s_carry[i] = malloc(ns->save_len[i] + 1);
             if (s_carry[i]) {
@@ -13246,7 +16128,7 @@ void game_net_begin(const NetStart *ns, const int *local_slots, int *slots, int 
     itemstats_reset_rng(ns->seed);
     cube_reset_rng(ns->seed);
     s_net_world = 1;
-    s_paused = 0;
+    s_pause->paused = 0;
 }
 
 /* Después de game_start_slots: las partidas que viajaron ya se leyeron */
@@ -13263,6 +16145,7 @@ void game_net_started(void)
 void game_net_end(void)
 {
     s_net_local = s_net_epoch = 0;
+    items_set_identification(s_identification);
     s_frame = NULL;
     s_lockstep = getenv("D2_LOCKSTEP") != NULL;
     units_set_lockstep(s_lockstep);
@@ -13286,11 +16169,13 @@ char *game_slot_text(int slot, size_t *len)
     *len = 0;
     if (!save_path(slot, path, sizeof path))
         return NULL;
-    FILE *f = fopen(path, "rb");
+    int damaged;
+    FILE *f = open_latest_checkpoint(path, &damaged);
     if (!f)
         return NULL;
     char *buf = NULL;
     size_t cap = 0, n = 0;
+    int ok = 0;
     for (;;) {
         if (n + 4096 > cap) {
             cap = cap ? cap * 2 : 8192;
@@ -13301,66 +16186,301 @@ char *game_slot_text(int slot, size_t *len)
         }
         size_t k = fread(buf + n, 1, cap - n, f);
         n += k;
-        if (k == 0)
+        if (k == 0) {
+            ok = feof(f) && !ferror(f);
             break;
+        }
     }
     fclose(f);
-    *len = n;
+    const char *header_end = ok ? memchr(buf, '\n', n) : NULL;
+    if (!header_end) {
+        free(buf);
+        return NULL;
+    }
+
+    /* A portable character has a plain save header and excludes the account stash journal. */
+    size_t read_at = (size_t)(header_end - buf + 1);
+    static const char header[] = SAVE_MAGIC "\n";
+    size_t write_at = sizeof header - 1;
+    memcpy(buf, header, write_at);
+    while (read_at < n) {
+        char *line = buf + read_at;
+        const char *end = memchr(line, '\n', n - read_at);
+        size_t size = end ? (size_t)(end - line + 1) : n - read_at;
+        if (!(size >= 7 && memcmp(line, "shared_", 7) == 0) &&
+            !(size >= 11 && memcmp(line, "checkpoint ", 11) == 0)) {
+            memmove(buf + write_at, line, size);
+            write_at += size;
+        }
+        read_at += size;
+    }
+    buf[write_at] = '\0';
+    *len = write_at;
     return buf;
+}
+
+char *game_pending_character_text(int slot, size_t *len)
+{
+    *len = 0;
+    if (slot < 1 || slot > SAVE_SLOTS || !s_creation_names[slot - 1][0])
+        return NULL;
+    char *text = malloc(sizeof NEW_CHARACTER_MAGIC + CHARACTER_NAME_MAX);
+    if (!text)
+        return NULL;
+    *len = (size_t)sprintf(text, NEW_CHARACTER_MAGIC "%s", s_creation_names[slot - 1]);
+    return text;
 }
 
 /* La pausa, la Guía del cubo y los controles: 0 = no está abierta (sigue el juego), 1 = la usó este
    tick, 2 = guardar y salir. Sin red el juego se detiene mientras está abierta; en red no (el resto
    sigue jugando: game_local_inputs manda los controles de los de acá quietos) */
+static void gameplay_change(GameplaySettings *settings, int command)
+{
+    int row = abs(command) - 1;
+    int amount = command < 0 ? -10 : 10;
+    switch (row) {
+    case PAUSE_WALK_SPEED: settings->walk_pct = speed_percent(settings->walk_pct + amount); break;
+    case PAUSE_RUN_SPEED: settings->run_pct = speed_percent(settings->run_pct + amount); break;
+    case PAUSE_NO_STAMINA: settings->no_stamina = !settings->no_stamina; break;
+    case PAUSE_IDENTIFICATION:
+        settings->identification = !settings->identification;
+        items_set_identification(settings->identification);
+        for (int i = 0; i < s_num_players; i++)
+            s_pl[i].stats_dirty = 1;
+        break;
+    case PAUSE_DEATH_GOLD: case PAUSE_DEATH_GEAR: case PAUSE_DEATH_XP:
+        settings->death_penalties ^= 1 << (row - PAUSE_DEATH_GOLD);
+        break;
+    case PAUSE_GOD: settings->god_mode = !settings->god_mode; break;
+    case PAUSE_MANA: settings->unlimited_mana = !settings->unlimited_mana; break;
+    case PAUSE_POTION_REFILL: settings->potion_match_tier = !settings->potion_match_tier; break;
+    case PAUSE_SCROLL_STACKS: settings->scroll_stacks = !settings->scroll_stacks; break;
+    case PAUSE_DURABILITY:
+        settings->durability = !settings->durability;
+        for (int i = 0; i < s_num_players; i++)
+            s_pl[i].stats_dirty = 1;
+        break;
+    }
+}
+
+static int personal_mapping_tick(const InputState *in)
+{
+    Player *p = &s_pl[s_local[s_pause->local_slot]];
+    if (s_pause->mapping_wait) {
+        if (in->menu_left || in->escape)
+            s_pause->mapping_wait = 0;
+        else if (in->mapping_button) {
+            input_mapping_exchange(p->controller_map, s_pause->mapping_row, in->mapping_button - 1);
+            s_pause->mapping_wait = 0;
+            save_character(p);
+        }
+        return 1;
+    }
+    if (in->start || in->escape || in->player[0].back)
+        return 0;
+    int move = in->menu_down - in->menu_up, rows = CONTROLS_MAPPING_ROWS + 1;
+    s_pause->mapping_row = (s_pause->mapping_row + move + rows) % rows;
+    if (in->confirm) {
+        if (s_pause->mapping_row == CONTROLS_NINTENDO || s_pause->mapping_row == CONTROLS_XBOX) {
+            p->controller_xbox = s_pause->mapping_row == CONTROLS_XBOX;
+            input_mapping_face_layout(p->controller_map, p->controller_xbox);
+            save_character(p);
+        } else if (s_pause->mapping_row == CONTROLS_MAPPING_ROWS) {
+            p->skill_switch_toggle = !p->skill_switch_toggle;
+            save_character(p);
+        } else if (s_pause->mapping_row == CONTROLS_RESET_MAPPING) {
+            for (int i = 0; i < INPUT_MAPPING_COUNT; i++)
+                p->controller_map[i] = i;
+            input_mapping_face_layout(p->controller_map, p->controller_xbox);
+            save_character(p);
+        } else {
+            s_pause->mapping_wait = 1;
+        }
+    }
+    return 1;
+}
+
 static int pause_tick(const InputState *in)
 {
-    if (s_paused && s_guide_open) {
+    if (s_pause->paused && s_pause->guide_open) {
         guide_tick(in);
         return 1;
     }
-    if (s_paused && s_controls_open) {
-        s_controls_open = controls_tick(in);
+    if (s_pause->paused && s_pause->controls_open) {
+        if (s_pause->controls_open == 3)
+            s_pause->controls_open = controls_tick(in) ? 3 : 0;
+        else if (s_pause->controls_open == 2) {
+            if (!personal_mapping_tick(in))
+                s_pause->controls_open = 1;
+        } else if (in->escape || in->start || in->player[0].back)
+            s_pause->controls_open = 0;
+        else if (in->confirm)
+            s_pause->controls_open = 2;
         return 1;
     }
     int back = in->player[0].back || in->player[1].back;
-    if (in->escape || in->start || (s_paused && back)) {
-        s_paused = !s_paused;
-        s_pause_sel = 0;
-        if (s_paused) { /* las misiones del jugador 1, en la que está haciendo */
-            s_pause_qp = 0;
-            s_pause_qact = 0;
+    if (s_pause->paused && s_pause->loot_open && (in->escape || in->start || back)) {
+        s_pause->pause_sel = s_pause->loot_open == 2 ? PAUSE_LOOT_RULES : PAUSE_LOOT;
+        s_pause->loot_open--;
+        return 1;
+    }
+    if (s_pause->paused && s_pause->gameplay_open && (in->escape || in->start || back)) {
+        s_pause->gameplay_open = 0;
+        s_pause->pause_sel = PAUSE_GAMEPLAY;
+        return 1;
+    }
+    if (s_pause->paused && s_pause->graphics_open && (in->escape || in->start || back)) {
+        s_pause->graphics_open = 0;
+        s_pause->pause_sel = PAUSE_GRAPHICS;
+        return 1;
+    }
+    if (s_pause->paused && s_pause->settings_open && (in->escape || in->start || back)) {
+        if (s_pause->settings_page) {
+            s_pause->pause_sel = s_pause->settings_page;
+            s_pause->settings_page = 0;
+        } else {
+            s_pause->settings_open = 0;
+            s_pause->pause_sel = PAUSE_SETTINGS;
         }
+        return 1;
+    }
+    if (in->escape || in->start || (s_pause->paused && back)) {
+        s_pause->gameplay_open = 0;
+        s_pause->graphics_open = 0;
+        s_pause->settings_open = s_pause->settings_page = 0;
+        s_pause->paused = !s_pause->paused;
+        s_pause->pause_sel = 0;
         audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
         return 1;
     }
-    if (s_paused) {
-        /* Las misiones: LB y RB recorren las del registro, X muestra las del otro jugador */
-        Player *qp = &s_pl[s_local[s_pause_qp < s_num_local ? s_pause_qp : 0]];
-        if (s_pause_qact <= 0) {
-            quest_log_pick(qp, &s_pause_qact, &s_pause_qsel);
-            s_pause_qanim = s_anim_ticks;
+    if (s_pause->paused) {
+        int move = in->menu_down - in->menu_up;
+        if (move) {
+            int rows[PAUSE_COUNT], n = pause_menu_rows(rows), selected = 0;
+            while (selected + 1 < n && rows[selected] != s_pause->pause_sel)
+                selected++;
+            s_pause->pause_sel = rows[(selected + n + move) % n];
         }
-        if (s_anim_ticks - s_pause_qanim > QUEST_FIRE)
-            quest_log_seen(qp);
-        int lb = in->player[0].potion_life || in->player[1].potion_life;
-        int rb = in->player[0].automap || in->player[1].automap;
-        if (lb != rb)
-            quest_log_step(qp, &s_pause_qact, &s_pause_qsel, rb - lb);
-        if (in->menu_delete && s_num_local > 1) {
-            s_pause_qp = !s_pause_qp;
-            s_pause_qact = 0;
-            audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
+        int change = in->menu_right - in->menu_left;
+        if (s_pause->graphics_open) {
+            if (change || in->confirm) {
+                int step = change < 0 ? -1 : 1;
+                switch (s_pause->pause_sel) {
+                case PAUSE_COLOR16: s_color16 = !(s_color16 < 0 ? video_is_565() : s_color16); break;
+                case PAUSE_SCANLINES:
+                    s_scanlines = change ? graphics_limit(s_scanlines + step * 25, 0, 200) : s_scanlines ? 0 : 100;
+                    break;
+                case PAUSE_CURVATURE:
+                    s_curvature = change ? graphics_limit(s_curvature + step * 25, 0, 200) : s_curvature ? 0 : 100;
+                    break;
+                case PAUSE_CRT_FILL: s_crt_fill = !s_crt_fill; break;
+                case PAUSE_BRIGHTNESS:
+                    s_brightness = change ? graphics_limit(s_brightness + step * 5, 0, 200) : 100;
+                    break;
+                case PAUSE_COLOR_FILTER: s_color_filter = (s_color_filter + 3 + step) % 3; break;
+                case PAUSE_GRAPHICS_RESET:
+                    if (!in->confirm)
+                        return 1;
+                    s_scanlines = s_curvature = s_color_filter = 0;
+                    s_brightness = 100;
+                    s_crt_fill = 1;
+                    break;
+                }
+                apply_graphics();
+                save_options();
+                audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
+            }
             return 1;
         }
-        if (in->menu_up)
-            s_pause_sel = (s_pause_sel + PAUSE_COUNT - 1) % PAUSE_COUNT;
-        if (in->menu_down)
-            s_pause_sel = (s_pause_sel + 1) % PAUSE_COUNT;
-        int change = in->menu_right - in->menu_left;
-        if (change && (s_pause_sel == PAUSE_SFX || s_pause_sel == PAUSE_MUSIC)) {
+        if (s_pause->loot_open && (change || in->confirm)) {
+            Player *player = &s_pl[s_local[s_pause->local_slot]];
+            LootProfile *profile = loot_for(player);
+            int step = change < 0 ? -1 : 1;
+            if (s_pause->pause_sel >= PAUSE_AUTO_GOLD && s_pause->pause_sel <= PAUSE_AUTO_QUEST && !s_net_local) {
+                profile->autopick ^= 1 << (s_pause->pause_sel - PAUSE_AUTO_GOLD);
+            } else if (s_pause->pause_sel >= PAUSE_SHOW_NORMAL && s_pause->pause_sel <= PAUSE_SHOW_UNIQUE) {
+                profile->hidden ^= 1 << (s_pause->pause_sel - PAUSE_SHOW_NORMAL);
+            } else if (s_pause->pause_sel == PAUSE_SHOW_SOCKETED) {
+                profile->show_socketed = !profile->show_socketed;
+            } else if (s_pause->pause_sel == PAUSE_LOOT_PROFILE) {
+                loot_profile_load(player, (profile->active + LOOT_PROFILES + step) % LOOT_PROFILES);
+                loot_profile_save(player, 1);
+                return 1;
+            } else if (s_pause->pause_sel == PAUSE_LOOT_ENABLED) {
+                profile->enabled = !profile->enabled;
+            } else if (s_pause->pause_sel == PAUSE_LOOT_TEXT && change) {
+                profile->text_size = speed_percent(profile->text_size + change * 50);
+            } else if (s_pause->pause_sel == PAUSE_COMBAT_LOOT) {
+                profile->combat = !profile->combat;
+            } else if (s_pause->pause_sel == PAUSE_LOOT_RULES) {
+                s_pause->loot_open = 2;
+                s_pause->loot_rule_row = 0;
+                s_pause->pause_sel = PAUSE_RULE_NUMBER;
+                return 1;
+            } else if (s_pause->pause_sel == PAUSE_LOOT_RELOAD) {
+                loot_profile_load(player, profile->active);
+                return 1;
+            } else if (s_pause->pause_sel == PAUSE_RULE_NUMBER) {
+                s_pause->loot_rule_row = (s_pause->loot_rule_row + LOOT_RULES + step) % LOOT_RULES;
+                return 1;
+            } else if (s_pause->loot_open == 2) {
+                LootRule *r = &profile->rules[s_pause->loot_rule_row];
+                int *field = NULL, count = 0;
+                switch (s_pause->pause_sel) {
+                case PAUSE_RULE_ACTION: field = &r->action; count = LOOT_CHOICES(k_loot_modes); break;
+                case PAUSE_RULE_CATEGORY: field = &r->category; count = LOOT_CHOICES(k_loot_categories); break;
+                case PAUSE_RULE_RARITY: field = &r->rarity; count = LOOT_CHOICES(k_loot_rarities); break;
+                case PAUSE_RULE_TIER: field = &r->tier; count = LOOT_CHOICES(k_loot_tiers); break;
+                case PAUSE_RULE_SOCKETS: field = &r->sockets; count = LOOT_CHOICES(k_loot_sockets); break;
+                case PAUSE_RULE_STACK: field = &r->stack; count = LOOT_CHOICES(k_loot_stacks); break;
+                }
+                if (!field)
+                    return 1;
+                *field = (*field + count + step) % count;
+            } else {
+                return 1;
+            }
+            loot_profile_save(player, 0);
+            return 1;
+        }
+
+        if (s_pause->gameplay_open) {
+            if (s_pause->pause_sel == PAUSE_RUN) {
+                if (change || in->confirm) {
+                    Player *p = &s_pl[s_local[s_pause->local_slot]];
+                    p->always_run = !p->always_run;
+                    save_character(p);
+                }
+                return 1;
+            }
+            int speed = s_pause->pause_sel == PAUSE_WALK_SPEED || s_pause->pause_sel == PAUSE_RUN_SPEED;
+            if (change || (!speed && in->confirm)) {
+                int command = (s_pause->pause_sel + 1) * (change < 0 ? -1 : 1);
+                if (s_net_local) {
+                    if (s_net_host)
+                        s_pending_gameplay = command;
+                } else {
+                    GameplaySettings settings = game_local_gameplay_settings();
+                    gameplay_change(&settings, command);
+                    s_walk_pct = settings.walk_pct;
+                    s_run_pct = settings.run_pct;
+                    s_no_stamina = settings.no_stamina;
+                    s_identification = settings.identification;
+                    s_test_god = settings.god_mode;
+                    s_unlimited_mana = settings.unlimited_mana;
+                    s_item_durability = settings.durability;
+                    s_scroll_stacks = settings.scroll_stacks;
+                    s_death_penalties = settings.death_penalties;
+                    s_potion_match_tier = settings.potion_match_tier;
+                    save_options();
+                }
+            }
+            return 1;
+        }
+        if (change && (s_pause->pause_sel == PAUSE_SFX || s_pause->pause_sel == PAUSE_MUSIC)) {
             int sfx, music;
             audio_get_volume(&sfx, &music);
-            if (s_pause_sel == PAUSE_SFX)
+            if (s_pause->pause_sel == PAUSE_SFX)
                 sfx += change;
             else
                 music += change;
@@ -13368,47 +16488,103 @@ static int pause_tick(const InputState *in)
             audio_play_name("cursor_pass", AUDIO_NOPOS, AUDIO_NOPOS); /* para oír cómo quedó */
             save_options();
         }
-        if (s_pause_sel == PAUSE_POS && (change || in->confirm)) {
+        if (change && s_pause->pause_sel == PAUSE_VOICE) {
+            s_voice_option = graphics_limit(audio_get_voice_volume() + change, 0, 10);
+            audio_set_voice_volume(s_voice_option);
+            save_options();
+        }
+        if (s_pause->pause_sel == PAUSE_SUBTITLES && (change || in->confirm)) {
+            s_subtitles = !s_subtitles;
+            for (int i = 0; i < s_num_players; i++)
+                s_pl[i].subtitle_ticks = 0;
+            save_options();
+            return 1;
+        }
+        if (s_pause->pause_sel == PAUSE_POS && (change || in->confirm)) {
             s_show_pos = !s_show_pos;
             audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
             save_options();
             return 1;
         }
-        if (s_pause_sel == PAUSE_PERF && (change || in->confirm)) {
+        if (s_pause->pause_sel == PAUSE_PERF && (change || in->confirm)) {
             s_show_perf = !s_show_perf;
             audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
             save_options();
             return 1;
         }
-        if (s_pause_sel == PAUSE_COLOR16 && (change || in->confirm)) {
-            s_color16 = !(s_color16 < 0 ? video_is_565() : s_color16);
-            audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
+        if (change && s_pause->pause_sel == PAUSE_TOOLTIP_SIZE) {
+            s_tooltip_size = speed_percent(s_tooltip_size + change * 50);
             save_options();
             return 1;
         }
-        if (s_pause_sel == PAUSE_RUN && (change || in->confirm)) {
-            s_always_run = !s_always_run;
-            audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
+        if (change && s_pause->pause_sel == PAUSE_MAP_SIZE) {
+            s_map_size = speed_percent(s_map_size + change * 25);
+            save_options();
+            return 1;
+        }
+        if ((change || in->confirm) && s_pause->pause_sel == PAUSE_MAP_PALETTE) {
+            s_map_palette = !s_map_palette;
             save_options();
             return 1;
         }
         if (in->confirm) {
             audio_play_name("cursor_button_click", AUDIO_NOPOS, AUDIO_NOPOS);
-            if (s_pause_sel == PAUSE_RESUME) {
-                s_paused = 0;
-            } else if (s_pause_sel == PAUSE_CONTROLS) {
-                s_controls_open = 1;
-                controls_open();
-            } else if (s_pause_sel == PAUSE_GUIDE) {
-                s_guide_open = 1;
-                s_guide_sel = s_guide_top = 0;
-            } else if (s_pause_sel == PAUSE_QUIT) {
+            if (s_pause->pause_sel == PAUSE_RESUME) {
+                s_pause->paused = 0;
+            } else if (s_pause->pause_sel == PAUSE_SETTINGS) {
+                s_pause->settings_open = 1;
+                s_pause->pause_sel = personal_pause_guest() ? PAUSE_LOOT : PAUSE_GRAPHICS;
+            } else if (s_pause->pause_sel == PAUSE_SOUND || s_pause->pause_sel == PAUSE_INTERFACE) {
+                s_pause->settings_page = s_pause->pause_sel;
+                s_pause->pause_sel = s_pause->settings_page == PAUSE_SOUND ? PAUSE_SFX : PAUSE_TOOLTIP_SIZE;
+            } else if (s_pause->pause_sel == PAUSE_SCREENSHOT) {
+                s_screenshot_status = SCREENSHOT_PENDING;
+            } else if (s_pause->pause_sel == PAUSE_RECORD) {
+                if (video_record_status() == RECORD_ACTIVE)
+                    video_record_stop();
+                else if (video_record_start())
+                    s_pause->paused = 0;
+            } else if (s_pause->pause_sel == PAUSE_LOOT) {
+                s_pause->loot_open = 1;
+                s_pause->pause_sel = PAUSE_LOOT_PROFILE;
+            } else if (s_pause->pause_sel == PAUSE_GAMEPLAY) {
+                s_pause->gameplay_open = 1;
+                s_pause->pause_sel = PAUSE_RUN;
+            } else if (s_pause->pause_sel == PAUSE_GRAPHICS) {
+                s_pause->graphics_open = 1;
+                s_pause->pause_sel = PAUSE_SCANLINES;
+            } else if (s_pause->pause_sel == PAUSE_CONTROLS) {
+                s_pause->settings_page = PAUSE_CONTROLS;
+                s_pause->pause_sel = PAUSE_BUTTON_MAPPING;
+            } else if (s_pause->pause_sel == PAUSE_BUTTON_MAPPING) {
+                s_pause->controls_open = 1;
+                s_pause->mapping_row = s_pause->mapping_wait = 0;
+            } else if (s_pause->pause_sel == PAUSE_GUIDE) {
+                s_pause->guide_open = 1;
+                s_pause->guide_sel = s_pause->guide_top = 0;
+            } else if (s_pause->pause_sel == PAUSE_QUIT) {
+                if (s_net_local && s_pause != &s_main_pause && s_local[s_pause->local_slot] != 0) {
+                    Player *p = &s_pl[s_local[s_pause->local_slot]];
+                    if (p->held.type) {
+                        show_message(p, "Put the held item away before leaving");
+                        s_pause->paused = 0;
+                        return 1;
+                    }
+                    if (!write_checkpoint(p, 0)) {
+                        show_message(p, "Could not save your character");
+                        s_pause->paused = 0;
+                        return 1;
+                    }
+                    s_local_leave_requested |= 1u << s_pause->local_slot;
+                    s_pause->paused = 0;
+                    return 1;
+                }
                 if (eco_pause_quit()) { /* TERMINAR EL ECO: el cofre y el portal */
-                    s_paused = 0;
+                    s_pause->paused = 0;
                     return 1;
                 }
                 game_save();
-                s_paused = 0;
+                s_pause->paused = 0;
                 return 2;
             }
         }
@@ -13417,11 +16593,35 @@ static int pause_tick(const InputState *in)
     return 0;
 }
 
+static int local_pause_tick(const InputState *in)
+{
+    s_local_pause_consumed = 0;
+    for (int k = 0; k < s_num_local; k++) {
+        if (s_pl[s_local[k]].net_departed || (s_local_leave_requested & (1u << k)))
+            continue;
+        const PlayerInput *p = &in->player[k];
+        int open = (in->local_pause_requests & (1u << k)) != 0 || (k == 0 && in->escape);
+        if (!open && !s_local_pause[k].paused)
+            continue;
+        s_local_pause_consumed |= 1u << k;
+        InputState scoped = { .start = open, .menu_up = p->nav_up, .menu_down = p->nav_down,
+                              .menu_left = p->nav_left, .menu_right = p->nav_right,
+                              .confirm = p->action, .mapping_button = in->player_mapping_button[k] };
+        scoped.player[0].back = p->back;
+        s_pause = &s_local_pause[k];
+        int result = pause_tick(&scoped);
+        s_pause = &s_main_pause;
+        if (result == 2)
+            return result;
+    }
+    return 0;
+}
+
 int game_tick(const InputState *in)
 {
     if (s_eco_exit) { /* el portal del final del Eco: guardar y al menú */
         s_eco_exit = 0;
-        s_paused = 0;
+        s_pause->paused = 0;
         game_save();
         return GAME_EXIT;
     }
@@ -13440,11 +16640,48 @@ int game_tick(const InputState *in)
                 s_pl[i].tombs_q = q[5];
             }
     }
-    int ui = pause_tick(in);
+    int personal_pause = personal_pause_enabled();
+    int ui = personal_pause ? (s_net_local ? (s_local_pause_exit ? 2 : 0) : local_pause_tick(in)) : pause_tick(in);
     if (ui == 2)
         return GAME_EXIT;
     if (ui == 1 && !s_frame)
         return GAME_CONTINUE;
+    if (s_net_local && s_frame) {
+        int active = 0;
+        for (int i = 0; i < s_num_players; i++) {
+            Player *p = &s_pl[i];
+            if (s_frame[i].disconnected && !p->net_departed) {
+                save_character(p);
+                p->net_departed = 1;
+                printf("red: J%d salió en el tick %u\n", i + 1, s_ticks);
+                p->state = PS_DEAD;
+                p->moving = 0;
+                p->held_mask = p->repeat_mask = 0;
+                p->decoy_ticks = 0;
+                tp_close(i);
+                if (units_merc_alive(p->merc_unit))
+                    units_remove(p->merc_unit);
+                for (int u = 0; u < units_count(); u++)
+                    if (units_ally_owner(u) == i)
+                        units_remove(u);
+                p->merc_unit = -1;
+            }
+            active += !p->net_departed;
+        }
+        units_set_player_count(active);
+        int local_active = 0;
+        for (int k = 0; k < s_num_local; k++)
+            local_active += !s_pl[s_local[k]].net_departed;
+        if (!local_active)
+            return GAME_EXIT;
+        int command = s_frame[0].gameplay_command;
+        if ((command >= PAUSE_WALK_SPEED + 1 && command <= PAUSE_SCROLL_STACKS + 1) ||
+            (command <= -(PAUSE_WALK_SPEED + 1) && command >= -(PAUSE_SCROLL_STACKS + 1)))
+            gameplay_change(&s_host_gameplay, command);
+    }
+    if (active_gameplay().unlimited_mana)
+        for (int i = 0; i < s_num_players; i++)
+            s_pl[i].mana = s_pl[i].mana_max;
     s_prof_t[0] = SDL_GetPerformanceCounter();
     if (s_ticks % 4 == 0)
         for (int i = 0; i < s_num_players; i++)
@@ -13468,6 +16705,8 @@ int game_tick(const InputState *in)
     zones_tick();
     prof_mark(PROF_ZONES);
     for (int i = 0; i < s_num_players; i++) {
+        if (s_pl[i].net_departed)
+            continue;
         PlayerInput pi;
         if (s_frame) /* en red: los de la partida */
             pi = s_frame[i];
@@ -13476,6 +16715,12 @@ int game_tick(const InputState *in)
         else { /* (las pruebas con más jugadores: los bots) */
             pi = in->player[i];
             pi.always_run = s_always_run;
+        }
+        if (personal_pause && !s_net_local && (s_local_pause_consumed & (1u << i))) {
+            int always_run = pi.always_run;
+            pi = (PlayerInput){ .always_run = always_run };
+            if (!s_pl[i].skill_switch_toggle)
+                pi.swap_skills = SKILL_SET_PRIMARY;
         }
         player_tick(&s_pl[i], pi.move_x, pi.move_y, pi.sprint, &pi);
     }
@@ -13504,6 +16749,7 @@ int game_tick(const InputState *in)
         targets[i].poison_total = targets[i].poison_ticks = 0;
         targets[i].attacker = -1;
         targets[i].block = player_block_chance(p);
+        targets[i].chilled = p->chill_ticks > 0;
         targets[i].life_pct = p->hp_max > 0 ? p->hp * 100 / p->hp_max : 100;
         targets[i].still = p->state == PS_NORMAL && !p->moving;
         targets[i].more_mana = p->mana_max >= p->hp_max;
@@ -13588,7 +16834,19 @@ int game_tick(const InputState *in)
                 overlays_add(l->front, OV_AT_UNIT, ids[k], dx, dy, AURA_SHOW);
         }
     }
+    GameplaySettings gameplay = active_gameplay();
+    units_set_movement_percent(gameplay.walk_pct, gameplay.run_pct);
+    items_set_no_stamina_drops(gameplay.no_stamina);
     units_tick(&s_map, targets, num_targets);
+    for (int k = 0; k < s_num_players; k++) {
+        int attacked = targets[k].attacked || targets[k].damage || targets[k].blocked;
+        if (attacked)
+            s_pl[k].ground_labels_resume = s_ticks + 3 * TICK_RATE;
+        int engaged = units_player_engaged(k);
+        if (s_ticks >= s_pl[k].ground_labels_resume || !engaged)
+            s_pl[k].ground_labels_resume = 0;
+        tick_belt_refills(&s_pl[k], attacked || engaged);
+    }
     for (int k = s_num_players; k < num_targets; k++) {
         Player *o = &s_pl[merc_of[k]];
         int dmg = targets[k].damage, attacker = targets[k].attacker;
@@ -13648,6 +16906,8 @@ int game_tick(const InputState *in)
     items_ground_tick();
     for (int i = 0; i < s_num_players; i++) {
         Player *p = &s_pl[i];
+        if (p->net_departed)
+            continue;
         const UnitTarget *t = &targets[i];
         if (t->blocked > 0) /* paró algún golpe con el escudo */
             player_blocked_hit(p, 0);
@@ -13660,17 +16920,19 @@ int game_tick(const InputState *in)
                 war_struck(p, t->attacker); /* el Resguardo psíquico aturde */
         }
         /* Lo que hacen los modificadores de los jefes y el golpe de Andariel */
-        if (t->curse_ticks > p->amp_ticks)
-            p->amp_ticks = t->curse_ticks;
+        int amp_len = fade_duration(p, t->curse_ticks);
+        if (amp_len > p->amp_ticks)
+            p->amp_ticks = amp_len;
         /* El Acto 4: el toque frío de Diablo y las maldiciones de los Caballeros del Olvido (una a la vez) */
         if (t->freeze_ticks > p->frozen_ticks && p->state < PS_DYING)
             p->frozen_ticks = p->thaw_ticks > 0 ? t->freeze_ticks / 2 : t->freeze_ticks;
-        if (t->curse_len > 0 && p->state < PS_DYING) {
+        int curse_len = fade_duration(p, t->curse_len);
+        if (curse_len > 0 && p->state < PS_DYING) {
             if (t->curse == A4C_AMPLIFY) {
-                p->amp_ticks = t->curse_len > p->amp_ticks ? t->curse_len : p->amp_ticks;
+                p->amp_ticks = curse_len > p->amp_ticks ? curse_len : p->amp_ticks;
             } else {
                 p->curse = t->curse;
-                p->curse_ticks = t->curse_len;
+                p->curse_ticks = curse_len;
                 p->curse_lvl = t->curse_lvl;
             }
         }
@@ -13729,11 +16991,18 @@ int game_tick(const InputState *in)
         float rx, ry;
         units_position(raven, 1.0f, &rx, &ry);
         bossfx_start(BFX_RAVEN, rx, ry);
-        s_quest_ticks = 5 * TICK_RATE;
-        snprintf(s_quest_banner, sizeof s_quest_banner, tr("%s: ¡misión cumplida!"), str_get("qstsa1q2"));
-        audio_play_name("cursor_questdone", AUDIO_NOPOS, AUDIO_NOPOS);
-        audio_music_event("music_quest_bloodraven");
+        int new_local = 0;
+        for (int k = 0; k < s_num_local; k++)
+            new_local |= !s_pl[s_local[k]].raven_done;
+        if (new_local) {
+            s_quest_ticks = 5 * TICK_RATE;
+            snprintf(s_quest_banner, sizeof s_quest_banner, tr("%s: ¡misión cumplida!"), str_get("qstsa1q2"));
+            audio_play_name("cursor_questdone", AUDIO_NOPOS, AUDIO_NOPOS);
+            audio_music_event("music_quest_bloodraven");
+        }
         for (int k = 0; k < s_num_players; k++) {
+            if (s_pl[k].raven_done)
+                continue;
             s_pl[k].raven_done = 1;
             player_say(&s_pl[k], "act1_complete_burial");
             save_character(&s_pl[k]);
@@ -13769,11 +17038,18 @@ int game_tick(const InputState *in)
             s_den_cleared = 1;
             s_den_light = 1; /* la cueva se ilumina */
             bossfx_den(i);   /* con los haces de luz */
-            s_quest_ticks = 5 * TICK_RATE;
-            snprintf(s_quest_banner, sizeof s_quest_banner, tr("¡%s purificada!"), str_get("Den of Evil"));
-            audio_play_name("cursor_questdone", AUDIO_NOPOS, AUDIO_NOPOS);
-            audio_music_event("music_quest_den");
+            int new_local = 0;
+            for (int k = 0; k < s_num_local; k++)
+                new_local |= !s_pl[s_local[k]].den_done;
+            if (new_local) {
+                s_quest_ticks = 5 * TICK_RATE;
+                snprintf(s_quest_banner, sizeof s_quest_banner, tr("¡%s purificada!"), str_get("Den of Evil"));
+                audio_play_name("cursor_questdone", AUDIO_NOPOS, AUDIO_NOPOS);
+                audio_music_event("music_quest_den");
+            }
             for (int k = 0; k < s_num_players; k++) {
+                if (s_pl[k].den_done)
+                    continue;
                 s_pl[k].den_done = 1;
                 player_say(&s_pl[k], "act1_complete_den");
                 save_character(&s_pl[k]);
@@ -13824,7 +17100,8 @@ int game_tick(const InputState *in)
         printf("HASH t%u %016llx (%d unidades, rng %08x)\n", s_ticks, (unsigned long long)game_state_hash(), units_count(), s_rng);
     s_ticks++;
     if (s_ticks % (AUTOSAVE_SECONDS * TICK_RATE) == 0)
-        game_save();
+        for (int i = 0; i < s_num_local; i++)
+            write_checkpoint(&s_pl[s_local[i]], 1);
     prof_mark(PROF_REST);
     prof_report();
     return GAME_CONTINUE;
@@ -13898,8 +17175,10 @@ static void draw_npc_news(float cam_x, float cam_y)
 #define AUTOMAP_REVEAL 6           /* baldosas que se descubren alrededor de cada jugador */
 #define AUTOMAP_RANGE  22          /* baldosas que se dibujan alrededor del centro */
 #define AUTOMAP_SEEN   (1u << 31)  /* la baldosa ya se vio (los otros bits: los bordes) */
+#define AUTOMAP_ROOF   (1u << 30)
 static uint32_t *s_automap;
 static int       s_automap_w, s_automap_h;
+static int has_roof(const Map *m, int tx, int ty);
 
 static void automap_reset(void)
 {
@@ -13909,19 +17188,37 @@ static void automap_reset(void)
     s_automap = calloc((size_t)s_automap_w * (size_t)s_automap_h, sizeof *s_automap);
 }
 
+static int automap_tile_in_level(const Level *level, int tx, int ty)
+{
+    return !level || (tx >= level->x0 && tx < level->x1 && ty >= level->y0 && ty < level->y1);
+}
+
+static const Level *automap_floor(const Player *p)
+{
+    const Level *level = world_level_at(p->x, p->y);
+    return level && level->dark && !level->town ? level : NULL;
+}
+
 static void automap_reveal(const Player *p)
 {
     if (!s_automap)
         return;
+    const Level *floor = automap_floor(p);
     int ptx = (int)(p->x / TILE_SUB), pty = (int)(p->y / TILE_SUB);
     for (int ty = pty - AUTOMAP_REVEAL; ty <= pty + AUTOMAP_REVEAL; ty++)
         for (int tx = ptx - AUTOMAP_REVEAL; tx <= ptx + AUTOMAP_REVEAL; tx++) {
-            if (tx < 0 || ty < 0 || tx >= s_automap_w || ty >= s_automap_h)
+            if (tx < 0 || ty < 0 || tx >= s_automap_w || ty >= s_automap_h ||
+                !automap_tile_in_level(floor, tx, ty))
                 continue;
             uint32_t *cell = &s_automap[ty * s_automap_w + tx];
-            if (*cell & AUTOMAP_SEEN || !map_chunk(&s_map, tx, ty))
-                continue; /* ya vista, o su zona no está armada */
+            if (*cell & AUTOMAP_SEEN || !world_zone_loaded(map_zone_of(&s_map, tx, ty)))
+                continue; /* Wait for collision before caching the wall outline. */
             uint32_t mask = AUTOMAP_SEEN;
+            if (has_roof(&s_map, tx, ty)) {
+                const Level *level = world_level_at((tx + 0.5f) * TILE_SUB, (ty + 0.5f) * TILE_SUB);
+                if (level && level->town)
+                    mask |= AUTOMAP_ROOF;
+            }
             for (int k = 0; k < TILE_SUB * TILE_SUB; k++) {
                 int sx = tx * TILE_SUB + k % TILE_SUB, sy = ty * TILE_SUB + k / TILE_SUB;
                 if (map_blocked(&s_map, sx, sy) &&
@@ -13933,80 +17230,397 @@ static void automap_reveal(const Player *p)
         }
 }
 
-/* Un punto del automapa: de subtiles a la pantalla (un octavo de la vista) */
-static void automap_point(float wx, float wy, float cx, float cy, int ox, int oy, int *x, int *y)
+typedef struct {
+    float cx, cy, scale;
+    int ox, oy, half_w, half_h;
+    const Level *floor;
+} AutomapView;
+
+/* Un punto del automapa: de subtiles a la pantalla */
+static int automap_point(const AutomapView *view, float wx, float wy, int *x, int *y)
 {
-    *x = ox + (int)lroundf(((wx - cx) - (wy - cy)) * 2.0f);
-    *y = oy + (int)lroundf((wx - cx) + (wy - cy));
+    if (!automap_tile_in_level(view->floor, (int)floorf(wx / TILE_SUB), (int)floorf(wy / TILE_SUB)))
+        return 0;
+    float dx = wx - view->cx, dy = wy - view->cy;
+    *x = view->ox + (int)lroundf((dx - dy) * 2.0f * view->scale);
+    *y = view->oy + (int)lroundf((dx + dy) * view->scale);
+    return abs(*x - view->ox) < view->half_w - 2 && abs(*y - view->oy) < view->half_h - 2;
 }
 
-static void automap_mark(float wx, float wy, float cx, float cy, int ox, int oy, int size, uint8_t color)
+static int automap_seen(float wx, float wy)
+{
+    int tx = (int)floorf(wx / TILE_SUB), ty = (int)floorf(wy / TILE_SUB);
+    return tx >= 0 && ty >= 0 && tx < s_automap_w && ty < s_automap_h &&
+           (s_automap[ty * s_automap_w + tx] & AUTOMAP_SEEN);
+}
+
+static int automap_wall_at(int x, int y)
+{
+    if (x < 0 || y < 0 || x >= s_automap_w * TILE_SUB || y >= s_automap_h * TILE_SUB)
+        return 0;
+    uint32_t mask = s_automap[(y / TILE_SUB) * s_automap_w + x / TILE_SUB];
+    return (mask & AUTOMAP_SEEN) && (mask & (1u << ((y % TILE_SUB) * TILE_SUB + x % TILE_SUB)));
+}
+
+static void automap_building_outline(const AutomapView *view, int tx, int ty)
+{
+    static const int edges[][6] = {
+        { -1, 0, 0, 0, 0, 1 }, { 1, 0, 1, 0, 1, 1 },
+        { 0, -1, 0, 0, 1, 0 }, { 0, 1, 0, 1, 1, 1 },
+    };
+    for (unsigned i = 0; i < sizeof edges / sizeof edges[0]; i++) {
+        const int *edge = edges[i];
+        int nx = tx + edge[0], ny = ty + edge[1];
+        if (nx >= 0 && ny >= 0 && nx < s_automap_w && ny < s_automap_h &&
+            (s_automap[ny * s_automap_w + nx] & (AUTOMAP_SEEN | AUTOMAP_ROOF)) != AUTOMAP_SEEN)
+            continue;
+        int x0, y0, x1, y1;
+        if (automap_point(view, (tx + edge[2]) * TILE_SUB, (ty + edge[3]) * TILE_SUB, &x0, &y0) &&
+            automap_point(view, (tx + edge[4]) * TILE_SUB, (ty + edge[5]) * TILE_SUB, &x1, &y1))
+            fb_line(x0, y0, x1, y1, COL(R_STONE, 13));
+    }
+}
+
+typedef struct { int x, y, w, h; } AutomapLabel;
+
+static int automap_npc_name(int x, int y, const char *name, const AutomapLabel *labels, int count,
+                            AutomapLabel *placed)
+{
+    const int scale = 2, w = font_width(name, scale) + 6, h = font_height(scale) + 2;
+    if (!name[0] || w > SCREEN_W - 8)
+        return 0;
+    int left = x - w / 2;
+    if (left < 4)
+        left = 4;
+    if (left + w > SCREEN_W - 4)
+        left = SCREEN_W - 4 - w;
+    for (int attempt = 0; attempt < 4; attempt++) {
+        int top = (attempt & 1) ? y + 5 + (attempt / 2) * h : y - 11 - (1 + attempt / 2) * h;
+        if (top < 40 || top + h >= PANEL_TOP)
+            continue;
+        int overlaps = 0;
+        for (int i = 0; i < count; i++)
+            if (left < labels[i].x + labels[i].w && left + w > labels[i].x &&
+                top < labels[i].y + labels[i].h && top + h > labels[i].y)
+                overlaps = 1;
+        if (overlaps)
+            continue;
+        fb_blend_rect(left, top, w, h, COL(R_GRAY, 0), BLEND_50);
+        font_draw_centered(left + w / 2, top + 1, name, scale, COL(R_GOLD, 15));
+        *placed = (AutomapLabel){ left, top, w, h };
+        return 1;
+    }
+    return 0;
+}
+
+static void automap_mark(const AutomapView *view, float wx, float wy, int size, uint8_t color)
 {
     int x, y;
-    automap_point(wx, wy, cx, cy, ox, oy, &x, &y);
-    fb_fill_rect(x - size / 2, y - size / 2, size, size, color);
+    if (automap_point(view, wx, wy, &x, &y))
+        fb_fill_rect(x - size / 2, y - size / 2, size, size, color);
+}
+
+static void draw_symbol(int x, int y, const uint8_t rows[5], uint8_t color, int scale)
+{
+    for (int row = 0; row < 5; row++)
+        for (int col = 0; col < 5; col++)
+            if (rows[row] & (16 >> col))
+                fb_fill_rect(x + col * scale, y + row * scale, scale, scale, color);
+}
+
+static void automap_shrine_mark(const AutomapView *view, float wx, float wy)
+{
+    int x, y;
+    if (!automap_seen(wx, wy) || !automap_point(view, wx, wy, &x, &y))
+        return;
+    static const uint8_t shrine[] = { 14, 17, 17, 14, 4 }; /* ring on a stand */
+    fb_fill_rect(x - 3, y - 6, 7, 7, COL(R_GRAY, 0));
+    draw_symbol(x - 2, y - 5, shrine, COL(R_GOLD, 15), 1);
+}
+
+static void automap_service_mark(const AutomapView *view, int unit, int operation)
+{
+    static const uint8_t well[] = { 17, 31, 0, 14, 0 };
+    static const uint8_t stash[] = { 14, 17, 31, 21, 31 };
+    float wx, wy;
+    int x, y;
+    units_position(unit, 1.0f, &wx, &wy);
+    if (!automap_seen(wx, wy) || !automap_point(view, wx, wy, &x, &y))
+        return;
+    fb_fill_rect(x - 3, y - 3, 7, 7, COL(R_GRAY, 0));
+    draw_symbol(x - 2, y - 2, operation == OP_WELL ? well : stash,
+                operation == OP_WELL ? COL(R_BLUE, 15) : COL(R_GOLD, 15), 1);
+}
+
+static void automap_door_mark(const AutomapView *view, int unit, const ObjRow *door)
+{
+    float wx, wy;
+    int x, y;
+    units_position(unit, 1.0f, &wx, &wy);
+    if (!automap_seen(wx, wy) || !automap_point(view, wx, wy, &x, &y))
+        return;
+    int slope = (door->sx > door->sy || (door->sx == door->sy && door->orient != 2)) ? 1 : -1;
+    uint8_t yellow = COL(R_GOLD, 15);
+    fb_line(x - 2, y - slope, x + 2, y + slope, yellow);
+    fb_line(x - 2, y - slope + 1, x + 2, y + slope + 1, yellow);
+}
+
+static int automap_dungeon_transition(const Warp *warp)
+{
+    if (warp->portal)
+        return 0;
+    for (int i = 0; i < world_level_count(); i++) {
+        const Level *level = world_level(i);
+        if (level->dark && (level->zone == warp->from || level->zone == warp->to))
+            return 1;
+    }
+    return 0;
+}
+
+static void automap_stair_mark(const AutomapView *view, float wx, float wy, int corner)
+{
+    int x, y;
+    if (!automap_point(view, wx, wy, &x, &y))
+        return;
+    int w = corner ? 5 : 8, h = corner ? 3 : 5;
+    if (abs(x - view->ox) + w >= view->half_w || abs(y - view->oy) + h >= view->half_h)
+        return;
+    uint8_t outline = COL(R_GOLD, 15), step = COL(R_GRAY, 15);
+    fb_line(x - w, y, x, y - h, outline);
+    fb_line(x, y - h, x + w, y, outline);
+    fb_line(x + w, y, x, y + h, outline);
+    fb_line(x, y + h, x - w, y, outline);
+    for (int offset = -1; offset <= 1; offset++)
+        fb_line(x - w / 2 + offset * 2, y + offset, x + w / 2 + offset * 2, y + offset - 2, step);
+}
+
+static void automap_enemy_mark(const AutomapView *view, float wx, float wy, int corner, AutomapRank rank)
+{
+    int x, y;
+    if (!automap_point(view, wx, wy, &x, &y))
+        return;
+    if (rank == AUTOMAP_BOSS) {
+        static const uint8_t crown[] = { 21, 21, 31, 31, 14 };
+        uint8_t c = s_map_palette ? COL(R_BLUE, 15) : g_text_shift[11][COL(R_GRAY, 15)];
+        fb_fill_rect(x - 3, y - 3, 7, 7, COL(R_GRAY, 0));
+        draw_symbol(x - 2, y - 2, crown, c, 1);
+    } else if (rank == AUTOMAP_CHAMPION) {
+        uint8_t c = s_map_palette ? COL(R_STONE, 15) : g_text_shift[8][COL(R_GRAY, 15)];
+        int r = corner ? 1 : 2;
+        fb_fill_rect(x - r, y, 2 * r + 1, 1, c);
+        fb_fill_rect(x, y - r, 1, 2 * r + 1, c);
+    } else if (rank == AUTOMAP_UNIQUE) {
+        uint8_t c = s_map_palette ? COL(R_CLOTH, 15) : COL(R_GRASS, 15);
+        for (int dy = -2; dy <= 2; dy++) {
+            int r = 2 - abs(dy);
+            fb_fill_rect(x - r, y + dy, 2 * r + 1, 1, c);
+        }
+    } else {
+        int size = corner ? 1 : 2;
+        fb_fill_rect(x - size / 2, y - size / 2, size, size, COL(R_RED, 15));
+    }
 }
 
 /* El automapa centrado en (cx, cy) del mundo, con ese punto en (ox, oy) de la pantalla */
-static void draw_automap(float cx, float cy, int ox, int oy)
+static void draw_automap(float cx, float cy, int corner, const Level *floor, const Level *quest_area, int owner)
 {
     if (!s_automap)
         return;
-    fb_shade_rect(0, 0, SCREEN_W, SCREEN_H, 18); /* el juego, más oscuro detrás */
-    uint8_t wall = COL(R_STONE, 15);
+    float scale = s_map_size / 100.0f;
+    int half_w = (int)(93 * scale), half_h = (int)(60 * scale);
+    AutomapView view = corner ? (AutomapView){ cx, cy, 0.6875f * scale, SCREEN_W - 10 - half_w, 18 + half_h, half_w, half_h, floor }
+                              : (AutomapView){ cx, cy, 1.0f, SCREEN_W / 2, SCREEN_H / 2, SCREEN_W / 2, SCREEN_H / 2, floor };
+    if (!corner)
+        fb_shade_rect(0, 0, SCREEN_W, SCREEN_H, 18);
+    uint8_t wall = COL(R_STONE, corner ? 14 : 11);
     int ctx = (int)(cx / TILE_SUB), cty = (int)(cy / TILE_SUB);
     for (int ty = cty - AUTOMAP_RANGE; ty <= cty + AUTOMAP_RANGE; ty++)
         for (int tx = ctx - AUTOMAP_RANGE; tx <= ctx + AUTOMAP_RANGE; tx++) {
-            if (tx < 0 || ty < 0 || tx >= s_automap_w || ty >= s_automap_h)
+            if (tx < 0 || ty < 0 || tx >= s_automap_w || ty >= s_automap_h ||
+                !automap_tile_in_level(floor, tx, ty))
                 continue;
-            uint32_t mask = s_automap[ty * s_automap_w + tx] & ~AUTOMAP_SEEN;
+            uint32_t cell = s_automap[ty * s_automap_w + tx];
+            if (!corner && (cell & AUTOMAP_ROOF))
+                automap_building_outline(&view, tx, ty);
+            uint32_t mask = cell & ~(AUTOMAP_SEEN | AUTOMAP_ROOF);
             for (int k = 0; mask; k++, mask >>= 1)
                 if (mask & 1) {
-                    int x, y;
-                    automap_point(tx * TILE_SUB + k % TILE_SUB + 0.5f, ty * TILE_SUB + k / TILE_SUB + 0.5f, cx, cy, ox, oy,
-                                  &x, &y);
-                    fb_fill_rect(x, y, 2, 1, wall);
+                    int sx = tx * TILE_SUB + k % TILE_SUB, sy = ty * TILE_SUB + k / TILE_SUB;
+                    int x, y, next_x, next_y;
+                    if (!automap_point(&view, sx + 0.5f, sy + 0.5f, &x, &y))
+                        continue;
+                    fb_fill_rect(x, y, 1, 1, wall);
+                    if (automap_wall_at(sx + 1, sy) &&
+                        automap_point(&view, sx + 1.5f, sy + 0.5f, &next_x, &next_y))
+                        fb_line(x, y, next_x, next_y, wall);
+                    if (automap_wall_at(sx, sy + 1) &&
+                        automap_point(&view, sx + 0.5f, sy + 1.5f, &next_x, &next_y))
+                        fb_line(x, y, next_x, next_y, wall);
                 }
         }
-    /* Las salidas (escaleras, bocas de cueva, portales) en rojo y los waypoints en azul */
+    /* Las salidas en blanco, los waypoints en azul y los enemigos en rojo */
     for (int i = 0; i < world_warp_count(); i++) {
         const Warp *w = world_warp(i);
         float wx = (w->x0 + w->x1) / 2, wy = (w->y0 + w->y1) / 2;
-        int tx = (int)(wx / TILE_SUB), ty = (int)(wy / TILE_SUB);
-        if (tx >= 0 && ty >= 0 && tx < s_automap_w && ty < s_automap_h && (s_automap[ty * s_automap_w + tx] & AUTOMAP_SEEN))
-            automap_mark(wx, wy, cx, cy, ox, oy, 4, COL(R_RED, 15));
+        if (!automap_seen(wx, wy))
+            continue;
+        if (automap_dungeon_transition(w))
+            automap_stair_mark(&view, wx, wy, corner);
+        else
+            automap_mark(&view, wx, wy, 4, COL(R_GRAY, 15));
     }
     for (int k = 0; k < WP_MAX; k++)
         if (s_wp_unit[k] >= 0) {
             float wx, wy;
             units_position(s_wp_unit[k], 1.0f, &wx, &wy);
-            int tx = (int)(wx / TILE_SUB), ty = (int)(wy / TILE_SUB);
-            if (tx >= 0 && ty >= 0 && tx < s_automap_w && ty < s_automap_h && (s_automap[ty * s_automap_w + tx] & AUTOMAP_SEEN))
-                automap_mark(wx, wy, cx, cy, ox, oy, 4, COL(R_BLUE, 15));
+            if (automap_seen(wx, wy))
+                automap_mark(&view, wx, wy, 4, COL(R_BLUE, 15));
         }
-    /* Las mercenarias en verde y los jugadores con su color */
+    AutomapLabel labels[32];
+    int name_count = 0;
+    for (int i = 0; i < units_count(); i++) {
+        const ObjRow *object = obj_row(i);
+        if (s_act == 3 && object && strcmp(units_id(i), "GidBInnDecoy") == 0) {
+            float wx, wy;
+            int x, y;
+            units_position(i, 1.0f, &wx, &wy);
+            if (!automap_seen(wx, wy) || !automap_point(&view, wx, wy, &x, &y))
+                continue;
+            for (int k = 0; k < s_num_local; k++) {
+                int player = s_local[k];
+                if (owner == player && s_pl[player].map_open && a3_action(&s_pl[player], "GidBInnDecoy")) {
+                    static const uint8_t quest[] = { 4, 4, 4, 0, 4 };
+                    fb_fill_rect(x - 2, y - 6, 5, 7, COL(R_GRAY, 0));
+                    draw_symbol(x - 2, y - 5, quest, COL(R_GOLD, 15), 1);
+                    break;
+                }
+            }
+            continue;
+        }
+        if (object && object->op == OP_SHRINE) {
+            float wx, wy;
+            units_position(i, 1.0f, &wx, &wy);
+            automap_shrine_mark(&view, wx, wy);
+            continue;
+        }
+        if (object && object->door) {
+            automap_door_mark(&view, i, object);
+            continue;
+        }
+        if (object && (object->op == OP_WELL || object->op == OP_BANK)) {
+            automap_service_mark(&view, i, object->op);
+            continue;
+        }
+        int friendly = units_friendly_npc(i);
+        int engaged = units_engaged_enemy(i);
+        if (friendly || engaged || (quest_area && units_alive_enemy(i))) {
+            float wx, wy;
+            units_position(i, 1.0f, &wx, &wy);
+            if (automap_seen(wx, wy) && (friendly || engaged || world_level_at(wx, wy) == quest_area))
+            {
+                if (friendly) {
+                    const Level *level = world_level_at(wx, wy);
+                    int news = 0, x, y;
+                    if (level && level->town && npc_vo_index(units_id(i)) >= 0)
+                        for (int k = 0; k < s_num_local && !news; k++) {
+                            int player = s_local[k];
+                            if (owner == player && s_pl[player].map_open && s_pl[player].level == level)
+                                news = npc_has_news(&s_pl[player], units_id(i));
+                        }
+                    if (!automap_point(&view, wx, wy, &x, &y))
+                        continue;
+                    if (corner) {
+                        fb_fill_rect(x - 1, y - 1, 3, 3, COL(R_GOLD, 15));
+                    } else if (news) {
+                        fb_fill_rect(x - 2, y - 9, 5, 11, COL(R_GRAY, 0));
+                        fb_fill_rect(x - 1, y - 8, 3, 5, COL(R_GOLD, 15));
+                        fb_fill_rect(x - 1, y - 1, 3, 2, COL(R_GOLD, 15));
+                    } else {
+                        int radius = 2;
+                        uint8_t c = COL(R_GOLD, 15);
+                        fb_line(x - radius, y - radius, x + radius, y + radius, c);
+                        fb_line(x - radius, y + radius, x + radius, y - radius, c);
+                    }
+                    if (!corner && name_count < (int)(sizeof labels / sizeof labels[0]))
+                        name_count += automap_npc_name(x, y, units_display_name(i), labels, name_count, &labels[name_count]);
+                } else {
+                    automap_enemy_mark(&view, wx, wy, corner, units_automap_rank(i));
+                }
+            }
+        }
+    }
     for (int i = 0; i < s_num_players; i++) {
         const Player *p = &s_pl[i];
+        if (p->net_departed || !p->level || p->level != s_pl[owner].level)
+            continue;
         if (units_merc_alive(p->merc_unit)) {
             float mx, my;
             units_position(p->merc_unit, 1.0f, &mx, &my);
-            automap_mark(mx, my, cx, cy, ox, oy, 3, COL(R_GRASS, 15));
+            automap_mark(&view, mx, my, 3, COL(R_GRASS, 15));
         }
-        automap_mark(p->x, p->y, cx, cy, ox, oy, 4, COL(p->label, 15));
+        int x = view.ox, y = view.oy;
+        if (!automap_tile_in_level(view.floor, (int)floorf(p->x / TILE_SUB), (int)floorf(p->y / TILE_SUB)))
+            continue;
+        int inside = automap_point(&view, p->x, p->y, &x, &y);
+        uint8_t color = COL(p->label, 15);
+        if (!inside) {
+            float dx = (float)(x - view.ox), dy = (float)(y - view.oy);
+            int edge_height = view.half_h - (corner ? 12 : 68);
+            float ratio = fmaxf(fabsf(dx) / (view.half_w - 12), fabsf(dy) / edge_height);
+            x = view.ox + (int)lroundf(dx / ratio);
+            y = view.oy + (int)lroundf(dy / ratio);
+            float length = hypotf(dx, dy);
+            dx /= length;
+            dy /= length;
+            int tip_x = x + (int)lroundf(9 * dx), tip_y = y + (int)lroundf(9 * dy);
+            fb_line(tip_x, tip_y, x + (int)lroundf(4 * (dx - dy)),
+                    y + (int)lroundf(4 * (dy + dx)), color);
+            fb_line(tip_x, tip_y, x + (int)lroundf(4 * (dx + dy)),
+                    y + (int)lroundf(4 * (dy - dx)), color);
+        }
+        if (s_num_players == 1) {
+            fb_fill_rect(x - 2, y - 2, 4, 4, color);
+        } else {
+            char number[2] = { (char)('1' + i), 0 };
+            fb_fill_rect(x - 5, y - 6, 11, 12, COL(R_GRAY, 0));
+            font_draw_centered(x, y - 7, number, 1, color);
+        }
     }
 }
 
 /* El automapa de la vista: el de un jugador que lo tenga abierto */
 static void draw_view_automap(float cam_x, float cam_y, int who)
 {
-    int open = who >= 0 ? s_pl[who].map_open : 0;
-    for (int i = 0; who < 0 && i < s_num_local; i++)
-        open |= s_pl[s_local[i]].map_open;
-    if (!open)
+    int owner = who;
+    if (owner < 0)
+        for (int i = 0; i < s_num_local; i++)
+            if (s_pl[s_local[i]].map_open) {
+                owner = s_local[i];
+                break;
+            }
+    if (owner < 0 || !s_pl[owner].map_open)
         return;
+    int open = s_pl[owner].map_open;
+    const Level *quest_area = NULL;
+    for (int i = 0; i < s_num_local && !s_den_cleared; i++) {
+        const Level *lv = s_pl[s_local[i]].level;
+        if ((who < 0 || who == s_local[i]) && lv && lv->id == 8) {
+            quest_area = lv;
+            break;
+        }
+    }
     /* El centro de la vista en el mundo (al revés de iso_to_screen) */
     float wx = (cam_x / 16.0f + cam_y / 8.0f) * 0.5f, wy = (cam_y / 8.0f - cam_x / 16.0f) * 0.5f;
-    draw_automap(wx, wy, SCREEN_W / 2, SCREEN_H / 2);
+    draw_automap(wx, wy, open == 2, automap_floor(&s_pl[owner]), quest_area, owner);
+    if (quest_area) {
+        int left = units_count_enemies_in(quest_area->x0 * (float)TILE_SUB, quest_area->y0 * (float)TILE_SUB,
+                                         quest_area->x1 * (float)TILE_SUB, quest_area->y1 * (float)TILE_SUB);
+        char label[64];
+        snprintf(label, sizeof label, "%s: %d", str_get("Den of Evil"), left);
+        int width = font_width(label, 3);
+        fb_blend_rect((SCREEN_W - width) / 2 - 5, 19, width + 10, font_height(3) + 6, COL(R_GRAY, 0), BLEND_50);
+        font_draw_centered(SCREEN_W / 2, 22, label, 3, COL(R_GOLD, 15));
+    }
 }
 
 /* ---- Dibujo ---- */
@@ -14031,9 +17645,8 @@ static void player_world_pos(const Player *p, float alpha, float *x, float *y)
     *y = p->prev_y + (p->y - p->prev_y) * alpha;
 }
 
-static void draw_player(int x, int y, int index)
+static const CharAnim *player_render_frame(const Player *p, int *out_frame, int *y)
 {
-    const Player *p = &s_pl[index];
     const CharAnim *a = player_anim_draw(p, p->mode);
     int frame = p->anim_acc >> 8, frames = charanim_frames(a), smode;
 
@@ -14052,17 +17665,110 @@ static void draw_player(int x, int y, int index)
     /* El Salto: en el aire se lo ve más arriba */
     if (p->jumping) {
         float t = ((float)p->anim_acc / 256.0f - (float)p->jump_f0) / (float)(p->jump_f1 - p->jump_f0 > 0 ? p->jump_f1 - p->jump_f0 : 1);
-        y -= (int)(48.0f * sinf((t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t) * PI_F));
+        *y -= (int)(48.0f * sinf((t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t) * PI_F));
     }
 
+    *out_frame = frame;
+    return a;
+}
+
+/* Optional unarmed Warlock sprites for the handheld animation test. */
+#ifndef D2_RELEASE
+static int draw_warlock_test(const Player *p, int frame, int frame_count, int x, int y, const uint8_t *status_tint)
+{
+    static int load_state[MODE_COUNT];
+    static Sprite sprites[MODE_COUNT];
+    static int mapped_mode = -1;
+    static uint32_t source[MODE_COUNT][256], display[256];
+    static uint8_t colors[256];
+    if (p->cls != 7 || p->form != FORM_NONE)
+        return 0;
+    int mode = p->mode, sequence_frame;
+    seq_frame(p, &mode, &sequence_frame);
+    if (mode < 0 || mode >= MODE_COUNT)
+        return 0;
+    Sprite *sprite = &sprites[mode];
+    int *loaded = &load_state[mode];
+    if (!*loaded) {
+        size_t size;
+        char path[64];
+        snprintf(path, sizeof path, "warlock-test/%s.d2rw", k_mode_codes[mode]);
+        uint8_t *data = fs_read(path, &size);
+        const size_t palette_bytes = 768;
+        if (data && size > palette_bytes + 4 &&
+            !memcmp(data + size - palette_bytes - 4, "RGB1", 4) &&
+            pal_load(data + size - palette_bytes, palette_bytes, source[mode]) == 0 &&
+            raw_load(data, size - palette_bytes - 4, sprite) == 0 &&
+            sprite->directions == 16)
+            *loaded = 1;
+        else {
+            sprite_free(sprite);
+            *loaded = -1;
+        }
+        free(data);
+    }
+    if (*loaded < 0)
+        return 0;
+    if (mapped_mode != mode || memcmp(display, g_fb.pal, sizeof display) != 0) {
+        mapped_mode = mode;
+        memcpy(display, g_fb.pal, sizeof display);
+        for (int i = 1; i < 256; i++) {
+            int best = 1000000;
+            for (int j = 1; j < 256; j++) {
+                int dr = (int)(source[mode][i] >> 16 & 255) - (int)(display[j] >> 16 & 255);
+                int dg = (int)(source[mode][i] >> 8 & 255) - (int)(display[j] >> 8 & 255);
+                int db = (int)(source[mode][i] & 255) - (int)(display[j] & 255);
+                int distance = 2 * dr * dr + 3 * dg * dg + db * db;
+                if (distance < best) {
+                    best = distance;
+                    colors[i] = (uint8_t)j;
+                }
+            }
+        }
+    }
+    const uint8_t *remap = colors;
+    uint8_t tinted[256];
+    if (status_tint) {
+        for (int i = 0; i < 256; i++)
+            tinted[i] = status_tint[colors[i]];
+        remap = tinted;
+    }
+    int index = frame_count > 1 && frame > 0
+        ? (frame * (sprite->frames_per_dir - 1) + (frame_count - 1) / 2) / (frame_count - 1) : 0;
+    if (mode == MODE_TN)
+        index = (p->anim_acc >> 8) % sprite->frames_per_dir;
+    if (index >= sprite->frames_per_dir)
+        index = sprite->frames_per_dir - 1;
+    const SpriteFrame *f = sprite_frame(sprite, p->sector & 15, index);
+    if (!f || !f->pixels)
+        return 0;
+    fb_blit_remap_spans(f->pixels, f->spans, f->width, f->height, x + f->off_x, y + f->off_y, remap);
+    return 1;
+}
+#endif
+
+static void draw_player(int x, int y, int index)
+{
+    const Player *p = &s_pl[index];
+    int frame;
+    const CharAnim *a = player_render_frame(p, &frame, &y);
+    int frames = charanim_frames(a);
     if (p->state < PS_DYING)
         fb_shade_ellipse(x, y, 18, 8, 14);
-    /* Envenenado: verde (el colorshift 104 del estado poison de states.txt) */
-    charanim_draw_tint(a, p->sector, frame, x, y,
-                       p->state >= PS_DYING             ? NULL
-                       : cold_slow(p) > 0               ? fb_hue(108) /* el frío le gana al veneno, como en los monstruos */
-                       : p->poison_ticks > 0            ? fb_hue(104)
-                                                        : NULL);
+    const uint8_t *status_tint = p->state >= PS_DYING ? NULL
+        : cold_slow(p) > 0 ? fb_hue(108) : p->poison_ticks > 0 ? fb_hue(104) : NULL;
+#ifndef D2_RELEASE
+    if (!draw_warlock_test(p, frame, frames, x, y, status_tint))
+#endif
+    {
+        if (status_tint || p->form != FORM_NONE) {
+            charanim_draw_tint(a, p->sector, frame, x, y, status_tint);
+        } else {
+            const uint8_t *tints[COMP_COUNT] = { 0 };
+            player_equipment_tints(p, tints);
+            charanim_draw_layers_tinted(a, p->sector, frame, x, y, tints);
+        }
+    }
     /* Hojas reflejadas: copias del arma (translúcidas) que pegan a los costados, un poco después */
     if (p->cls == 7 && p->state == PS_ATTACK && p->attack_skill >= 0 &&
         skills_get(p->cls, p->attack_skill)->kind == SK_MIRRORED_BLADES && p->hits_total > 1) {
@@ -14080,10 +17786,35 @@ static void draw_player(int x, int y, int index)
         }
     }
 
+    if (p->state == PS_ATTACK || p->state == PS_CAST) {
+        float fx = p->face_x, fy = p->face_y;
+        if (units_alive_enemy(p->target)) {
+            float ux, uy;
+            units_position(p->target, 1.0f, &ux, &uy);
+            fx = (ux - p->x) - (uy - p->y);
+            fy = ((ux - p->x) + (uy - p->y)) * 0.5f;
+        }
+        float length = sqrtf(fx * fx + fy * fy);
+        if (length > 0.01f) {
+            fx /= length;
+            fy /= length;
+            int tip_x = x + (int)lroundf(22 * fx), tip_y = y + (int)lroundf(22 * fy);
+            uint8_t c = COL(R_GOLD, 15);
+            fb_line(tip_x, tip_y, x + (int)lroundf(16 * fx - 4 * fy), y + (int)lroundf(16 * fy + 4 * fx), c);
+            fb_line(tip_x, tip_y, x + (int)lroundf(16 * fx + 4 * fy), y + (int)lroundf(16 * fy - 4 * fx), c);
+        }
+    }
+    static const char *const shrine_overlays[] = {
+        "shrine_armor", "shrine_combat", "shrine_resist_fire", "shrine_resist_cold",
+        "shrine_resist_lightning", "shrine_resist_poison", "shrine_skill",
+        "shrine_mana_regen", "shrine_stamina", "shrine_experience"
+    };
+    if (p->shrine_ticks > 0 && p->shrine_kind >= 6 && p->shrine_kind <= 15)
+        overlays_draw_at(shrine_overlays[p->shrine_kind - 6], x, y, s_anim_ticks);
     if (s_num_players > 1) {
         char tag[8];
         snprintf(tag, sizeof tag, "J%d", index + 1);
-        font_draw_centered(x, y - 104, tag, 2, COL(p->label, 14));
+        font_draw_centered(x, y - (p->shrine_ticks > 0 ? 126 : 104), tag, 2, COL(p->label, 14));
     }
 }
 
@@ -14333,11 +18064,118 @@ static void draw_wall_tile(const Dt1Tile *t, int sx, int sy)
         fb_blit_spans(t->pixels, t->spans, t->img_w, t->img_h, sx - TILE_W / 2, sy + TILE_H + t->img_y);
 }
 
+typedef struct {
+    int x, y;
+} WallViewer;
+
+/* Reduce parpadeos: solo el cuerpo activa el desvanecimiento, no el arma en movimiento. */
+static int wall_covers_player(const Dt1Tile *tile, int left, int top, const WallViewer *viewer, int cave)
+{
+    int x0 = viewer->x - left - 12, x1 = viewer->x - left + 12;
+    int y0 = viewer->y - top - 48, y1 = viewer->y - top - (cave ? 4 : 14);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > tile->img_w) x1 = tile->img_w;
+    if (y1 > tile->img_h) y1 = tile->img_h;
+    if (x1 - x0 < 8 || y1 - y0 < (cave ? 6 : 12))
+        return 0;
+    int samples = 0, opaque = 0;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) {
+            samples++;
+            opaque += tile->pixels[y * tile->img_w + x] != 0;
+        }
+    /* A narrow tunnel corner can cover the lower body without filling the torso box. */
+    return cave ? opaque >= 72 && opaque * 3 >= samples : opaque * 4 >= samples * 3;
+}
+
+typedef struct {
+    const Dt1Tile *tile;
+    uint32_t last_tick;
+    int tx, ty, layer, fade;
+} WallFade;
+
+static WallFade s_wall_fades[4][2048];
+
+static int foreground_blend(const Dt1Tile *tile, int tx, int ty, int layer, int view, int target)
+{
+    unsigned key = ((unsigned)tx * 73856093u ^ (unsigned)ty * 19349663u ^
+                    (unsigned)layer * 83492791u ^ ((uintptr_t)tile >> 5)) % 2048u;
+    WallFade *fade = &s_wall_fades[view][key];
+    if (fade->tile != tile || fade->tx != tx || fade->ty != ty ||
+        fade->layer != layer || s_anim_ticks - fade->last_tick > 12)
+        *fade = (WallFade){ tile, s_anim_ticks - 1, tx, ty, layer, 0 };
+    if (fade->last_tick != s_anim_ticks) {
+        fade->last_tick = s_anim_ticks;
+        fade->fade += (fade->fade < target) - (fade->fade > target);
+    }
+    if (fade->fade >= 9) {
+        const Level *level = (s_act == 2 || s_act == 4) ? world_level_at((tx + 0.5f) * TILE_SUB, (ty + 0.5f) * TILE_SUB) : NULL;
+        return level && level->town ? BLEND_50 : BLEND_25;
+    }
+    return fade->fade >= 6 ? BLEND_50 : fade->fade >= 2 ? BLEND_75 : -1;
+}
+
+static int wall_fade_target(const Dt1Tile *tile, int sx, int sy, const WallViewer *viewers, int count, int cave)
+{
+    tile = dt1_tile_ready(tile);
+    if (!tile || !tile->pixels || tile->img_h < (cave ? 24 : 64))
+        return 0;
+    int left = sx - TILE_W / 2, top = sy + TILE_H + tile->img_y;
+    int target = 0;
+    for (int i = 0; i < count; i++) {
+        if (wall_covers_player(tile, left, top, &viewers[i], cave))
+            return 12;
+        WallViewer a = { viewers[i].x - 26, viewers[i].y };
+        WallViewer b = { viewers[i].x + 26, viewers[i].y };
+        if (!target && (wall_covers_player(tile, left, top, &a, cave) || wall_covers_player(tile, left, top, &b, cave)))
+            target = 4;
+    }
+    return target;
+}
+
+static void draw_foreground_wall(const Map *m, const Dt1Tile *tile, const Drawable *wall, int sx, int sy, int view,
+                                 const WallViewer *viewers, int count, int hall_cutaway)
+{
+    if (!tile || is_special(tile))
+        return;
+    tile = dt1_tile_ready(tile);
+    if (!tile || !tile->pixels)
+        return;
+    int left = sx - TILE_W / 2, top = sy + TILE_H + tile->img_y;
+    int orientation = tile->orientation;
+    const Level *level = (s_act == 2 || s_act == 4) ? world_level_at((wall->tx + 0.5f) * TILE_SUB, (wall->ty + 0.5f) * TILE_SUB) : NULL;
+    int cave = s_act == 2 && level && level->id >= 62 && level->id <= 64;
+    if ((hall_cutaway || tile->img_h >= (cave ? 24 : 64)) && orientation >= ORI_LEFT_WALL &&
+        (orientation <= ORI_SOUTH_CORNER || orientation == ORI_PILLAR ||
+         orientation == ORI_LEFT_DOOR || orientation == ORI_RIGHT_DOOR)) {
+
+        int target = hall_cutaway ? 12 : wall_fade_target(tile, sx, sy, viewers, count, cave);
+        /* In Lut Gholein an upper facade can sit above the player's sprite
+           entirely. Fade it with the wall that supports it on the same tile. */
+        if (target < 12 && level && level->town && wall->layer > 0) {
+            const Dt1Tile *base = map_wall(m, 0, wall->tx, wall->ty);
+            if (base && (base->orientation == orientation ||
+                         base->orientation == ORI_LEFT_DOOR || base->orientation == ORI_RIGHT_DOOR)) {
+                int base_target = wall_fade_target(base, sx, sy, viewers, count, 0);
+                if (base_target > target)
+                    target = base_target;
+            }
+        }
+        int blend = foreground_blend(tile, wall->tx, wall->ty, wall->layer, view, target);
+        if (blend >= 0) {
+            fb_blit_blend_spans(tile->pixels, tile->spans, tile->img_w, tile->img_h, left, top, blend);
+            return;
+        }
+    }
+    fb_blit_spans(tile->pixels, tile->spans, tile->img_w, tile->img_h, left, top);
+}
+
 /* Filas de tiles que pueden verse: la pantalla en coordenadas de tiles es
    un rombo, así que primero se acotan las filas y después las columnas. */
 /* Lo que se ve: el rectángulo del recorte (con la pantalla partida, el de
    cada mitad), así cada mitad recorre solo sus tiles */
-static int s_vis_x0, s_vis_y0, s_vis_x1 = SCREEN_W - 1, s_vis_y1 = SCREEN_H - 1;
+static int s_vis_x0, s_vis_y0, s_vis_x1 = SCREEN_BASE_W - 1, s_vis_y1 = SCREEN_BASE_H - 1;
 
 /* Filas del mapa con algún tile que puede caer en ese rectángulo: el tile
    (tx, ty) está en y = (tx + ty) * TILE_H / 2 + oy, con tx entre 0 y el ancho */
@@ -14372,9 +18210,8 @@ static void visible_cols(const Map *m, int ox, int oy, int ty, int *tx0, int *tx
 /* El piso (y las sombras) de cada vista se guarda entre cuadros: al moverse
    la cámara solo se dibuja la franja que entra. D2_FLOOR_CACHE=0 lo dibuja
    entero en cada cuadro, como antes. */
-static FbLayer  s_floor_layer[2];
-static unsigned s_floor_version[2];
-static int      s_world_view; /* qué vista del cuadro se está dibujando */
+static FbLayer  s_floor_layer[4];
+static unsigned s_floor_version[4];
 
 typedef struct {
     const Map *m;
@@ -14456,6 +18293,7 @@ static int draw_reserve(int n)
    las baldosas de techo unidas a la que tiene encima, en una ventana de
    ROOF_WIN tiles alrededor */
 #define ROOF_WIN 48
+enum { HARROGATH_LEVEL = 109, HARROGATH_HALL_FLOOR = 11, HARROGATH_STASH_ROOF = 17 };
 typedef struct {
     int     x0, y0, any, walls;
     uint8_t in[ROOF_WIN][ROOF_WIN];
@@ -14544,13 +18382,21 @@ static void roof_hide_build(const Map *m, float px, float py, RoofHide *h)
     int ptx = (int)floorf(px / TILE_SUB), pty = (int)floorf(py / TILE_SUB), n = 0;
     h->x0 = ptx - ROOF_WIN / 2;
     h->y0 = pty - ROOF_WIN / 2;
-    h->any = 0;
-    roof_walls_build(m, ptx, pty, h);
+    h->any = h->walls = 0;
+    const Level *level = world_level_at(px, py);
+    if (level && level->id == 1)  /* no se esconde ninguna capa del techo del campamento */
+        return;
+    int lut_gholein = s_act == 2 && level && level->town;
+    if (!lut_gholein && (!level || level->id != HARROGATH_LEVEL))
+        roof_walls_build(m, ptx, pty, h);
     /* Sin techo encima: adentro igual si para los cuatro lados hay techo de
        la misma casa. En las de Kurast hay baldosas de adentro sin techo (las
        de algunas paredes) y parado ahí el techo lo tapaba. */
     int hit[4] = { 0, 0, 0, 0 };
     if (!has_roof(m, ptx, pty)) {
+        /* Nearby buildings can surround an outdoor tile in Lut Gholein. */
+        if (lut_gholein)
+            return;
         for (int j = 0; j < 4; j++) {
             for (int s = 1; s <= ROOF_HOLE && !hit[j]; s++)
                 if (has_roof(m, ptx + d[j][0] * s, pty + d[j][1] * s))
@@ -14574,11 +18420,39 @@ static void roof_hide_build(const Map *m, float px, float py, RoofHide *h)
             q[n++][1] = (int16_t)y;
         }
     }
+    /* Lut Gholein's small props have walkable tiles under roof overhangs.
+       Only the two large building roofs should be cut away in this town. */
+    if (lut_gholein && n < 30)
+        return;
     /* (de la misma: entre dos casas vecinas no) */
     h->any = 1;
     for (int j = 1; j < 4 && hit[0]; j++)
         if (!h->in[ROOF_WIN / 2 + d[j][1] * hit[j]][ROOF_WIN / 2 + d[j][0] * hit[j]])
             h->any = 0;
+}
+
+/* The Harrogath hall in townWest.ds1 uses stacked wall tiles as its
+   upper storey. Its walkable interior uses the style-11 stone floor. */
+static int harrogath_hall_tile(int x, int y)
+{
+    return x >= 9 && x <= 20 && y >= 2 && y <= 8;
+}
+
+static int harrogath_hall_occupied(const Map *m, int town_x, int town_y)
+{
+    for (int k = 0; k < s_num_local; k++) {
+        const Player *p = &s_pl[s_local[k]];
+        int tx = (int)floorf(p->x / TILE_SUB), ty = (int)floorf(p->y / TILE_SUB);
+        if (p->net_departed || !p->level || p->level->id != HARROGATH_LEVEL ||
+            !harrogath_hall_tile(tx - town_x, ty - town_y) || ty < town_y + 3)
+            continue;
+        for (int layer = 0; layer < MAP_FLOORS; layer++) {
+            const Dt1Tile *floor = map_floor(m, layer, tx, ty);
+            if (floor && floor->main_index == HARROGATH_HALL_FLOOR)
+                return 1;
+        }
+    }
+    return 0;
 }
 
 static int roof_hidden(const RoofHide *h, int tx, int ty)
@@ -14604,7 +18478,7 @@ static int roof_wall_hidden(const Map *m, int l, int tx, int ty)
 static void render_world_body(float cam_x, float cam_y, float alpha)
 {
     const Map *m = &s_map;
-    if (draw_reserve(4096 + MAX_PLAYERS * 2 + units_count() + items_ground_count() + missiles_capacity()) != 0)
+    if (draw_reserve(4096 + MAX_PLAYERS * (2 + DEATH_CORPSES) + units_count() + items_ground_count() + missiles_capacity()) != 0)
         return;
     Drawable *list = s_draw_list;
 
@@ -14619,7 +18493,7 @@ static void render_world_body(float cam_x, float cam_y, float alpha)
     if (floor_cache < 0)
         floor_cache = !(getenv("D2_FLOOR_CACHE") && getenv("D2_FLOOR_CACHE")[0] == '0');
     FloorDraw fd = { m, ox, oy };
-    int view = s_world_view++ & 1;
+    int view = s_render_view < 0 ? 0 : s_render_view;
     if (floor_cache) {
         unsigned ver = map_version();
         fb_layer_update(&s_floor_layer[view], -ox, -oy, ver != s_floor_version[view], draw_floors, &fd);
@@ -14658,10 +18532,24 @@ static void render_world_body(float cam_x, float cam_y, float alpha)
     }
 
     /* Paredes, jugadores, NPCs y objetos, ordenados por profundidad */
+    WallViewer wall_viewers[MAX_PLAYERS * 2 + 1];
+    int num_wall_viewers = 0;
     for (int i = 0; i < s_num_players; i++) {
+        if (s_pl[i].net_departed)
+            continue;
         float px, py;
         player_world_pos(&s_pl[i], alpha, &px, &py);
-        list[n++] = (Drawable){ unit_depth(px, py), 0, 0, 0, DRAW_PLAYER, (int16_t)i };
+        float depth = unit_depth(px, py);
+        list[n++] = (Drawable){ depth, 0, 0, 0, DRAW_PLAYER, (int16_t)i };
+        for (int c = 0; c < DEATH_CORPSES; c++) {
+            const DeathCorpse *corpse = &s_pl[i].corpses[c];
+            if (!corpse->used || (corpse->act && corpse->act != s_act))
+                continue;
+            float x, y;
+            corpse_position(&s_pl[i], corpse, &x, &y);
+            list[n++] = (Drawable){ unit_depth(x, y) - 3.0f, 0, 0, 0, DRAW_CORPSE,
+                                    (int16_t)(i * DEATH_CORPSES + c) };
+        }
         if (s_pl[i].decoy_ticks > 0)
             list[n++] = (Drawable){ unit_depth(s_pl[i].decoy_x, s_pl[i].decoy_y), 0, 0, 0, DRAW_DECOY, (int16_t)i };
     }
@@ -14701,12 +18589,35 @@ static void render_world_body(float cam_x, float cam_y, float alpha)
     /* Los techos que no se dibujan (los de la casa donde hay un jugador):
        antes, por los de las chozas, que van con las paredes */
     for (int i = 0; i < s_num_players; i++) {
+        if (s_pl[i].net_departed)
+            continue;
         float px, py;
         player_world_pos(&s_pl[i], alpha, &px, &py);
         roof_hide_build(m, px, py, &s_roof_hide[i]);
     }
+    int town_x = 0, town_y = 0, hall_occupied = 0;
+    int harrogath = s_act == 5 ? world_level_zone(HARROGATH_LEVEL) : -1;
+    if (harrogath >= 0 && world_zone_loaded(harrogath)) {
+        int town_right, town_bottom;
+        world_zone_rect(harrogath, &town_x, &town_y, &town_right, &town_bottom);
+        hall_occupied = harrogath_hall_occupied(m, town_x, town_y);
+    }
     for (int i = 0; i < n; i++) {
         const Drawable *dr = &list[i];
+        if (dr->kind == DRAW_CORPSE) {
+            const Player *p = &s_pl[dr->index / DEATH_CORPSES];
+            const DeathCorpse *corpse = &p->corpses[dr->index % DEATH_CORPSES];
+            float x, y, sx, sy;
+            corpse_position(p, corpse, &x, &y);
+            iso_to_screen(x, y, &sx, &sy);
+            const CharAnim *dead = player_anim(p, MODE_DD);
+            if (!dead->ok)
+                dead = player_anim(p, MODE_DT);
+            int frames = charanim_frames(dead);
+            if (frames > 0)
+                charanim_draw(dead, corpse->sector, frames - 1, ox + (int)lroundf(sx), oy + (int)lroundf(sy));
+            continue;
+        }
         if (dr->kind == DRAW_DECOY) {
             const Player *p = &s_pl[dr->index];
             float sx, sy;
@@ -14721,7 +18632,15 @@ static void render_world_body(float cam_x, float cam_y, float alpha)
             float px, py, sx, sy;
             player_world_pos(&s_pl[dr->index], alpha, &px, &py);
             iso_to_screen(px, py, &sx, &sy);
-            draw_player(ox + (int)lroundf(sx), oy + (int)lroundf(sy), dr->index);
+            int x = ox + (int)lroundf(sx), y = oy + (int)lroundf(sy);
+            draw_player(x, y, dr->index);
+            const Player *player = &s_pl[dr->index];
+            if (player->state < PS_DYING && (s_act == 2 || s_act == 4 || !player->level || !player->level->town) &&
+                x >= s_vis_x0 - 20 && x <= s_vis_x1 + 20 && y >= s_vis_y0 && y <= s_vis_y1 + 48) {
+                int frame;
+                player_render_frame(player, &frame, &y);
+                wall_viewers[num_wall_viewers++] = (WallViewer){ x, y };
+            }
             continue;
         }
         if (dr->kind == DRAW_ITEM) {
@@ -14744,13 +18663,45 @@ static void render_world_body(float cam_x, float cam_y, float alpha)
             float ux, uy, sx, sy;
             units_position(dr->index, alpha, &ux, &uy);
             iso_to_screen(ux, uy, &sx, &sy);
-            units_draw(dr->index, ox + (int)lroundf(sx), oy + (int)lroundf(sy));
+            int unit_x = ox + (int)lroundf(sx), unit_y = oy + (int)lroundf(sy);
+            units_draw(dr->index, unit_x, unit_y);
+            if (s_act == 4 && num_wall_viewers < (int)(sizeof wall_viewers / sizeof wall_viewers[0])) {
+                const Level *level = world_level_at(ux, uy);
+                if (level && level->town) {
+                    int cain = strcmp(units_id(dr->index), "cain4") == 0;
+                    for (int k = 0; k < s_num_local; k++) {
+                        const Player *p = &s_pl[s_local[k]];
+                        float dx = ux - p->x, dy = uy - p->y;
+                        if (p->level == level && p->state < PS_DYING &&
+                            (cain || p->merc_unit == dr->index) && dx * dx + dy * dy <= 144.0f) {
+                            wall_viewers[num_wall_viewers++] = (WallViewer){ unit_x, unit_y };
+                            break;
+                        }
+                    }
+                }
+            }
+            if (s_act == 2 && s_orifice_x >= 0.0f && fabsf(ux - s_orifice_x) < 0.25f &&
+                fabsf(uy - s_orifice_y) < 0.25f && strcmp(units_id(dr->index), "SevenTombsReceptacle") == 0 &&
+                party_max(offsetof(Player, staff_q)) >= 3) {
+                int px = ox + (int)lroundf(sx), py = oy + (int)lroundf(sy);
+                int age = s_orifice_ticks ? ORIFICE_OPEN_TICKS - s_orifice_ticks : 0;
+                missiles_draw_icon("horadricstaff", px, py - 4, s_orifice_ticks ? (age / 2) % 8 : 0);
+                if (s_orifice_ticks)
+                    overlays_draw_at("horadriclightbeam", px, py - 4, (unsigned)age);
+            }
             continue;
         }
         int sx = (dr->tx - dr->ty) * (TILE_W / 2) + ox, sy = (dr->tx + dr->ty) * (TILE_H / 2) + oy;
-        draw_wall_tile(map_wall_extra(m, dr->layer, dr->tx, dr->ty), sx, sy);
+        int hall_x = dr->tx - town_x, hall_y = dr->ty - town_y;
+        int in_hall = hall_occupied && harrogath_hall_tile(hall_x, hall_y);
+        if (in_hall && dr->layer > 0)
+            continue;
+        int front = in_hall && (hall_x >= 17 || hall_y >= 5);
+        draw_foreground_wall(m, map_wall_extra(m, dr->layer, dr->tx, dr->ty), dr, sx, sy,
+                             view, wall_viewers, num_wall_viewers, front);
         if (!dr->layer || !roof_wall_hidden(m, dr->layer, dr->tx, dr->ty))
-            draw_wall_tile(map_wall(m, dr->layer, dr->tx, dr->ty), sx, sy);
+            draw_foreground_wall(m, map_wall(m, dr->layer, dr->tx, dr->ty), dr, sx, sy,
+                                 view, wall_viewers, num_wall_viewers, front);
     }
 
     /* Techos (sin los de la casa donde hay un jugador) */
@@ -14758,15 +18709,45 @@ static void render_world_body(float cam_x, float cam_y, float alpha)
         int tx0, tx1;
         visible_cols(m, ox, oy, ty, &tx0, &tx1);
         for (int tx = tx0; tx <= tx1; tx++) {
-            int hidden = 0;
-            for (int i = 0; i < s_num_players && !hidden; i++)
-                hidden = roof_hidden(&s_roof_hide[i], tx, ty);
-            for (int l = 0; l < MAP_WALLS && !hidden; l++) {
+            int hidden = 0, palace_roof = 0;
+            int palace_tile = palace_interior((tx + 0.5f) * TILE_SUB, (ty + 0.5f) * TILE_SUB);
+            for (int i = 0; i < s_num_players && !palace_roof; i++) {
+                if (s_pl[i].net_departed)
+                    continue;
+                hidden |= roof_hidden(&s_roof_hide[i], tx, ty);
+                palace_roof = palace_tile && palace_interior(s_pl[i].x, s_pl[i].y);
+            }
+            if (palace_roof || (hall_occupied && harrogath_hall_tile(tx - town_x, ty - town_y)))
+                continue;
+            /* The style-17 roof south of the stash extends over the street.
+               A player under that overhang is still outside the building. */
+            int hx = tx - town_x, hy = ty - town_y;
+            int stash_overhang = harrogath >= 0 && hx >= 19 && hx <= 24 && hy >= 18 && hy <= 22;
+            int fade_roof = s_act == 2;
+            if (hidden) {
+                if (!fade_roof && !stash_overhang)
+                    continue;
+                if (fade_roof) {
+                    const Level *level = world_level_at((tx + 0.5f) * TILE_SUB, (ty + 0.5f) * TILE_SUB);
+                    if (level && level->town)
+                        continue;
+                }
+            }
+            for (int l = 0; l < MAP_WALLS; l++) {
                 const Dt1Tile *t = map_wall(m, l, tx, ty);
-                if (!t || t->orientation != ORI_ROOF || !dt1_tile_ready(t)->pixels)
+                if (!t || t->orientation != ORI_ROOF ||
+                    (hidden && stash_overhang && t->main_index != HARROGATH_STASH_ROOF))
+                    continue;
+                t = dt1_tile_ready(t);
+                if (!t || !t->pixels)
                     continue;
                 int sx = (tx - ty) * (TILE_W / 2) + ox, sy = (tx + ty) * (TILE_H / 2) + oy;
-                fb_blit_spans(t->pixels, t->spans, t->img_w, t->img_h, sx - TILE_W / 2, sy - t->roof_height + t->img_y);
+                int x = sx - TILE_W / 2, y = sy - t->roof_height + t->img_y;
+                int blend = fade_roof ? foreground_blend(t, tx, ty, l, view, hidden ? 12 : 0) : -1;
+                if (blend >= 0)
+                    fb_blit_blend_spans(t->pixels, t->spans, t->img_w, t->img_h, x, y, blend);
+                else
+                    fb_blit_spans(t->pixels, t->spans, t->img_w, t->img_h, x, y);
             }
         }
     }
@@ -14794,21 +18775,6 @@ static void render_world(float cam_x, float cam_y, float alpha)
     s_part_ms[0] += wall_ms() - t0;
 }
 
-/* Línea divisoria: aparece de a poco a medida que las cámaras se separan */
-static void draw_divider(float nx, float ny, float amount)
-{
-    float tx = -ny, ty = nx; /* dirección de la línea */
-    int x0 = (int)(SCREEN_W / 2 - tx * 1000.0f), y0 = (int)(SCREEN_H / 2 - ty * 1000.0f);
-    int x1 = (int)(SCREEN_W / 2 + tx * 1000.0f), y1 = (int)(SCREEN_H / 2 + ty * 1000.0f);
-    int half = amount < 4.0f ? 0 : amount < 12.0f ? 1 : 2;
-    for (int k = -half - 1; k <= half + 1; k++) {
-        uint8_t c = (k < -half || k > half) ? COL(R_GOLD, 6) : COL(R_GRAY, 0);
-        int dx = (int)lroundf(nx * k), dy = (int)lroundf(ny * k);
-        fb_line(x0 + dx, y0 + dy, x1 + dx, y1 + dy, c);
-    }
-}
-
-
 /* Textos arriba de la pantalla: nombre de la zona al entrar, subidas de
    nivel y muertes */
 /* Un cartel centrado en cx: en tamaño 3 si entra en max_w, si no en 2 */
@@ -14831,7 +18797,7 @@ static void draw_player_banners(const Player *p, int cx, int y, int max_w)
     if (p->levelup_ticks > 0) {
         snprintf(text, sizeof text, tr("SUBISTE AL NIVEL %d"), p->level_num);
         y += draw_banner_line(cx, y, max_w, text, 3, COL(R_GOLD, 15));
-        y += draw_banner_line(cx, y, max_w, "Select + X: atributos   Select + Y: habilidades", 1, COL(R_GRAY, 15));
+        y += draw_banner_line(cx, y, max_w, "Start + X: atributos   Start + Y: habilidades", 1, COL(R_GRAY, 15));
     }
     if (p->state >= PS_DYING) { /* "Has muerto" del juego en su idioma (StrYouDied; la otra línea es "Pulsa ESC...") */
         char died[96];
@@ -14865,38 +18831,9 @@ static void draw_banners(void)
         draw_player_banners(p, cx, y, w);
         return;
     }
-    if (!s_split) {
-        draw_player_banners(&s_pl[s_local[0]], SCREEN_W / 4, y, SCREEN_W / 2 - 16);
-        draw_player_banners(&s_pl[s_local[1]], SCREEN_W * 3 / 4, y, SCREEN_W / 2 - 16);
-        return;
-    }
-    for (int i = 0; i < 2; i++) {
-        /* El lugar más alto de su mitad donde entra el bloque de carteles
-           entero (300 x 80 píxeles), lo más cerca posible de su costado */
-        float side = i == 0 ? -1.0f : 1.0f;
-        float want = SCREEN_W / 2.0f + side * s_split_nx * 190.0f;
-        int best_x = (int)want, best_y = y, found = 0;
-        for (int by = y; by < SCREEN_H - 160 && !found; by += 8) {
-            float best_d = 1e9f;
-            for (int bx = 160; bx <= SCREEN_W - 160; bx += 20) {
-                int inside = 1;
-                for (int c = 0; c < 4 && inside; c++) {
-                    float px = (float)bx + (c % 2 ? 150.0f : -150.0f), py = (float)by + (c / 2 ? 80.0f : 0.0f);
-                    float dist = ((px - SCREEN_W / 2.0f) * s_split_nx + (py - SCREEN_H / 2.0f) * s_split_ny) * side;
-                    inside = dist > 10.0f;
-                }
-                if (inside && fabsf((float)bx - want) < best_d) {
-                    best_d = fabsf((float)bx - want);
-                    best_x = bx;
-                    best_y = by;
-                    found = 1;
-                }
-            }
-        }
-        clip_half_plane(SCREEN_W / 2.0f, SCREEN_H / 2.0f, s_split_nx, s_split_ny, i == 0 ? -1 : +1);
-        draw_player_banners(&s_pl[s_local[i]], best_x, best_y, 300);
-        clip_reset();
-    }
+    int width = SCREEN_W / s_num_local;
+    for (int i = 0; i < s_num_local; i++)
+        draw_player_banners(&s_pl[s_local[i]], (2 * i + 1) * width / 2, y, width - 16);
 }
 
 /* Nombre y vida del último monstruo golpeado, arriba al centro */
@@ -14981,6 +18918,7 @@ static void draw_frame(int x, int y, int w, int h, uint8_t c)
 
 #define ICONS_GENERIC NUM_CLASSES
 #define ICON_ATTACK   2
+#define ICON_PORTAL   18 /* IconCel for townportal in skilldesc.txt */
 enum { ICONS_NONE, ICONS_LOADING, ICONS_READY, ICONS_MISSING };
 static Sprite s_icons[NUM_CLASSES + 1];
 static int    s_icons_state[NUM_CLASSES + 1]; /* ICONS_* (job_flag_get/set) */
@@ -15032,7 +18970,22 @@ static void draw_icon(int set, int frame, int x, int y, int size, int level)
 
 /* Los cuatro botones con lo que tira cada uno; la letra va con el color
    del botón del joystick */
-static const uint8_t k_button_ramp[NUM_BUTTONS] = { R_GRASS, R_RED, R_BLUE, R_GOLD };
+static const char *skill_button_name(int button)
+{
+    static const char *const keys[] = { "Space", "E", "R", "F" };
+    return input_mapping_view_keyboard() && button >= 0 && button < 4 ?
+           keys[button] : input_mapping_name(button);
+}
+
+static void draw_button_hint(int x, int y, int button, int scale)
+{
+    const char *name = skill_button_name(button);
+    int ramp = name[1] ? R_GRAY : name[0] == 'A' ? R_BUTTON_GREEN : name[0] == 'B' ? R_BUTTON_RED
+             : name[0] == 'X' ? R_BUTTON_BLUE : R_BUTTON_YELLOW;
+    if (!strcmp(name, "Select"))
+        name = "Sel";
+    font_draw(x, y, name, name[1] ? 1 : scale, COL(ramp, 15));
+}
 
 
 
@@ -15108,13 +19061,40 @@ static int stash_px(const Player *p)
 }
 
 /* Cartel arriba del panel: nombre y botones */
+/* Panel actions use the same event bindings as inventory and shop input. */
+static void keyboard_action_hints(char *out, size_t capacity, const char *text, int keyboard)
+{
+    size_t written = 0;
+    for (const char *p = text; *p && written + 1 < capacity; p++) {
+        const char *key = NULL;
+        if (keyboard && (p == text || p[-1] == ' ') && p[1] == ':') {
+            switch (*p) {
+            case 'A': key = "Space"; break;
+            case 'B': key = tr("Retroceso"); break;
+            case 'X': key = "Q"; break;
+            case 'Y': key = "F"; break;
+            }
+        }
+        if (key) {
+            size_t len = strlen(key);
+            if (len >= capacity - written)
+                break;
+            memcpy(out + written, key, len);
+            written += len;
+        } else {
+            out[written++] = *p;
+        }
+    }
+    out[written] = 0;
+}
+
 static void draw_panel_header_at(int px, const char *title, const char *help)
 {
     /* Si la ayuda (en el idioma de la pantalla) no entra en el panel, con
        menos espacio entre los botones; y si tampoco, el cartel se estira
        hacia el lado de la pantalla (los idiomas de palabras largas) */
     char fit[160];
-    snprintf(fit, sizeof fit, "%s", lang_screen(help));
+    keyboard_action_hints(fit, sizeof fit, lang_screen(help), input_mapping_view_keyboard());
     for (char *d; font_width(fit, 1) > PANEL_W - 8 && (d = strstr(fit, "  ")) != NULL;)
         memmove(d, d + 1, strlen(d));
     int w = font_width(fit, 1) + 12 > PANEL_W ? font_width(fit, 1) + 12 : PANEL_W;
@@ -15163,12 +19143,73 @@ static int tip_add(TipLine *l, int n, uint8_t color, const char *text)
     return n + 1;
 }
 
+/* Wrap at spaces first; always advance for words wider than the panel. */
+static int layout_tip(const TipLine *lines, int count, TipLine *out, int width, int height)
+{
+    for (int step = s_tooltip_size / 50 - 2; step >= -1; step--) {
+        int n = 0, used = 8, fits = 1;
+        for (int i = 0; i < count && fits; i++) {
+            int scale = lines[i].scale + step;
+            if (scale < 1)
+                scale = 1;
+            const char *from = lines[i].text;
+            do {
+                int len = (int)strlen(from);
+                char line[sizeof lines[i].text];
+                if (len >= (int)sizeof line)
+                    len = sizeof line - 1;
+                memcpy(line, from, len);
+                line[len] = '\0';
+                int whole = len;
+                while (len > 1 && font_width(line, scale) > width)
+                    line[--len] = '\0';
+                if (len < whole) {
+                    char *space = strrchr(line, ' ');
+                    if (space && space != line) {
+                        len = (int)(space - line);
+                        *space = '\0';
+                    }
+                }
+                /* Never split a UTF-8 character in the middle. */
+                if (len < whole) {
+                    while (len > 0 && ((unsigned char)from[len] & 0xc0) == 0x80)
+                        len--;
+                    if (!len) {
+                        len = 1;
+                        while (len < whole && ((unsigned char)from[len] & 0xc0) == 0x80)
+                            len++;
+                    }
+                    memcpy(line, from, len);
+                    line[len] = '\0';
+                }
+                used += font_height(scale) + 2;
+                if (n == TIP_MAX * 3 || used > height) {
+                    fits = 0;
+                    break;
+                }
+                out[n] = lines[i];
+                out[n].scale = scale;
+                memcpy(out[n++].text, line, len + 1);
+                from += len;
+                while (*from == ' ')
+                    from++;
+            } while (*from);
+        }
+        if (fits || step == -1)
+            return n;
+    }
+    return 0;
+}
+
 /* Cerca del rectángulo (ax, ay, aw, ah): arriba si entra, si no abajo,
    siempre dentro de la mitad del jugador y arriba de la barra */
 static void draw_tip(const TipLine *l, int n, int ax, int ay, int aw, int ah, int x0, int x1)
 {
     if (n == 0)
         return;
+    TipLine wrapped[TIP_MAX * 3];
+    n = layout_tip(l, n, wrapped, x1 - x0 - 20, PANEL_TOP - 4);
+    l = wrapped;
     int w = 0, h = 8;
     for (int i = 0; i < n; i++) {
         int lw = font_width(l[i].text, l[i].scale);
@@ -15318,54 +19359,24 @@ static void tip_box(const TipLine *l, int n, int x, int y, int w, int h)
    él y a su izquierda la de lo equipado (b, con su cartel), las dos a la
    misma altura; si no entran, con la letra más chica, y si ni así, solo la
    del marcado */
-static void draw_tip_pair(TipLine *a, int na, TipLine *b, int nb, int ax, int ay, int aw, int ah, int x0, int x1)
+static void fixed_item_tip(const TipLine *tip, int n, int x, int y, int width, int height)
 {
-    int wa, ha, wb, hb;
-    tip_size(a, na, &wa, &ha);
-    tip_size(b, nb, &wb, &hb);
-    if (wa + 6 + wb > x1 - x0 - 4) {
-        for (int i = 0; i < na; i++)
-            a[i].scale = 1;
-        for (int i = 0; i < nb; i++)
-            b[i].scale = 1;
-        tip_size(a, na, &wa, &ha);
-        tip_size(b, nb, &wb, &hb);
-        if (wa + 6 + wb > x1 - x0 - 4) { /* ni así (media pantalla, con dos jugadores): una arriba de la otra */
-            int w = wa > wb ? wa : wb;
-            if (w > x1 - x0 - 4)
-                w = x1 - x0 - 4;
-            int gx = ax + aw / 2 - w / 2;
-            if (gx + w > x1 - 2)
-                gx = x1 - 2 - w;
-            if (gx < x0 + 2)
-                gx = x0 + 2;
-            int h = hb + 4 + ha, y = ay - h - 4;
-            if (y < PANEL_Y)
-                y = ay + ah + 4;
-            if (y + h > PANEL_TOP)
-                y = PANEL_TOP - h;
-            if (y < 0)
-                y = 0;
-            tip_box(b, nb, gx, y, w, hb); /* (la del marcado, la más cerca del objeto) */
-            tip_box(a, na, gx, y + hb + 4, w, ha);
-            return;
-        }
-    }
-    int g = wb + 6 + wa, gx = ax + aw / 2 - (wb + 6 + wa / 2);
-    if (gx + g > x1 - 2)
-        gx = x1 - 2 - g;
-    if (gx < x0 + 2)
-        gx = x0 + 2;
-    int h = ha > hb ? ha : hb, y = ay - h - 4, above = 1;
-    if (y < PANEL_Y) { /* (debajo, como draw_tip) */
-        y = ay + ah + 4;
-        above = 0;
-    }
-    if (y + h > PANEL_TOP)
-        y = PANEL_TOP - h;
-    /* (arriba del objeto terminan las dos a la misma altura; abajo, empiezan) */
-    tip_box(b, nb, gx, above ? y + h - hb : y, wb, hb);
-    tip_box(a, na, gx + wb + 6, above ? y + h - ha : y, wa, ha);
+    TipLine wrapped[TIP_MAX * 3];
+    int w, h;
+    n = layout_tip(tip, n, wrapped, width - 16, height);
+    tip_size(wrapped, n, &w, &h);
+    if (n > 0)
+        tip_box(wrapped, n, x, y, width, h);
+}
+
+static int weapon_comparison_hint(const Player *p, const ItemType *type, TipLine *tip, int n)
+{
+    if (type->slot != SLOT_WEAPON)
+        return n;
+    char text[64];
+    int right_slot = p->compare_offhand && offhand_weapon_ok(p, type);
+    snprintf(text, sizeof text, "R3: Set %s - %s slot", p->weapon_set ? "II" : "I", right_slot ? "right" : "left");
+    return tip_add(tip, n, TIP_WHITE, text);
 }
 
 /* Cuánto cambia el daño, la defensa y el bloqueo de lo equipado (b) a lo
@@ -15433,10 +19444,27 @@ static int item_tip_req(const Item *it, TipLine *l, int str, int dex, int level)
     if (!t)
         return 0;
     n = tip_add(l, n, items_label_color(it), items_label(it, name, sizeof name));
+    const char *restriction = items_class(t);
+    for (int i = 0; restriction[0] && i < NUM_CLASSES; i++)
+        if (strcmp(s_classes[i].code, restriction) == 0) {
+            snprintf(buf, sizeof buf, tr("Solo %s"), tr(s_classes[i].name));
+            n = tip_add(l, n, TIP_WHITE, buf);
+            break;
+        }
+    if (items_unidentified(it))
+        return tip_add(l, n, COL(R_RED, 15), "Sin identificar");
+    int durability = durability_max(it);
+    if (active_gameplay().durability && durability > 0) {
+        snprintf(buf, sizeof buf, "Durability: %d / %d", durability - it->wear, durability);
+        n = tip_add(l, n, broken_item(it) ? TIP_RED : TIP_WHITE, buf);
+    }
     if (it->quality == QUALITY_UNIQUE || it->quality == QUALITY_SET || it->quality == QUALITY_RARE ||
         it->quality == QUALITY_RUNEWORD) /* y abajo, el objeto que es */
         n = tip_add(l, n, it->quality == QUALITY_RUNEWORD ? COL(R_GRAY, 11) : items_label_color(it), t->name);
-    if (t->kind == ITEM_WEAPON) {
+    if (t->throw_missile) {
+        snprintf(buf, sizeof buf, tr("Cantidad: %d"), it->amount);
+        n = tip_add(l, n, TIP_WHITE, buf);
+    } else if (t->kind == ITEM_WEAPON) {
         int lo, hi;
         items_damage(it, &lo, &hi);
         snprintf(buf, sizeof buf, tr("Daño %s: %d a %d"), t->two_handed ? tr("a dos manos") : tr("a una mano"), lo, hi);
@@ -15472,8 +19500,12 @@ static int item_tip_req(const Item *it, TipLine *l, int str, int dex, int level)
             snprintf(buf, sizeof buf, tr("Tragos: %d de %d"), top, POTION_CHARGES);
             n = tip_add(l, n, TIP_WHITE, buf);
         }
-        if (strcmp(t->code, "tsc") == 0)
+        if (items_scroll_kind(t) == 1)
             n = tip_add(l, n, TIP_WHITE, "X: abrir el portal");
+        if (items_scroll_kind(t) == 2 || items_is_tome(t)) {
+            snprintf(buf, sizeof buf, tr("Cantidad: %d"), stack_count(it));
+            n = tip_add(l, n, TIP_WHITE, buf);
+        }
         if (strncmp(t->code, "xa", 2) == 0 && t->code[2] >= '1' && t->code[2] <= '5' && !t->code[3]) { /* (UseTerrorTokenAct1..5) */
             snprintf(buf, sizeof buf, tr("X: aterrorizar el Acto %d"), t->code[2] - '0');
             n = tip_add(l, n, TIP_WHITE, buf);
@@ -15523,14 +19555,18 @@ static const int k_slot_rect[SLOT_COUNT][4] = {
     [SLOT_RING1] = { 95, 180, 23, 24 },   [SLOT_RING2] = { 209, 180, 23, 24 },
 };
 
-/* x del primer lugar del cinturón en la barra de abajo */
+static int hud_belt_x(int half)
+{
+    if (half < 0)
+        return (SCREEN_W - SCREEN_BASE_W) / 2 + 422;
+    int strip = half ? SCREEN_W - 117 - (STRIP_TO - STRIP_FROM) : 117;
+    return strip - STRIP_FROM + 257;
+}
+
+/* The inventory cursor uses the same belt positions as the HUD. */
 static int belt_x(const Player *p)
 {
-    if (lay_alone(p))
-        return 422;
-    int right = s_lay_slot[player_index(p)] == 1; /* (la barra de abajo no cambia de lado) */
-    int strip = right ? SCREEN_W - 117 - (STRIP_TO - STRIP_FROM) : 117;
-    return strip - STRIP_FROM + 257;
+    return hud_belt_x(lay_alone(p) ? -1 : s_lay_slot[player_index(p)] == 1);
 }
 
 /* Rectángulo en pantalla de cada lugar que recorre el cursor: equipo,
@@ -15553,13 +19589,16 @@ static void inv_entry_rect(const Player *p, int i, int *x, int *y, int *w, int *
             *w = *h = CELL;
         } else if (i < INV_GOLD_IN) {
             int k = i - INV_STAB0, n = stash_tabs(p);
-            if (k > n || (k == n && !stash_can_buy(p)))
+            if (!stash_tab_available(p, k) && !(k == n && stash_can_buy(p)))
                 return;
-            *x = px + STASH_GX + k * CELL;
+            const int tab_width = STASH_W * CELL / STASH_LABELS;
+            *x = px + STASH_GX + k * tab_width;
             *y = py + 8;
-            *w = CELL - 2;
+            *w = tab_width - 1;
             *h = 22;
         } else { /* los del oro, a la derecha debajo de la grilla, del ancho de su texto (en cada idioma) */
+            if (p->stash_tab >= STASH_SHARED0)
+                return;
             int win = font_width("Guardar oro", 1) + 14, wout = font_width("Sacar oro", 1) + 14;
             int right = px + STASH_GX + STASH_W * CELL;
             *x = i == INV_GOLD_OUT ? right - wout : right - wout - 4 - win;
@@ -15676,18 +19715,31 @@ static void draw_cube(const Player *p, int px, int py)
 static void draw_stash(const Player *p, int px, int py)
 {
     fb_shade_rect(px + 14, py + 4, 296, 238, 1); /* (casi negro: que no se vean los lugares del equipo detrás) */
-    int n = stash_tabs(p), x, y, w, h;
-    for (int k = 0; k <= n && k < STASH_TABS; k++) {
+    int x, y, w, h;
+    for (int k = 0; k < STASH_LABELS; k++) {
         inv_entry_rect(p, INV_STAB0 + k, &x, &y, &w, &h);
         if (w <= 0)
             continue;
         ui_box(x, y, w, h);
         if (k == p->stash_tab)
             fb_blend_rect(x + 1, y + 1, w - 2, h - 2, COL(R_GOLD, 6), BLEND_50);
-        if (k < n) {
+        if (stash_tab_available(p, k)) {
             char label[12];
-            snprintf(label, sizeof label, "%d", k + 1);
-            text_in(x, y, w, h, label, 2, k == p->stash_tab ? COL(R_GOLD, 15) : COL(R_GRAY, 13));
+            if (k >= STASH_SHARED0)
+                snprintf(label, sizeof label, "S%d", k - STASH_SHARED0 + 1);
+            else
+                snprintf(label, sizeof label, "%d", k + 1);
+            int icon = k >= STASH_SHARED0 ? shared_page(k)->icon : p->stash_icons[k];
+            const ItemType *type = icon > 0 && icon < STASH_ITEM_ICON_COUNT ? items_find(k_stash_icons[icon]) : NULL;
+            if (type) {
+                items_draw_icon(type, x + (w - 16) / 2, y + 3, 16);
+            } else {
+                if (icon >= STASH_ITEM_ICON_COUNT && icon < STASH_ICON_COUNT) {
+                    label[0] = k_stash_keys[icon - STASH_ITEM_ICON_COUNT];
+                    label[1] = '\0';
+                }
+                text_in(x, y, w, h, label, 1, k == p->stash_tab ? COL(R_GOLD, 15) : COL(R_GRAY, 13));
+            }
         } else { /* "+" (la letra grande no lo tiene): dos rayas */
             int cx = x + w / 2, cy = y + h / 2;
             uint8_t c = p->inv_sel == INV_STAB0 + k ? COL(R_GOLD, 15) : COL(R_GRASS, 13);
@@ -15698,13 +19750,27 @@ static void draw_stash(const Player *p, int px, int py)
         }
     }
     int gx = px + STASH_GX, gy = py + STASH_GY, tab = p->stash_tab;
+    char fallback[48];
+    int shared = tab >= STASH_SHARED0;
+    snprintf(fallback, sizeof fallback, tr(shared ? "Shared %d" : "Stash %d"),
+             shared ? tab - STASH_SHARED0 + 1 : tab + 1);
+    const char *custom = shared ? shared_page(tab)->name : p->stash_names[tab];
+    const char *name = *custom ? custom : fallback;
+    int row_y = py + 34, width = STASH_W * CELL;
+    ui_box(gx, row_y, width, 22);
+    int edit_width = !s_net_local || p == &s_pl[0] ? 92 : 0;
+    text_in(gx + 4, row_y, width - edit_width - 8, 22, name, 1, COL(R_GOLD, 15));
+    if (edit_width) {
+        ui_box(gx + width - edit_width, row_y, edit_width, 22);
+        text_in(gx + width - edit_width, row_y, edit_width, 22, "Y: Edit tab", 1, COL(R_GRAY, 15));
+    }
     fb_blend_rect(gx, gy, STASH_W * CELL, STASH_H * CELL, COL(R_STONE, 3), BLEND_50);
     for (int c = 0; c < STASH_CELLS; c++)
         draw_frame(gx + c % STASH_W * CELL, gy + c / STASH_W * CELL, CELL, CELL, COL(R_STONE, 7));
-    for (int i = 0; i < p->stash_count[tab]; i++) {
-        const Item *it = &p->stash[tab][i];
+    for (int i = 0; i < stash_count(p, tab); i++) {
+        const Item *it = &stash_items_const(p, tab)[i];
         const ItemType *t = it->type;
-        int ix = gx + p->stash_x[tab][i] * CELL, iy = gy + p->stash_y[tab][i] * CELL;
+        int ix = gx + stash_x(p, tab, i) * CELL, iy = gy + stash_y(p, tab, i) * CELL;
         fb_blend_rect(ix, iy, t->inv_w * CELL, t->inv_h * CELL, meets_reqs(p, t) ? COL(R_BLUE, 4) : COL(R_RED, 8),
                       BLEND_50);
         items_inv_size(t, &w, &h);
@@ -15730,18 +19796,20 @@ static void draw_stash(const Player *p, int px, int py)
 static void draw_stash_side(const Player *p)
 {
     int sx = stash_px(p), sy = PANEL_Y;
-    draw_panel_header_at(sx, str_get("stash"), p->held.type ? "A o X: soltar acá   B: guardar en la mochila"
+    draw_panel_header_at(sx, p->stash_tab >= STASH_SHARED0 ? stash_shared_name(p->stash_tab) : str_get("stash"),
+                         p->stash_tab >= STASH_SHARED0 ? (p->held.type ? "A: Place item   B: Stow item" : "X: Transfer item") : p->held.type ? "A o X: soltar acá   B: guardar en la mochila"
                                                              : "A: levantar   X: a la mochila   B: cerrar");
     ui_box(sx, sy, PANEL_W, 432);
     draw_stash(p, sx, sy);
     static const char *const k_legend[] = {
         "A: levantar y soltar donde quieras",
         "X: pasar entre la mochila y el arcón",
-        "LB: ordenar esta pestaña",
-        "Pestañas: una por acto; + compra otra",
+        "Start: Switch between inventory and stash",
+        "L1 / R1: Previous / next stash tab",
+        "Y: Edit selected tab / sort items",
         "El oro del arcón no se pierde al morir",
     };
-    int y = sy + 262, room = PANEL_W - 2 * STASH_GX;
+    int y = sy + 278, room = PANEL_W - 2 * STASH_GX;
     for (size_t k = 0; k < sizeof k_legend / sizeof k_legend[0]; k++, y += 8) {
         /* en el idioma de la pantalla; lo que no entra, en otro renglón (cortando en un espacio) */
         const char *s = lang_screen(k_legend[k]);
@@ -15772,25 +19840,47 @@ static void draw_stack_count(const Item *it, int x, int y, int w, int h)
     font_draw(x + w - qw - 2, y + h - 11, q, 1, COL(R_GRAY, 15));
 }
 
+static int item_tip_center(const Player *p, int *x, int *width)
+{
+    const int margin = 8;
+    int space = SCREEN_W - 2 * PANEL_W - 2 * margin;
+    if (!lay_alone(p) || space < PANEL_W - 16)
+        return 0;
+    *x = PANEL_W + margin;
+    *width = space;
+    return 1;
+}
+
 static void draw_inventory(const Player *p)
 {
     int px = panel_x(p), py = PANEL_Y, sx = stash_px(p), x0, x1;
     half_range(p, &x0, &x1);
     int side = stash_side(p), covered = p->cube_open || (p->stash_open && !side); /* (el equipo, tapado) */
     int shop = p->dialog_npc >= 0 && p->shop_open; /* al lado de la tienda (o en su lugar, vendiendo) */
+    int on_stash = side && p->inv_sel >= INV_STASH0;
+    int tip_x = on_stash ? px + 6 : x0 + 8;
+    int tip_width = on_stash ? PANEL_W - 12 : px - x0 - 20;
+    if (tip_width < 140) {
+        tip_x = px + 6;
+        tip_width = PANEL_W - 12;
+    }
+    item_tip_center(p, &tip_x, &tip_width);
     if (shop)
         draw_panel_header(p, p->shop_selling ? "Vender" : "Inventario",
                           p->gambling       ? ""
-                          : p->shop_selling ? "A: vender   Select: comprar   B: volver"
-                                            : "Select: vender lo de la mochila");
+                          : p->shop_selling ? "A: Move   X: Sell   RB: Drop   Start: Shop"
+                                            : "Start: vender lo de la mochila");
     else
         draw_panel_header(p, p->cube_open ? "Cubo Horádrico" : p->stash_open && !side ? str_get("stash") : "Inventario",
                           p->held.type ? "A o X: soltar acá   RB o Y: tirar al suelo   B: guardar"
+                          : items_unidentified(cursor_item((Player *)p)) ? "A: levantar  X: identificar  RB: tirar  B: cerrar"
                           : p->cube_open ? "A: levantar   X: pasar   RB: tirar al suelo   B: cerrar"
                           : side         ? "A: levantar   X: al arcón   LB: ordenar   B: cerrar"
                           : p->stash_open ? "A: levantar   X: pasar   LB: ordenar   B: cerrar"
                                           : "A: levantar  X: usar  RB: tirar  LB: ordenar  Y: más");
     ui_grid("panel/invchar6", 4, 4, 2, px, py);
+    if (!covered && !shop && !p->stash_open)
+        font_draw_centered(px + PANEL_W / 2, py + 4, p->weapon_set ? "II" : "I", 2, COL(R_GOLD, 15));
 
     if (p->cube_open)
         draw_cube(p, px, py);
@@ -15801,6 +19891,10 @@ static void draw_inventory(const Player *p)
     /* Equipo: centrado en su lugar; en rojo si no le alcanzan los requisitos */
     for (int s = 0; s < SLOT_COUNT && !covered; s++) {
         const Item *it = &p->equip[s];
+        int occupied = s == SLOT_SHIELD && !it->type && p->equip[SLOT_WEAPON].type &&
+                       p->equip[SLOT_WEAPON].type->two_handed && !offhand_weapon_ok(p, p->equip[SLOT_WEAPON].type);
+        if (occupied)
+            it = &p->equip[SLOT_WEAPON];
         if (!it->type)
             continue;
         int x = px + k_slot_rect[s][0], y = py + k_slot_rect[s][1], w, h;
@@ -15808,6 +19902,8 @@ static void draw_inventory(const Player *p)
         if (!meets_reqs(p, it->type))
             fb_blend_rect(x, y, k_slot_rect[s][2], k_slot_rect[s][3], COL(R_RED, 8), BLEND_50);
         items_draw_item(it, x + (k_slot_rect[s][2] - w) / 2, y + (k_slot_rect[s][3] - h) / 2);
+        if (occupied)
+            fb_shade_rect(x, y, k_slot_rect[s][2], k_slot_rect[s][3], 3);
     }
     /* Mochila: cada objeto en su lugar */
     for (int i = 0; i < p->bag_count; i++) {
@@ -15897,8 +19993,13 @@ static void draw_inventory(const Player *p)
                     if (k >= 0)
                         first = k;
                 }
+            if (p->stash_tab >= STASH_SHARED0) {
+                int stack;
+                ok = shared_stash_held_fits(p, cx, cy, &stack);
+                under = NULL; /* shared storage places or stacks; it does not socket on drop */
+            }
         } else if (p->inv_sel >= INV_STAB0 && p->inv_sel < INV_GOLD_IN) {
-            ok = p->inv_sel - INV_STAB0 < stash_tabs(p); /* A: se ve esa pestaña, con lo de la mano */
+            ok = stash_tab_available(p, p->inv_sel - INV_STAB0); /* A: se ve esa pestaña, con lo de la mano */
         } else if (p->inv_sel < SLOT_COUNT) {
             const Item *on = &p->equip[p->inv_sel];
             ok = (items_slot_ok(t, p->inv_sel) && meets_item(p, &p->held)) || (on->type && items_can_socket(on, &p->held));
@@ -15926,7 +20027,7 @@ static void draw_inventory(const Player *p)
         n = item_tip(p, &p->held, tip);
         if (host)
             n = tip_add(tip, n, g_text_shift[2][COL(R_GRAY, 15)], "A: engarzarla");
-        draw_tip(tip, n, gx, gy, gw, gh, x0, x1);
+        fixed_item_tip(tip, n, tip_x, PANEL_Y, tip_width, PANEL_TOP - PANEL_Y - 4);
         return;
     }
     if (under) /* el objeto entero */
@@ -15936,6 +20037,8 @@ static void draw_inventory(const Player *p)
         draw_sockets(under, x, y, w, h);
     if (under) {
         n = item_tip(p, under, tip);
+        if (p->inv_sel >= INV_CELL0 && p->inv_sel < INV_BELT0)
+            n = weapon_comparison_hint(p, under->type, tip, n);
         if (under->type->socket_filler && p->inv_sel >= INV_CELL0 && !shop)
             n = tip_add(tip, n, TIP_WHITE, "A: levantarla para engarzarla");
         /* Algo de la mochila, del arcón o del cubo que se pone donde ya hay
@@ -15943,7 +20046,7 @@ static void draw_inventory(const Player *p)
         int cs = p->inv_sel >= INV_CELL0 ? compare_slot(p, under->type) : -1; /* (el cinturón: pociones, no se comparan) */
         if (cs >= 0)
             n = compare_lines(under, &p->equip[cs], tip, n);
-        if (cs >= 0 && p->inv_sel < INV_BELT0 && !shop && !p->stash_open && !p->cube_open)
+        if (cs >= 0 && !other_class(p, under->type) && p->inv_sel < INV_BELT0 && !shop && !p->stash_open && !p->cube_open)
             n = tip_add(tip, n, TIP_WHITE, "X: ponértelo (lo cambia por lo equipado)");
         if (shop) { /* vendiendo: lo que le pagan (lo de las misiones no se vende) */
             char buf[64];
@@ -15956,7 +20059,9 @@ static void draw_inventory(const Player *p)
             int ne = tip_add(eq, 0, TIP_GOLD, "EQUIPADO"), nbody = item_tip(p, &p->equip[cs], body);
             for (int k = 0; k < nbody && ne < TIP_MAX; k++)
                 eq[ne++] = body[k];
-            draw_tip_pair(tip, n, eq, ne, x, y, w, h, x0, x1);
+            int height = (PANEL_TOP - PANEL_Y - 8) / 2;
+            fixed_item_tip(eq, ne, tip_x, PANEL_Y, tip_width, height);
+            fixed_item_tip(tip, n, tip_x, PANEL_Y + height + 4, tip_width, height);
             return;
         }
     } else if (p->inv_sel < SLOT_COUNT) {
@@ -15974,15 +20079,13 @@ static void draw_inventory(const Player *p)
     } else if (p->inv_sel >= INV_STAB0 && p->inv_sel < INV_GOLD_IN) {
         char buf[64];
         int k = p->inv_sel - INV_STAB0;
-        if (k < stash_tabs(p)) {
-            snprintf(buf, sizeof buf, tr("Pestaña %d del arcón"), k + 1);
-            n = tip_add(tip, 0, COL(R_GOLD, 15), buf);
-            n = tip_add(tip, n, COL(R_GRAY, 15), "Una por cada acto al que llegás");
-        } else {
+        if (stash_tab_available(p, k))
+            return;
+        {
             n = tip_add(tip, 0, COL(R_GOLD, 15), "Comprar otra pestaña");
             snprintf(buf, sizeof buf, tr("Cuesta %d de oro"), stash_price(p));
             n = tip_add(tip, n, (int64_t)p->gold + p->stash_gold >= stash_price(p) ? COL(R_GRAY, 15) : TIP_RED, buf);
-            n = tip_add(tip, n, COL(R_GRAY, 15), "Cada una cuesta el triple que la anterior");
+            n = tip_add(tip, n, COL(R_GRAY, 15), "Free extra storage");
             snprintf(buf, sizeof buf, tr("Se pueden comprar %d más"), STASH_BUY_MAX - p->stash_bought);
             n = tip_add(tip, n, COL(R_GRAY, 15), buf);
             n = tip_add(tip, n, COL(R_BLUE, 15), p->stash_confirm ? "A otra vez: comprarla" : "A: comprarla");
@@ -16002,7 +20105,10 @@ static void draw_inventory(const Player *p)
             n = tip_add(tip, n, COL(R_BLUE, 15), pts);
         }
     }
-    draw_tip(tip, n, x, y, w, h, x0, x1);
+    if (under || (!shop && !p->stash_open && !p->cube_open && px - x0 >= 140))
+        fixed_item_tip(tip, n, tip_x, PANEL_Y, tip_width, PANEL_TOP - PANEL_Y - 4);
+    else
+        draw_tip(tip, n, x, y, w, h, x0, x1);
 }
 
 /* El rectángulo del objeto entero que está bajo el cursor (en la mochila, el
@@ -16020,9 +20126,9 @@ static void item_rect(const Player *p, const Item *it, int *x, int *y, int *w, i
         *x = px + CUBE_X + p->cube_x[k] * CELL;
         *y = py + CUBE_Y + p->cube_y[k] * CELL;
     } else if (p->inv_sel >= INV_STASH0 && p->inv_sel < INV_STAB0) {
-        int k = (int)(it - p->stash[p->stash_tab]);
-        *x = sx + STASH_GX + p->stash_x[p->stash_tab][k] * CELL;
-        *y = py + STASH_GY + p->stash_y[p->stash_tab][k] * CELL;
+        int k = (int)(it - stash_items_const(p, p->stash_tab));
+        *x = sx + STASH_GX + stash_x(p, p->stash_tab, k) * CELL;
+        *y = py + STASH_GY + stash_y(p, p->stash_tab, k) * CELL;
     } else {
         return;
     }
@@ -16180,6 +20286,12 @@ static void tree_entry_rect(const Player *p, int page, int i, int *x, int *y, in
     const SkillDef *s = skills_get(p->cls, i);
     if (s->page != page)
         return;
+    if (p->cls == 7 && war_tree_panel(page)) {
+        *x = panel_x(p) + k_war_tree_col[s->col - 1];
+        *y = PANEL_Y + k_war_tree_row[s->row - 1];
+        *w = *h = WAR_TREE_ICON;
+        return;
+    }
     *x = panel_x(p) + k_tree_col[s->col - 1];
     *y = PANEL_Y + k_tree_row[s->row - 1];
     *w = *h = 48;
@@ -16197,6 +20309,10 @@ static int skill_tip(const Player *p, int sel, TipLine *l)
 {
     int n = skills_count(p->cls), k = 0;
     char buf[96], eff[96];
+    if (sel == n + 2) {
+        k = tip_add(l, k, TIP_GOLD, "Town Portal");
+        return tip_add(l, k, TIP_WHITE, "Abre un portal al pueblo");
+    }
     if (sel >= n) {
         k = tip_add(l, k, TIP_GOLD, sel == n ? "Ataque" : "Lanzar");
         k = tip_add(l, k, TIP_WHITE, sel == n ? "El ataque normal con el arma que tenés:" : "Lanza el arma que tenés en la mano");
@@ -16239,23 +20355,36 @@ static int skill_tip(const Player *p, int sel, TipLine *l)
     return k;
 }
 
-/* El recuadro "Poner <habilidad> en:" con los cuatro botones y lo que tiene
-   cada uno; el marcado, con el borde dorado */
+static void draw_assignment_banks(const Player *p, int x, int y, int width, int selected)
+{
+    int column = width / 2;
+    for (int bank = 0; bank < 2; bank++) {
+        int left = x + bank * column;
+        const char *heading = tr(bank ? "Secondary slots" : "Primary slots");
+        font_draw_centered(left + column / 2, y, heading,
+                           font_fit(heading, 2, column - 12), COL(R_GOLD, 15));
+        for (int slot = 0; slot < NUM_BUTTONS; slot++) {
+            int active = selected == bank * NUM_BUTTONS + slot;
+            int row = y + 24 + slot * 37;
+            draw_button_bank(p, bank, slot, left + 10, row, 30);
+            const char *name = button_skill_name(p, p->buttons[bank][slot]);
+            char shortened[128];
+            font_draw(left + 45, row + 8, font_shorten(name, 1, column - 53, shortened, sizeof shortened),
+                      1, active ? COL(R_GOLD, 15) : COL(R_GRAY, 14));
+            if (active)
+                draw_frame(left + 6, row - 2, column - 12, 35, COL(R_GOLD, 15));
+        }
+    }
+}
+
 static void draw_assign_box(const Player *p, int what)
 {
-    int px = panel_x(p), x = px + 30, y = PANEL_Y + 110, w = PANEL_W - 60, h = 40 + NUM_BUTTONS * 38 + 26;
+    int x = panel_x(p) + 10, y = PANEL_Y + 110, w = PANEL_W - 20, h = 232;
     ui_box(x, y, w, h);
-    char title[96];
+    char title[128];
     snprintf(title, sizeof title, tr("Poner %s en:"), button_skill_name(p, what));
-    font_draw_centered(x + w / 2, y + 10, title, 2, COL(R_GOLD, 15));
-    for (int b = 0; b < NUM_BUTTONS; b++) {
-        int ry = y + 36 + b * 38;
-        draw_button(p, b, x + 14, ry, 32);
-        font_draw(x + 56, ry + 9, button_skill_name(p, p->buttons[b]), 2,
-                  b == p->assign_sel ? COL(R_GOLD, 15) : COL(R_GRAY, 14));
-        if (b == p->assign_sel)
-            draw_frame(x + 8, ry - 3, w - 16, 38, COL(R_GOLD, (s_ticks / 6) % 2 ? 15 : 11));
-    }
+    font_draw_centered(x + w / 2, y + 10, title, font_fit(title, 2, w - 24), COL(R_GOLD, 15));
+    draw_assignment_banks(p, x, y + 35, w, p->assign_sel);
     font_draw_centered(x + w / 2, y + h - 18, "Cruceta: elegir   A: poner   B: cancelar", 1, COL(R_STONE, 12));
 }
 
@@ -16266,15 +20395,7 @@ static void draw_buttons_page(const Player *p)
     draw_panel_header(p, "Botones", p->btn_pick ? "Cruceta: elegir   A: ponerla   B: volver"
                                                : "A: cambiar   Y: personaje   B: cerrar");
     ui_box(px, py, PANEL_W, 432);
-    font_draw_centered(px + PANEL_W / 2, py + 10, "Qué hace cada botón", 2, COL(R_GOLD, 15));
-    for (int b = 0; b < NUM_BUTTONS; b++) {
-        int ry = py + 40 + b * 52;
-        draw_button(p, b, px + 16, ry, 44);
-        font_draw(px + 70, ry + 14, button_skill_name(p, p->buttons[b]), 2,
-                  b == p->btn_sel ? COL(R_GOLD, 15) : COL(R_GRAY, 14));
-        if (b == p->btn_sel)
-            draw_frame(px + 10, ry - 4, PANEL_W - 20, 52, COL(R_GOLD, p->btn_pick || (s_ticks / 6) % 2 ? 15 : 11));
-    }
+    draw_assignment_banks(p, px, py + 18, PANEL_W, p->btn_sel);
     if (!p->btn_pick) {
         font_draw_centered(px + PANEL_W / 2, py + 260, "Elegí un botón y apretá A", 2, COL(R_STONE, 13));
         font_draw_centered(px + PANEL_W / 2, py + 284, "para cambiar lo que hace.", 2, COL(R_STONE, 13));
@@ -16291,10 +20412,15 @@ static void draw_buttons_page(const Player *p)
     fb_fill_rect(px + 10, ly - 6, PANEL_W - 20, 1, COL(R_GOLD, 9));
     for (int k = first; k < n && k < first + rows; k++) {
         int ry = ly + (k - first) * 29;
-        int what = cand[k], set = what == BTN_ATTACK ? ICONS_GENERIC : what == BTN_THROW ? ICONS_GENERIC : p->cls;
-        int icon = what == BTN_ATTACK ? ICON_ATTACK : what == BTN_THROW ? ICON_THROW : skills_get(p->cls, what)->icon;
-        draw_icon(set, icon, px + 20, ry, 26, LIGHT_LEVELS - 1);
-        uint8_t c = k == p->btn_list_sel ? COL(R_GOLD, 15) : what == p->buttons[p->btn_sel] ? COL(R_GRASS, 14) : COL(R_GRAY, 14);
+        int what = cand[k];
+        if (what == BTN_PORTAL)
+            draw_icon(ICONS_GENERIC, ICON_PORTAL, px + 20, ry, 26, LIGHT_LEVELS - 1);
+        else if (what >= 0)
+            draw_icon(p->cls, skills_get(p->cls, what)->icon, px + 20, ry, 26, LIGHT_LEVELS - 1);
+        else if (what != BTN_EMPTY)
+            draw_icon(ICONS_GENERIC, what == BTN_ATTACK ? ICON_ATTACK : ICON_THROW,
+                      px + 20, ry, 26, LIGHT_LEVELS - 1);
+        uint8_t c = k == p->btn_list_sel ? COL(R_GOLD, 15) : what == p->buttons[p->btn_sel / NUM_BUTTONS][p->btn_sel % NUM_BUTTONS] ? COL(R_GRASS, 14) : COL(R_GRAY, 14);
         font_draw(px + 54, ry + 6, button_skill_name(p, what), 2, c);
         if (k == p->btn_list_sel)
             draw_frame(px + 16, ry - 2, PANEL_W - 32, 30, COL(R_GOLD, (s_ticks / 6) % 2 ? 15 : 11));
@@ -16315,6 +20441,15 @@ static void draw_skill_tree(const Player *p)
     const char *file = tree_file(p->cls);
     ui_grid(file, 0, 4, 2, px, py);
     ui_grid(file, page == 3 ? 12 : page == 2 ? 8 : 4, 4, 2, px, py);
+    const uint8_t *war_panel = p->cls == 7 ? war_tree_panel(page) : NULL;
+    if (war_panel) {
+        /* Reuse an unmarked patch of the original stone backdrop. */
+        for (int y = 0; y < WAR_TREE_H; y += 60)
+            for (int x = 0; x < WAR_TREE_W; x += 56)
+                ui_frame_part(file, 4, px + 2 + x, py + 4 + y, 14, 14, 56,
+                              WAR_TREE_H - y < 60 ? WAR_TREE_H - y : 60);
+        fb_blit(war_panel, WAR_TREE_W, WAR_TREE_H, px + 2, py + 4);
+    }
 
     /* Nombres de las solapas, de arriba hacia abajo: páginas 3, 2 y 1 */
     char text[96];
@@ -16354,18 +20489,20 @@ static void draw_skill_tree(const Player *p)
         const SkillDef *s = skills_get(p->cls, i);
         if (s->page != page)
             continue;
-        int x = px + k_tree_col[s->col - 1], y = py + k_tree_row[s->row - 1];
+        int x, y, w, h;
+        tree_entry_rect(p, page, i, &x, &y, &w, &h);
         char why[48];
         int lvl = p->skill_lvl[i];
         int light = lvl > 0 ? LIGHT_LEVELS - 1 : can_learn(p, i, why, sizeof why) ? 18 : 8;
-        draw_icon(p->cls, s->icon, x, y, 48, light);
+        draw_icon(p->cls, s->icon, x, y, w, light);
         if (lvl > 0) {
             snprintf(text, sizeof text, "%d", lvl);
-            text_in(x + 41, y + 35, 23, 16, text, 2, COL(R_GRAY, 15));
+            text_in(x + (war_panel ? w + 1 : 41), y + (war_panel ? h - 15 : 35),
+                    war_panel ? 16 : 23, 16, text, war_panel ? 1 : 2, COL(R_GRAY, 15));
         }
         for (int b = 0, k = 0; b < NUM_BUTTONS; b++)
-            if (p->buttons[b] == i) {
-                font_draw(x + 2 + k * 10, y + 1, k_button_names[b], 1, COL(k_button_ramp[b], 15));
+            if (p->buttons[p->skill_set][b] == i) {
+                draw_button_hint(x + 2 + (k % 2) * 23, y + 1 + (k / 2) * font_height(1), b, 1);
                 k++;
             }
     }
@@ -16373,14 +20510,18 @@ static void draw_skill_tree(const Player *p)
     /* Ataque y Lanzar */
     int bx, by;
     generic_box(p, &bx, &by);
-    ui_box(bx, by, 60, 132);
-    static const int icons[2] = { ICON_ATTACK, ICON_THROW };
-    for (int k = 0; k < 2; k++) {
-        int value = k == 0 ? BTN_ATTACK : BTN_THROW;
-        draw_icon(ICONS_GENERIC, icons[k], bx + 6, by + 8 + k * 64, 48, LIGHT_LEVELS - 1);
+    ui_box(bx, by, 60, 196);
+    for (int k = 0; k < 3; k++) {
+        int value = tree_button_value(p->cls, skills_count(p->cls) + k);
+        if (value == BTN_PORTAL)
+            draw_icon(ICONS_GENERIC, ICON_PORTAL, bx + 6, by + 8 + k * 64, 48, LIGHT_LEVELS - 1);
+        else
+            draw_icon(ICONS_GENERIC, k == 0 ? ICON_ATTACK : ICON_THROW,
+                      bx + 6, by + 8 + k * 64, 48, LIGHT_LEVELS - 1);
         for (int b = 0, j = 0; b < NUM_BUTTONS; b++)
-            if (p->buttons[b] == value) {
-                font_draw(bx + 8 + j * 10, by + 9 + k * 64, k_button_names[b], 1, COL(k_button_ramp[b], 15));
+            if (p->buttons[p->skill_set][b] == value) {
+                draw_button_hint(bx + 8 + (j % 2) * 23,
+                                 by + 9 + k * 64 + (j / 2) * font_height(1), b, 1);
                 j++;
             }
     }
@@ -16392,7 +20533,14 @@ static void draw_skill_tree(const Player *p)
         return; /* el recuadro de los botones va encima: sin la descripción */
     TipLine tip[TIP_MAX];
     int k = skill_tip(p, sel, tip);
-    draw_tip(tip, k, x, y, w, h, x0, x1);
+    int tip_width = px - x0 - 20;
+    if (tip_width >= 110) {
+        font_draw(x0 + 8, PANEL_Y, "L1 / R1: Skill tabs", 2, COL(R_GOLD, 15));
+        int tip_y = by + 136;
+        fixed_item_tip(tip, k, x0 + 8, tip_y, tip_width, PANEL_TOP - tip_y - 4);
+    } else {
+        draw_tip(tip, k, x, y, w, h, x0, x1);
+    }
 }
 
 static void stats_tick(Player *p, const PlayerInput *pi)
@@ -16455,21 +20603,14 @@ static void draw_dialog(const Player *p)
 {
     int x0, x1;
     half_range(p, &x0, &x1);
-    int w = x1 - x0 - 60 > 440 ? 440 : x1 - x0 - 60, x = (x0 + x1) / 2 - w / 2, y = 50;
+    int w = dialog_text_width(p), x = (x0 + x1) / 2 - w / 2, y = 50;
     int opts[8], n = npc_options(p, units_id(p->dialog_npc), opts);
     /* Lo que dice: los textos son largos, así que se ven TALK_LINES renglones
        que van subiendo solos, como en el original */
     static char lines[64][128];
     int total = p->talk_text ? wrap_text(p->talk_text, w - 40, FONT_FORMAL, lines, 64) : 0;
     int shown = total < TALK_LINES ? total : TALK_LINES, lh = font_height(FONT_FORMAL) + 2;
-    int first = 0;
-    if (total > TALK_LINES) {
-        int per_line = TALK_LINE_TICKS;
-        if (p->talk_voice > 0)
-            per_line = (p->talk_voice - TALK_WAIT) / (total - TALK_LINES + 1);
-        first = (p->talk_ticks - TALK_WAIT) / (per_line > 1 ? per_line : 1);
-        first = first < 0 ? 0 : first > total - TALK_LINES ? total - TALK_LINES : first;
-    }
+    int first = dialog_first_line(p, total);
     int h = 64 + n * 24 + (shown ? shown * lh + 12 : 0);
     ui_dark_box(x, y, w, h);
     font_draw_centered(x + w / 2, y + 10, units_display_name(p->dialog_npc), 3, COL(R_GOLD, 15));
@@ -16496,7 +20637,8 @@ static void draw_dialog(const Player *p)
         font_draw(x + 20, y + 56 + n * 24 + i * lh, lines[first + i], FONT_FORMAL, COL(R_GRAY, 15));
     if (first + shown < total) /* sigue más abajo */
         font_draw_centered(x + w / 2, y + h - 12, "...", 1, COL(R_STONE, 12));
-    font_draw_centered(x + w / 2, y + h + 4, "A: elegir   B: salir", 1, COL(R_STONE, 12));
+    font_draw_centered(x + w / 2, y + h + 4, total > TALK_LINES ? "Right stick: Scroll   A: Select   B: Close"
+                                                             : "A: Select   B: Close", 1, COL(R_STONE, 12));
 }
 
 /* Lista de mercenarios de Kashya o Greiz: nombre, habilidad (o aura), nivel
@@ -16578,30 +20720,45 @@ static void draw_merc_portrait(const Player *p, int x, int y)
     draw_life_bar(x, y + 43, w, 5, hp, max_hp);
 }
 
-/* Los compañeros de las otras máquinas (en red, hasta 8 en la partida): una fila chica por cada
-   uno, arriba a la izquierda debajo del retrato del mercenario, con su color, su número, la clase,
-   el nivel y una barra de vida finita. Ocupan poco a propósito: con la pantalla partida no tienen
-   que tapar el juego (con 8 jugadores son 6 filas, unos 80 píxeles de alto) */
-#define PARTY_ROW 13
-#define PARTY_W   112
-static void draw_party_list(void)
+/* Compact roster for the current HUD view, ordered by global player ID. */
+static void draw_party_list(int viewer)
 {
-    int y = 64, x = 6;
+    enum { ROW = 25, WIDTH = 184 };
+    int x = 10, y = s_pl[viewer].merc_name ? 64 : 34;
     for (int i = 0; i < s_num_players; i++) {
-        const Player *o = &s_pl[i];
-        if (local_slot(o) >= 0)
+        const Player *other = &s_pl[i];
+        int slot = local_slot(other);
+        int missing = slot >= 0 && input_roster_missing(render_slot(slot));
+        if (other->net_departed || (i == viewer && !missing))
             continue;
-        int dead = o->state >= PS_DYING;
-        fb_shade_rect(x, y, PARTY_W, PARTY_ROW - 1, 10);
-        fb_fill_rect(x, y, 3, PARTY_ROW - 1, COL(o->label, 14)); /* su color (el de su nombre y del mapa) */
-        char text[48];
-        snprintf(text, sizeof text, "J%d %s %d", i + 1, game_class_name(o->cls), o->level_num);
-        if (font_width(text, 1) > PARTY_W - 8) /* (los nombres largos de algunos idiomas: la abreviatura) */
-            snprintf(text, sizeof text, "J%d %s %d", i + 1, s_classes[o->cls].abbr, o->level_num);
-        font_draw(x + 5, y - 2, text, 1, dead ? COL(R_STONE, 9) : COL(R_GRAY, 15));
+
+        int dead = other->state >= PS_DYING;
+        uint8_t color = COL(other->label, 15);
+        fb_shade_rect(x, y, WIDTH, ROW - 1, 10);
+        fb_fill_rect(x, y, 24, 24, color);
+        fb_fill_rect(x + 1, y + 1, 22, 22, COL(R_STONE, 2));
+        char path[64];
+        snprintf(path, sizeof path, "hireables/%sicon", s_classes[other->cls].voice);
+        int w, h;
+        if (ui_frame_size(path, 0, &w, &h))
+            ui_frame_scaled(path, 0, x + 1, y + 1, 22, 22, LIGHT_LEVELS - 1);
+        else
+            font_draw_centered(x + 12, y + 3, s_classes[other->cls].abbr, 1, color);
+        char number[2] = { (char)('1' + i), 0 };
+        font_draw(x + 28, y + 3, number, 1, color);
+        const char *zone = other->level ? str_get(other->level->name) : game_class_name(other->cls);
+        char reconnect[112];
+        if (missing) {
+            snprintf(reconnect, sizeof reconnect, "Start: %s", tr("Reconnect Controller"));
+            zone = reconnect;
+        }
+        char short_zone[96];
+        zone = font_shorten(zone, 1, WIDTH - 46, short_zone, sizeof short_zone);
+        font_draw(x + 44, y + 3, zone, 1,
+                  dead || missing ? COL(R_STONE, 12) : COL(R_GRAY, 15));
         if (!dead)
-            draw_life_bar(x + 5, y + PARTY_ROW - 4, PARTY_W - 8, 2, o->hp, o->hp_max);
-        y += PARTY_ROW;
+            draw_life_bar(x + 44, y + 19, WIDTH - 48, 2, other->hp, other->hp_max);
+        y += ROW;
     }
 }
 
@@ -16641,9 +20798,16 @@ static void draw_shop_panel(Player *p)
     half_range(p, &x0, &x1);
     draw_panel_header_at(px, units_display_name(p->dialog_npc),
                          p->gambling       ? "A: apostar   B: volver"
-                         : p->shop_selling ? "LB/RB: solapas   B: volver"
-                                           : "A: comprar   LB/RB: solapas   B: volver");
+                         : p->shop_selling ? "LB: solapas   B: volver"
+                         : p->held.type    ? "X: Sell held item   Start: Inventory"
+                                           : "A: Buy to hand   X: Buy to bag   B: Back");
     ui_grid("panel/buysell", 0, 4, 2, px, py);
+    if (!p->gambling && vendor_repairs(units_id(p->dialog_npc))) {
+        const uint8_t gold = COL(R_GOLD, 15);
+        fb_fill_rect(px + 233, py + 38, 13, 6, gold);
+        fb_fill_rect(px + 238, py + 44, 3, 10, gold);
+        font_draw(px + 250, py + 37, "Y: Repair", 2, gold);
+    }
     if (p->gambling) {
         ui_frame("panel/buyselltabs", 0, px + 1, py + 1);
         text_in(px + 1, py + 2, 79, 24, "Apostar", 2, COL(R_GOLD, 15));
@@ -16664,10 +20828,9 @@ static void draw_shop_panel(Player *p)
         const ItemType *t = items[i]->type;
         int x = px + 16 + col[i] * CELL, y = py + 63 + row[i] * CELL, w, h;
         fb_blend_rect(x, y, t->inv_w * CELL, t->inv_h * CELL,
-                      meets_reqs(p, t) ? COL(R_BLUE, 4) : COL(R_RED, 8), BLEND_50);
+                      p->gambling || meets_reqs(p, t) ? COL(R_BLUE, 4) : COL(R_RED, 8), BLEND_50);
         items_inv_size(t, &w, &h);
-        Item base = items_make(t); /* lo de la apuesta se ve como el objeto común */
-        items_draw_item(p->gambling ? &base : items[i], x + (t->inv_w * CELL - w) / 2, y + (t->inv_h * CELL - h) / 2);
+        items_draw_item(items[i], x + (t->inv_w * CELL - w) / 2, y + (t->inv_h * CELL - h) / 2);
         if (!p->gambling)
             draw_stack_count(items[i], x, y, t->inv_w * CELL, t->inv_h * CELL);
     }
@@ -16689,35 +20852,98 @@ static void draw_shop_panel(Player *p)
     shop_rect_cb(&ctx, p->shop_sel, &x, &y, &w, &h);
     draw_frame(x - 1, y - 1, w + 2, h + 2, COL(R_GOLD, (s_ticks / 6) % 2 ? 15 : 11));
     TipLine tip[TIP_MAX];
-    if (p->gambling) { /* no se sabe qué es: el objeto común y lo que cuesta */
-        Item base = items_make(items[p->shop_sel]->type);
-        int k = item_tip(p, &base, tip);
-        int price = items_gamble_price(base.type, p->level_num);
+    if (p->gambling) {
+        const ItemType *type = items[p->shop_sel]->type;
+        int price = items_gamble_price(type, p->level_num);
+        ui_dark_box(px + 16, py + 28, 290, 34);
+        text_in(px + 20, py + 28, 280, 17, type->name, 2, TIP_WHITE);
         snprintf(text, sizeof text, tr("Apostar: %d"), price);
-        k = tip_add(tip, k, p->gold < price ? TIP_RED : TIP_GOLD, text);
-        draw_tip(tip, k, x, y, w, h, x0, x1);
+        text_in(px + 20, py + 45, 280, 17, text, 2, p->gold < price ? TIP_RED : TIP_GOLD);
         return;
     }
     int k = item_tip(p, items[p->shop_sel], tip);
+    k = weapon_comparison_hint(p, items[p->shop_sel]->type, tip, k);
     int price = items_price(items[p->shop_sel], 0);
     snprintf(text, sizeof text, "%s: %d", tr("Costo"), price);
     k = tip_add(tip, k, p->gold < price ? TIP_RED : TIP_GOLD, text);
-    if (strcmp(items[p->shop_sel]->type->code, "tsc") == 0) {
+    if (strcmp(items[p->shop_sel]->type->code, "tsc") == 0 ||
+        strcmp(items[p->shop_sel]->type->code, "isc") == 0) {
         int fill = shop_fill_count(p, items[p->shop_sel]->type);
         snprintf(text, sizeof text, tr("X: llenar la pila (%d por %d)"), fill, fill * price);
         k = tip_add(tip, k, TIP_WHITE, text);
     }
-    draw_tip(tip, k, x, y, w, h, x0, x1);
+    int cs = compare_slot(p, items[p->shop_sel]->type);
+    int tip_x = s_num_local == 1 ? panel_x(p) + 6 : px + 6;
+    int tip_width = PANEL_W - 12;
+    item_tip_center(p, &tip_x, &tip_width);
+    if (cs >= 0 && s_num_local == 1) {
+        TipLine equipped[TIP_MAX], body[TIP_MAX];
+        int ne = tip_add(equipped, 0, TIP_GOLD, "EQUIPADO");
+        int nb = item_tip(p, &p->equip[cs], body);
+        for (int i = 0; i < nb && ne < TIP_MAX; i++)
+            equipped[ne++] = body[i];
+        k = compare_lines(items[p->shop_sel], &p->equip[cs], tip, k);
+        int height = (PANEL_TOP - PANEL_Y - 8) / 2;
+        fixed_item_tip(equipped, ne, tip_x, PANEL_Y, tip_width, height);
+        fixed_item_tip(tip, k, tip_x, PANEL_Y + height + 4, tip_width, height);
+    } else {
+        fixed_item_tip(tip, k, tip_x, PANEL_Y, tip_width, PANEL_TOP - PANEL_Y - 4);
+    }
 }
 
 /* La tienda: con un solo jugador, su panel con el inventario al lado; con
    dos, uno u otro (el inventario mientras vende) */
+static void draw_repair(const Player *p)
+{
+    int x0, x1;
+    half_range(p, &x0, &x1);
+    int w = x1 - x0 - 20;
+    if (w > 600)
+        w = 600;
+    int x = (x0 + x1 - w) / 2, y = 52;
+    ui_dark_box(x, y, w, 375);
+    font_draw_centered(x + w / 2, y + 14, "Repair", 3, TIP_GOLD);
+    font_draw_centered(x + w / 2, y + 47, "A: Repair item   X: Equipped   Y: All   B: Back", 2, TIP_WHITE);
+    int list[SLOT_COUNT + BAG_MAX], count = repair_list(p, list);
+    if (!count) {
+        font_draw_centered(x + w / 2, y + 100, "Nothing to repair", 2, TIP_WHITE);
+        return;
+    }
+    int first = p->repair_sel > 7 ? p->repair_sel - 7 : 0;
+    for (int i = first; i < count && i < first + 8; i++) {
+        int slot = list[i];
+        const Item *item = slot < SLOT_COUNT ? &p->equip[slot] : &p->bag[slot - SLOT_COUNT];
+        char row[128], label[64];
+        int max = durability_max(item);
+        snprintf(row, sizeof row, "%s  %s  %d/%d  %d gold", slot < SLOT_COUNT ? "[E]" : "[Bag]",
+                 items_label(item, label, sizeof label), max - item->wear, max, repair_cost(item));
+        text_in(x + 10, y + 80 + (i - first) * 25, w - 20, 23, row, 2, i == p->repair_sel ? TIP_GOLD : TIP_WHITE);
+    }
+    char info[112];
+    if (p->repair_confirm) {
+        int total = repair_total(p, list, count, p->repair_confirm);
+        snprintf(info, sizeof info, "%d gold   A: Confirm   B: Cancel", total);
+    } else {
+        snprintf(info, sizeof info, "Gold: %d", p->gold);
+    }
+    font_draw_centered(x + w / 2, y + 323, info, 2, TIP_GOLD);
+}
+
 static void draw_shop(Player *p)
 {
-    if (s_num_local == 1 || !p->shop_selling)
-        draw_shop_panel(p);
-    if (s_num_local == 1 || p->shop_selling)
+    if (p->repair_open && active_gameplay().durability) {
+        draw_repair(p);
+        return;
+    }
+    if (p->shop_selling) {
+        if (s_num_local == 1)
+            draw_shop_panel(p);
         draw_inventory(p);
+    } else {
+        if (s_num_local == 1)
+            draw_inventory(p);
+        draw_shop_panel(p);
+    }
 }
 
 /* ---- Barra de control del juego (panel/800ctrlpnl7) ----
@@ -16742,7 +20968,12 @@ static void draw_orb(int frame, int x, int y, float fill, int half)
 
 static void draw_button(const Player *p, int b, int x, int y, int size)
 {
-    int what = p->buttons[b];
+    draw_button_bank(p, p->skill_set, b, x, y, size);
+}
+
+static void draw_button_bank(const Player *p, int bank, int b, int x, int y, int size)
+{
+    int what = p->buttons[bank][b];
     const Item *ammo = NULL;
     fb_fill_rect(x, y, size, size, COL(R_GRAY, 0));
     if (what == BTN_ATTACK) {
@@ -16753,6 +20984,13 @@ static void draw_button(const Player *p, int b, int x, int y, int size)
         int can = items_can_throw(p->equip[SLOT_WEAPON].type);
         draw_icon(ICONS_GENERIC, ICON_THROW, x, y, size, can ? LIGHT_LEVELS - 1 : 10);
         ammo = can ? &p->equip[SLOT_WEAPON] : NULL;
+    } else if (what == BTN_PORTAL) {
+        draw_icon(ICONS_GENERIC, ICON_PORTAL, x, y, size, LIGHT_LEVELS - 1);
+        int scroll = tp_find(p);
+        if (scroll >= 0)
+            ammo = &p->bag[scroll];
+        else
+            fb_blend_rect(x, y, size, size, COL(R_GRAY, 0), BLEND_50);
     } else if (what >= 0) {
         const SkillDef *s = skills_get(p->cls, what);
         int usable = s->aura || (p->mana >= skill_mana(s, p->skill_lvl[what]) && weapon_allows(p, s));
@@ -16777,7 +21015,10 @@ static void draw_button(const Player *p, int b, int x, int y, int size)
         snprintf(q, sizeof q, "%d", ammo->amount);
         font_draw(x + size - font_width(q, 1) - 2, y + 2, q, 1, COL(R_GRAY, 15));
     }
-    font_draw(x + 3, y + size - 11, k_button_names[b], 2, COL(k_button_ramp[b], 15));
+    if (p->skill_set)
+        draw_frame(x, y, size, size, COL(R_BLUE, 13));
+    int hint_scale = skill_button_name(b)[1] ? 1 : 2;
+    draw_button_hint(x + 3, y + size - font_height(hint_scale) - 3, b, 2);
 }
 
 /* Barra de estamina (amarilla; roja y titilando si se agotó) y la de
@@ -16786,7 +21027,7 @@ static void draw_stamina_exp(const Player *p, int sx, int sy, int ex, int ey)
 {
     int fill = (int)(102 * p->stamina / p->stamina_max + 0.5f);
     uint8_t c = p->exhausted ? COL(R_RED, (s_ticks / 5) % 2 ? 12 : 8)
-              : p->stamina_boost_ticks > 0 ? COL(R_GRASS, 11) : COL(R_GOLD, 11);
+              : stamina_boost_active(p) ? COL(R_GRASS, 11) : COL(R_GOLD, 11);
     fb_fill_rect(sx, sy, fill, 18, c);
     fb_hline(sx, sx + fill - 1, sy, COL(R_GOLD, 14));
     const CharClass *cl = &s_classes[p->cls];
@@ -16813,19 +21054,75 @@ static void draw_arrow(int x, int y, int dir, uint8_t color)
     }
 }
 
+enum { BELT_REFILL_ICON = 29 };
+
+static void draw_refill_clock(int x, int y, int ticks)
+{
+    static uint8_t phase[BELT_REFILL_ICON][BELT_REFILL_ICON];
+    static int ready;
+    const int size = BELT_REFILL_ICON;
+    if (!ready) {
+        for (int row = 0; row < size; row++)
+            for (int col = 0; col < size; col++) {
+                float center = (size - 1) * 0.5f;
+                float angle = atan2f(col - center, center - row);
+                if (angle < 0.0f)
+                    angle += 6.283185307f;
+                phase[row][col] = (uint8_t)(angle * (255.0f / 6.283185307f));
+            }
+        ready = 1;
+    }
+    int progress = (BELT_REFILL_DELAY - ticks) * 255 / BELT_REFILL_DELAY;
+    for (int row = 1; row < size - 1; row++) {
+        int start = -1;
+        for (int col = 1; col < size; col++) {
+            if (col < size - 1 && phase[row][col] >= progress) {
+                if (start < 0)
+                    start = col;
+            } else if (start >= 0) {
+                fb_shade_rect(x + start, y + row, col - start, 1, 8);
+                start = -1;
+            }
+        }
+    }
+}
+
 static void draw_belt_slots(const Player *p, int x, int y)
 {
     for (int i = 0; i < BELT_SLOTS; i++) {
         int cx = x + i * BELT_STEP;
-        if (p->belt[i].type) {
+        int count = belt_count(p, i);
+        int capacity = belt_capacity(p);
+        if (p->belt[i].type)
             items_draw_item(&p->belt[i], cx, y);
-            if (is_potion(p->belt[i].type)) { /* los tragos que le quedan */
-                char q[8];
-                snprintf(q, sizeof q, "%d", p->belt[i].amount);
-                font_draw(cx + 27 - font_width(q, 1), y + 18, q, 1, COL(R_GRAY, 15));
-            }
+        char fill[12];
+        snprintf(fill, sizeof fill, "%d/%d", count, capacity);
+        int width = font_width(fill, 1);
+        fb_shade_rect(cx + 27 - width - 1, y + 20, width + 2, 10, 8);
+        font_draw(cx + 27 - width, y + 18, fill, 1, COL(R_GRAY, 15));
+        int ticks = p->belt_refill_ticks[i];
+        int candidate = ticks > 0 && !p->inv_open ? belt_refill_candidate(p, i) : -1;
+        if (candidate >= 0) {
+            const Item *potion = &p->bag[candidate];
+            int reserve = 0;
+            int match_tier = active_gameplay().potion_match_tier;
+            for (int k = 0; k < p->bag_count; k++)
+                if (is_potion(p->bag[k].type) && belt_accepts(p, i, &p->bag[k], match_tier))
+                    reserve += stack_count(&p->bag[k]);
+            int space = capacity - count;
+            int pending = space < reserve ? space : reserve;
+            int top = y - 45, size = BELT_REFILL_ICON;
+            fb_fill_rect(cx, top, size, size, COL(R_STONE, 5));
+            items_draw_icon(potion->type, cx + 3, top + 2, 23);
+            draw_refill_clock(cx, top, ticks);
+            draw_frame(cx, top, size, size, COL(R_GOLD, 11));
+            char count_text[8];
+            snprintf(count_text, sizeof count_text, "%d", pending);
+            font_draw_centered(cx + size / 2, top + 5, count_text, 2, COL(R_GRAY, 15));
         }
-        draw_arrow(cx + 1, y + 1, i, COL(R_GOLD, p->belt[i].type ? 15 : 9));
+        int arrow_x = cx + (BELT_STEP - 7) / 2;
+        fb_blend_rect(arrow_x - 2, y - 12, 12, 11, COL(R_GRAY, 0), BLEND_25);
+        draw_arrow(arrow_x, y - 10, i, COL(R_GOLD, p->belt[i].type ? 15 : 9));
         if (p->inv_open && p->inv_page == 0 && p->inv_sel == INV_BELT0 + i)
             draw_frame(cx - 1, y - 1, 30, 30, COL(R_GOLD, 15));
     }
@@ -16851,10 +21148,42 @@ static void draw_player_messages(void)
         if (p->message_ticks <= 0)
             continue;
         /* con dos jugadores, más abajo: con un panel abierto los botones se corren arriba del aviso */
+        if (s_num_local > 2) {
+            int width = SCREEN_W / s_num_local;
+            char shortened[128];
+            const char *text = font_shorten(p->message, 1, width - 18, shortened, sizeof shortened);
+            draw_banner_line((2 * i + 1) * width / 2, PANEL_TOP - 35, width - 18, text, 1, p->message_color);
+            continue;
+        }
         int w = font_width(p->message, 2), h = font_height(2), y = s_num_local == 1 ? PANEL_TOP - 24 : PANEL_TOP - 19;
         int cx = s_num_local == 1 ? SCREEN_W / 2 : i == 0 ? 130 + w / 2 : SCREEN_W - 130 - w / 2;
         ui_dark_box(cx - w / 2 - 6, y - 3, w + 12, h + 6);
-        font_draw_centered(cx, y, p->message, 2, COL(R_RED, 13));
+        font_draw_centered(cx, y, p->message, 2, p->message_color);
+    }
+}
+
+static void draw_player_subtitles(void)
+{
+    if (!s_subtitles)
+        return;
+    for (int i = 0; i < s_num_local; i++) {
+        const Player *p = &s_pl[s_local[i]];
+        if (p->subtitle_ticks <= 0 || p->talk_text || p->reading)
+            continue;
+        int x0, x1;
+        half_range(p, &x0, &x1);
+        char lines[3][128];
+        int count = wrap_text(p->subtitle, x1 - x0 - 36, 2, lines, 3);
+        int cx = (x0 + x1) / 2, width = 0, line_height = font_height(2) + 2;
+        for (int l = 0; l < count; l++) {
+            int w = font_width(lines[l], 2);
+            if (w > width)
+                width = w;
+        }
+        int y = PANEL_TOP - 40 - count * line_height;
+        ui_dark_box(cx - width / 2 - 8, y - 4, width + 16, count * line_height + 8);
+        for (int l = 0; l < count; l++)
+            font_draw_centered(cx, y + l * line_height, lines[l], 2, COL(R_GRAY, 15));
     }
 }
 
@@ -16878,31 +21207,44 @@ static void draw_value(int cx, int y, int value, int max)
    derecha; A y B en los huecos, X e Y encima de ellos. */
 static void draw_hud_single(const Player *p)
 {
+    int extra = SCREEN_W - SCREEN_BASE_W;
+    int x = extra / 2;
     fb_fill_rect(0, SCREEN_H - 48, SCREEN_W, 48, COL(R_GRAY, 0));
     ui_frame(CTRL_PANEL, 0, 0, PANEL_TOP);
-    ui_frame(CTRL_PANEL, 1, 165, MIDDLE_TOP);
-    ui_frame(CTRL_PANEL, 2, 293, MIDDLE_TOP);
-    ui_frame(CTRL_PANEL, 3, 421, MIDDLE_TOP);
-    ui_frame(CTRL_PANEL, 4, 549, MIDDLE_TOP);
-    ui_frame(CTRL_PANEL, 5, 683, PANEL_TOP);
+    /* Stretch the plain stone once per gap to avoid a seam every 16 pixels. */
+    if (x > 0) {
+        ui_frame_stretch_strip(CTRL_PANEL, 1, 165, MIDDLE_TOP, 24, 16, x);
+        ui_frame_stretch_strip(CTRL_PANEL, 1, 635 + x, MIDDLE_TOP, 24, 16, x);
+    }
+    ui_frame(CTRL_PANEL, 1, x + 165, MIDDLE_TOP);
+    ui_frame(CTRL_PANEL, 2, x + 293, MIDDLE_TOP);
+    ui_frame(CTRL_PANEL, 3, x + 421, MIDDLE_TOP);
+    ui_frame(CTRL_PANEL, 4, x + 549, MIDDLE_TOP);
+    ui_frame(CTRL_PANEL, 5, extra + 683, PANEL_TOP);
 
     draw_orb(p->poison_ticks > 0 ? 2 : 0, 29, PANEL_TOP + 11, (float)p->hp / p->hp_max, 0);
     ui_frame("panel/overlap", 0, 28, PANEL_TOP + 11);
-    draw_orb(1, 689, PANEL_TOP + 11, p->mana_max > 0 ? (float)p->mana / p->mana_max : 0.0f, 0);
-    ui_frame("panel/overlap", 1, 690, PANEL_TOP + 7);
+    draw_orb(1, extra + 689, PANEL_TOP + 11, p->mana_max > 0 ? (float)p->mana / p->mana_max : 0.0f, 0);
+    ui_frame("panel/overlap", 1, extra + 690, PANEL_TOP + 7);
 
-    draw_stamina_exp(p, 273, PANEL_TOP + 77, 256, PANEL_TOP + 65);
-    ui_frame("panel/runbutton", p->running ? 2 : 0, 255, PANEL_TOP + 74);
-    ui_frame("panel/menubutton", 0, 392, PANEL_TOP + 64);
-    draw_belt_slots(p, 422, PANEL_TOP + 64);
-    draw_skill_up(p, 563, PANEL_TOP + 66);
+    draw_stamina_exp(p, x + 273, PANEL_TOP + 77, x + 256, PANEL_TOP + 65);
+    ui_frame("panel/runbutton", p->running ? 2 : 0, x + 255, PANEL_TOP + 74);
+    ui_frame("panel/menubutton", 0, x + 392, PANEL_TOP + 64);
+    draw_belt_slots(p, hud_belt_x(-1), PANEL_TOP + 64);
+    draw_skill_up(p, x + 563, PANEL_TOP + 66);
     if (p->stat_points > 0)
-        ui_frame("panel/level", (s_ticks / 10) % 2, 206, PANEL_TOP + 66);
+        ui_frame("panel/level", (s_ticks / 10) % 2, x + 206, PANEL_TOP + 66);
 
     draw_button(p, 0, 117, PANEL_TOP + 56, SKILL_SIZE);
-    draw_button(p, 2, 117, PANEL_TOP + 4, SKILL_SIZE);
-    draw_button(p, 1, 635, PANEL_TOP + 56, SKILL_SIZE);
-    draw_button(p, 3, 635, PANEL_TOP + 4, SKILL_SIZE);
+    draw_button(p, 1, extra + 635, PANEL_TOP + 56, SKILL_SIZE);
+    if (x >= SKILL_SIZE + 8) {
+        int inset = (x - SKILL_SIZE) / 2;
+        draw_button(p, 2, 165 + inset, PANEL_TOP + 56, SKILL_SIZE);
+        draw_button(p, 3, 635 + x + inset, PANEL_TOP + 56, SKILL_SIZE);
+    } else {
+        draw_button(p, 2, 117, PANEL_TOP + 4, SKILL_SIZE);
+        draw_button(p, 3, extra + 635, PANEL_TOP + 4, SKILL_SIZE);
+    }
     draw_pet_bar(p, 117, PANEL_TOP + 2 - PET_ROW, 0); /* arriba de X y A */
 }
 
@@ -16937,8 +21279,10 @@ static void draw_hud_half(const Player *p, int right)
     int dx = strip - STRIP_FROM;
     draw_stamina_exp(p, dx + 108, PANEL_TOP + 77, dx + STRIP_FROM + 2, PANEL_TOP + 65);
     ui_frame("panel/menubutton", 0, dx + 227, PANEL_TOP + 64);
-    draw_belt_slots(p, dx + 257, PANEL_TOP + 64);
-    font_draw(right ? housing - 20 : 121, PANEL_TOP + 44, right ? "J2" : "J1", 2, COL(p->label, 14));
+    draw_belt_slots(p, hud_belt_x(right), PANEL_TOP + 64);
+    char seat[12];
+    snprintf(seat, sizeof seat, "J%d", render_slot(right) + 1);
+    font_draw(right ? housing - 20 : 121, PANEL_TOP + 44, seat, 2, COL(p->label, 14));
 
     /* Botones en cuadrado, como en el joystick: X e Y arriba, A y B abajo */
     int size = 36, bx = right ? SCREEN_W - 2 * size - 12 : 8, by = PANEL_TOP - 2 * size - 22;
@@ -17033,17 +21377,11 @@ static int player_effects(const Player *p, Effect *e)
         n = effect_idx(e, n, WAR, p->hex_skill, p->hex_ticks, 0);
     if (p->ward > 0)
         n = effect_idx(e, n, WAR, p->ward_skill, -1, 0);
-    /* El santuario que dura: el ícono de la habilidad que hace algo parecido */
     if (p->shrine_ticks > 0) {
-        static const struct { int code, cls; const char *skill; } k_shrine[] = {
-            { 6, PAL, "Defiance" },        { 7, PAL, "Might" },       { 8, PAL, "Resist Fire" },
-            { 9, PAL, "Resist Cold" },     { 10, PAL, "Resist Lightning" }, { 11, PAL, "Cleansing" },
-            { 12, BAR, "Battle Command" }, { 13, SOR, "Warmth" },     { 14, PAL, "Vigor" },
-            { 15, PAL, "Meditation" },
-        };
-        for (unsigned k = 0; k < sizeof k_shrine / sizeof k_shrine[0]; k++)
-            if (k_shrine[k].code == p->shrine_kind)
-                n = effect_skill(e, n, k_shrine[k].cls, k_shrine[k].skill, p->shrine_ticks, 0);
+        int cls;
+        const char *name = shrine_icon_skill(p->shrine_kind, &cls);
+        if (name)
+            n = effect_skill(e, n, cls, name, p->shrine_ticks, 0);
     }
     /* Las pociones que duran */
     n = effect_item(e, n, "hp3", p->regen_life_ticks);
@@ -17070,8 +21408,8 @@ static int player_effects(const Player *p, Effect *e)
     return n;
 }
 
-/* La fila de íconos centrada en `cx`, con la base en `y` (dos filas si no entran en `width`) */
-static void draw_effects(const Player *p, int cx, int y, int width)
+/* Effects grow leftward from the refill row, wrapping upward when needed. */
+static void draw_effects(const Player *p, int right, int y, int width)
 {
     Effect e[EFFECTS_MAX];
     int n = player_effects(p, e);
@@ -17079,8 +21417,8 @@ static void draw_effects(const Player *p, int cx, int y, int width)
         return;
     int per_row = width / EFFECT_STEP > 0 ? width / EFFECT_STEP : 1;
     for (int k = 0; k < n; k++) {
-        int row = k / per_row, in_row = n - row * per_row < per_row ? n - row * per_row : per_row;
-        int x = cx - (in_row * EFFECT_STEP - (EFFECT_STEP - EFFECT_ICON)) / 2 + (k % per_row) * EFFECT_STEP;
+        int row = k / per_row;
+        int x = right - EFFECT_ICON - (k % per_row) * EFFECT_STEP;
         int top = y - EFFECT_ICON - row * (EFFECT_ICON + 4);
         if (e[k].ticks > 0 && e[k].ticks < 3 * TICK_RATE && (s_anim_ticks / 6) % 2) /* se está por terminar */
             continue;
@@ -17151,6 +21489,10 @@ static void merc_thanks(const Player *p)
 static void merc_equip_from_bag(Player *p, int slot, int k)
 {
     Item it = p->bag[k];
+    if (items_unidentified(&it)) {
+        show_message(p, "Objeto sin identificar");
+        return;
+    }
     const char *why;
     if (!merc_can_use(p, it.type, &why)) {
         show_message(p, why);
@@ -17211,12 +21553,12 @@ static void merc_page_tick(Player *p, const PlayerInput *pi)
         p->merc_sel = nav_nearest(MERC_SLOTS, p->merc_sel, dx, dy, merc_slot_rect_cb, p);
     if (!pi->action && !pi->drop)
         return;
-    if (p->merc_sel == MSLOT_SHIELD) {
-        show_message(p, "La pícara no usa escudo");
+    if (p->merc_sel == MSLOT_SHIELD && s_hire_type[p->merc_type].act != 3) {
+        show_message(p, "Este mercenario no usa escudo");
         return;
     }
     if (p->merc_dead) {
-        show_message(p, "Está muerta: resucitala con Kashya");
+        show_message(p, "Resucita a tu mercenario con un reclutador");
         return;
     }
     if (pi->action) { /* A: elegir de la mochila */
@@ -17248,105 +21590,133 @@ static void merc_page_tick(Player *p, const PlayerInput *pi)
    encima cuando se elige qué ponerle */
 static void draw_merc_page(const Player *p)
 {
-    int px = panel_x(p), py = PANEL_Y, x0, x1;
-    half_range(p, &x0, &x1);
+    int px = panel_x(p), py = PANEL_Y;
+    int side_by_side = lay_alone(p);
+    int slot = p->merc_sel >= 0 && p->merc_sel < MERC_SLOTS ? p->merc_sel : 0;
+    int list[BAG_MAX];
+    int count = p->merc_pick ? merc_candidates(p, slot, list) : 0;
+    int selected = p->pick_sel >= 0 && p->pick_sel < count ? list[p->pick_sel] : -1;
+    const Item *equipped = &p->merc_equip[slot];
     char text[96];
     snprintf(text, sizeof text, "%s: %s", MERC_ACT(p->merc_type).title, merc_name_of(p->merc_type, p->merc_name));
-    draw_panel_header(p, text, p->merc_pick ? "A: ponérselo   B: volver"
-                                            : "A: elegir de la mochila   X: sacar   Y: inventario");
+    draw_panel_header(p, text, p->merc_pick ? "Up / Down: Compare   A: Equip   B: Back"
+                                            : "A: Choose gear   X: Remove   Y: Quests");
     ui_grid("panel/npcinv", 0, 4, 2, px, py);
     MercStats ms;
     merc_stats_gear(p, &ms);
     uint8_t white = COL(R_GRAY, 15), gold = COL(R_GOLD, 15);
 
-    /* Equipo; el escudo no lo usa */
+    int shield_slot_available = s_hire_type[p->merc_type].act == 3;
     for (int sl = 0; sl < MERC_SLOTS; sl++) {
         int x, y, w, h;
         merc_slot_rect_cb(p, sl, &x, &y, &w, &h);
         const Item *it = &p->merc_equip[sl];
         const char *why;
-        if (sl == MSLOT_SHIELD)
+        if (sl == MSLOT_SHIELD && !shield_slot_available)
             fb_shade_rect(x, y, w, h, 8);
         if (!it->type)
             continue;
-        if (!merc_can_use(p, it->type, &why))
+        if (!merc_slot_fits(p, sl, it->type) || !merc_can_use(p, it->type, &why))
             fb_blend_rect(x, y, w, h, COL(R_RED, 8), BLEND_50);
         int iw, ih;
         items_inv_size(it->type, &iw, &ih);
         items_draw_item(it, x + (w - iw) / 2, y + (h - ih) / 2);
     }
 
-    /* Datos */
-    int hp = ms.hp_max, max_hp = ms.hp_max;
-    if (p->merc_unit >= 0)
-        units_merc_health(p->merc_unit, &hp, &max_hp);
-    if (p->merc_dead)
-        hp = 0;
-    text_in(px + 3, py + 197, 154, 20, merc_name_of(p->merc_type, p->merc_name), 2, gold);
-    snprintf(text, sizeof text, tr("Vida: %d / %d"), hp, max_hp);
-    text_in(px + 161, py + 197, 155, 20, text, 2, p->merc_dead ? COL(R_RED, 13) : white);
-    text_in(px + 5, py + 222, 124, 35, str_get(s_hire_type[p->merc_type].desc), 2, white);
-    snprintf(text, sizeof text, tr("Nivel %d"), p->merc_level);
-    text_in(px + 134, py + 222, 52, 35, text, 1, white);
-    snprintf(text, sizeof text, tr("Puntería %d"), ms.ar);
-    text_in(px + 190, py + 222, 125, 35, text, 2, white);
-    static const char *const left[4] = { "strchrstr", "strchrdex", NULL, "strchrdef" };
-    static const char *const right[4] = { "Res. fuego", "Res. frío", "Res. rayo", "Res. veneno" };
-    for (int r = 0; r < 4; r++) {
-        int y = py + 265 + r * 24;
-        text_in(px + 5, y, 100, 18, left[r] ? str_get(left[r]) : "Daño", 1, white);
-        if (r == 0) snprintf(text, sizeof text, "%d", ms.str);
-        else if (r == 1) snprintf(text, sizeof text, "%d", ms.dex);
-        else if (r == 2) snprintf(text, sizeof text, "%d-%d", ms.dmin, ms.dmax);
-        else snprintf(text, sizeof text, "%d", ms.defense);
-        text_in(px + 106, y, 51, 18, text, 2, white);
-        text_in(px + 163, y, 99, 18, right[r], 1, white);
-        snprintf(text, sizeof text, "%d%%", ms.resist);
-        text_in(px + 263, y, 52, 18, text, 2, white);
+    if (side_by_side || (!equipped->type && selected < 0)) {
+        /* Datos */
+        int hp = ms.hp_max, max_hp = ms.hp_max;
+        if (p->merc_unit >= 0)
+            units_merc_health(p->merc_unit, &hp, &max_hp);
+        if (p->merc_dead)
+            hp = 0;
+        text_in(px + 3, py + 197, 154, 20, merc_name_of(p->merc_type, p->merc_name), 2, gold);
+        snprintf(text, sizeof text, tr("Vida: %d / %d"), hp, max_hp);
+        text_in(px + 161, py + 197, 155, 20, text, 2, p->merc_dead ? COL(R_RED, 13) : white);
+        text_in(px + 5, py + 222, 124, 35, str_get(s_hire_type[p->merc_type].desc), 2, white);
+        snprintf(text, sizeof text, tr("Nivel %d"), p->merc_level);
+        text_in(px + 134, py + 222, 52, 35, text, 1, white);
+        snprintf(text, sizeof text, tr("Puntería %d"), ms.ar);
+        text_in(px + 190, py + 222, 125, 35, text, 2, white);
+        static const char *const left[4] = { "strchrstr", "strchrdex", NULL, "strchrdef" };
+        static const char *const right[4] = { "Res. fuego", "Res. frío", "Res. rayo", "Res. veneno" };
+        for (int r = 0; r < 4; r++) {
+            int y = py + 265 + r * 24;
+            text_in(px + 5, y, 100, 18, left[r] ? str_get(left[r]) : "Daño", 1, white);
+            if (r == 0) snprintf(text, sizeof text, "%d", ms.str);
+            else if (r == 1) snprintf(text, sizeof text, "%d", ms.dex);
+            else if (r == 2) snprintf(text, sizeof text, "%d-%d", ms.dmin, ms.dmax);
+            else snprintf(text, sizeof text, "%d", ms.defense);
+            text_in(px + 106, y, 51, 18, text, 2, white);
+            text_in(px + 163, y, 99, 18, right[r], 1, white);
+            snprintf(text, sizeof text, "%d%%", ms.resist);
+            text_in(px + 263, y, 52, 18, text, 2, white);
+        }
+        if (p->merc_dead)
+            text_in(px + 5, py + 372, PANEL_W - 10, 20, "Resucita a tu mercenario con un reclutador", 2, COL(R_RED, 13));
     }
-    if (p->merc_dead)
-        text_in(px + 5, py + 372, PANEL_W - 10, 20, "Muerta: resucitala con Kashya", 2, COL(R_RED, 13));
-
-    /* Cursor y descripción */
     int x, y, w, h;
-    merc_slot_rect_cb(p, p->merc_sel, &x, &y, &w, &h);
-    draw_frame(x - 1, y - 1, w + 2, h + 2, COL(R_GOLD, (s_ticks / 6) % 2 ? 15 : 11));
+    merc_slot_rect_cb(p, slot, &x, &y, &w, &h);
+    draw_frame(x - 1, y - 1, w + 2, h + 2, gold);
+
+    int tip_x = side_by_side ? 12 : px + 6;
+    int tip_y = py + 194;
+    int tip_width = side_by_side ? px - 24 : PANEL_W - 12;
+    if (side_by_side) {
+        int bx = 18, by = py + 28, bw = BAG_W * CELL, bh = BAG_H * CELL;
+        ui_dark_box(bx - 6, by - 28, bw + 12, bh + 34);
+        font_draw_centered(bx + bw / 2, by - 22, "Inventory", 2, gold);
+        for (int row = 0; row < BAG_H; row++) {
+            for (int col = 0; col < BAG_W; col++)
+                draw_frame(bx + col * CELL, by + row * CELL, CELL, CELL, COL(R_STONE, 9));
+        }
+        for (int i = 0; i < p->bag_count; i++) {
+            const Item *it = &p->bag[i];
+            int ix = bx + p->bag_x[i] * CELL, iy = by + p->bag_y[i] * CELL;
+            int sw = it->type->inv_w * CELL, sh = it->type->inv_h * CELL;
+            int iw, ih;
+            items_inv_size(it->type, &iw, &ih);
+            items_draw_item(it, ix + (sw - iw) / 2, iy + (sh - ih) / 2);
+            draw_stack_count(it, ix, iy, sw, sh);
+            if (i == selected)
+                draw_frame(ix, iy, sw, sh, gold);
+        }
+        tip_y = by + bh + 12;
+    } else if (!equipped->type && selected < 0) {
+        tip_y = py + 408;
+    }
+
     TipLine tip[TIP_MAX];
     int n = 0;
-    if (!p->merc_pick) {
-        const Item *it = &p->merc_equip[p->merc_sel];
-        static const char *const names[MERC_SLOTS] = { "Arco", "Casco", "Armadura", "Escudo (la pícara no usa)" };
-        if (it->type)
-            n = item_tip_req(it, tip, ms.str, ms.dex, p->merc_level);
-        else
-            n = tip_add(tip, 0, COL(R_STONE, 12), names[p->merc_sel]);
-        draw_tip(tip, n, x, y, w, h, x0, x1);
-        return;
+    if (selected >= 0)
+        n = tip_add(tip, n, TIP_GOLD, "MERCENARY EQUIPPED");
+    if (equipped->type) {
+        TipLine body[TIP_MAX];
+        int lines = item_tip_req(equipped, body, ms.str, ms.dex, p->merc_level);
+        for (int i = 0; i < lines && n < TIP_MAX; i++)
+            tip[n++] = body[i];
+    } else {
+        static const char *const names[MERC_SLOTS] = { "Weapon", "Helm", "Armor", "Shield (unavailable)" };
+        const char *label = slot == MSLOT_SHIELD && shield_slot_available ? "Escudo" : names[slot];
+        n = tip_add(tip, n, COL(R_STONE, 12), label);
     }
-
-    /* La lista de la mochila, arriba de los datos */
-    int list[BAG_MAX], count = merc_candidates(p, p->merc_sel, list), rows = 8, lh = 24;
-    int bx = px + 6, by = py + 194, bw = PANEL_W - 12, bh = 30 + rows * lh;
-    fb_fill_rect(bx, by, bw, bh, COL(R_GRAY, 0)); /* tapa los datos de abajo */
-    draw_frame(bx, by, bw, bh, COL(R_GOLD, 11));
-    font_draw_centered(px + PANEL_W / 2, by + 6, "Elegí qué ponerle", 2, gold);
-    int first = p->pick_sel - rows / 2;
-    first = first > count - rows ? count - rows : first;
-    first = first < 0 ? 0 : first;
-    for (int k = first; k < count && k < first + rows; k++) {
-        const Item *it = &p->bag[list[k]];
+    if (item_tip_center(p, &tip_x, &tip_width))
+        tip_y = PANEL_Y;
+    int height = PANEL_TOP - tip_y - 4;
+    if (selected >= 0)
+        height = (height - 4) / 2;
+    fixed_item_tip(tip, n, tip_x, tip_y, tip_width, height);
+    if (selected >= 0) {
+        const Item *candidate = &p->bag[selected];
+        TipLine body[TIP_MAX];
+        int lines = item_tip_req(candidate, body, ms.str, ms.dex, p->merc_level);
+        n = tip_add(tip, 0, TIP_GOLD, "INVENTORY");
+        for (int i = 0; i < lines && n < TIP_MAX; i++)
+            tip[n++] = body[i];
         const char *why;
-        char name[64];
-        int ry = by + 28 + (k - first) * lh;
-        uint8_t c = merc_can_use(p, it->type, &why) ? items_label_color(it) : COL(R_RED, 13);
-        font_draw(bx + 30, ry, items_label(it, name, sizeof name), 2, c);
-        if (k == p->pick_sel) {
-            draw_pentagram(bx + 6, ry - 3, 20, 1);
-            n = item_tip_req(it, tip, ms.str, ms.dex, p->merc_level);
-            if (!merc_can_use(p, it->type, &why))
-                n = tip_add(tip, n, TIP_RED, why);
-            draw_tip(tip, n, bx, by, bw, bh, x0, x1); /* arriba de la lista, sobre el equipo */
-        }
+        if (!merc_can_use(p, candidate->type, &why))
+            n = tip_add(tip, n, TIP_RED, why);
+        fixed_item_tip(tip, n, tip_x, tip_y + height + 4, tip_width, height);
     }
 }
 
@@ -17411,7 +21781,7 @@ static void draw_orb_numbers(void)
     if (s_num_local == 1) {
         const Player *p = &s_pl[s_local[0]];
         draw_value(69, PANEL_TOP - 16, p->hp, p->hp_max);
-        draw_value(729, PANEL_TOP - 16, p->mana, p->mana_max);
+        draw_value(SCREEN_W - SCREEN_BASE_W + 729, PANEL_TOP - 16, p->mana, p->mana_max);
         return;
     }
     for (int right = 0; right < 2; right++) {
@@ -17423,27 +21793,119 @@ static void draw_orb_numbers(void)
     }
 }
 
+static void draw_stash_name_editor(const Player *p)
+{
+    int x0, x1;
+    half_range(p, &x0, &x1);
+    int cx = (x0 + x1) / 2, x = cx - 170, y = 122;
+    ui_dark_box(x, y, 340, 333);
+    draw_frame(x, y, 340, 333, COL(R_GOLD, 12));
+    font_draw_centered(cx, y + 14, p->stash_icon_picker ? "Choose tab symbol" : "Edit stash tab", 2, COL(R_GOLD, 15));
+    if (p->stash_icon_picker) {
+        for (int icon = 0; icon < STASH_ICON_COUNT; icon++) {
+            int kx = x + 12 + icon % STASH_KEYS_COLS * 40, ky = y + 48 + icon / STASH_KEYS_COLS * 40;
+            ui_box(kx, ky, 36, 34);
+            if (icon == p->stash_icon_cursor)
+                draw_frame(kx, ky, 36, 34, COL(R_GOLD, 15));
+            if (icon >= STASH_ITEM_ICON_COUNT) {
+                char label[2] = { k_stash_keys[icon - STASH_ITEM_ICON_COUNT], '\0' };
+                text_in(kx, ky, 36, 34, label, 2, COL(R_GRAY, 15));
+            } else if (icon) {
+                const ItemType *type = items_find(k_stash_icons[icon]);
+                if (type)
+                    items_draw_icon(type, kx + 7, ky + 6, 22);
+            } else {
+                text_in(kx, ky, 36, 34, "Auto", 1, COL(R_GRAY, 15));
+            }
+        }
+        font_draw_centered(cx, y + 294, "A: Use symbol   B: Back", 1, COL(R_GRAY, 15));
+        return;
+    }
+    ui_box(x + 16, y + 46, 308, 26);
+    text_in(x + 20, y + 46, 300, 26, p->stash_name_draft[0] ? p->stash_name_draft : "Default name", 2, COL(R_GRAY, 15));
+    for (int key = 0; key < STASH_KEYS_COLS * STASH_KEYS_ROWS; key++) {
+        int kx = x + 12 + key % STASH_KEYS_COLS * 40, ky = y + 88 + key / STASH_KEYS_COLS * 40;
+        char letter[2] = { key < STASH_KEY_ERASE ? k_stash_keys[key] : '\0', '\0' };
+        const char *label = key == STASH_KEY_DONE ? "Save" : key == STASH_KEY_ERASE ? "Del" : letter[0] == ' ' ? "Space" : letter;
+        ui_box(kx, ky, 36, 34);
+        if (key == p->stash_name_key)
+            draw_frame(kx, ky, 36, 34, COL(R_GOLD, 15));
+        text_in(kx, ky, 36, 34, label, 1, COL(R_GRAY, 15));
+    }
+    font_draw_centered(cx, y + 291, "A: Select   B: Cancel   X: Symbol", 1, COL(R_GRAY, 15));
+    if (p->stash_icon_draft >= STASH_ITEM_ICON_COUNT) {
+        char label[2] = { k_stash_keys[p->stash_icon_draft - STASH_ITEM_ICON_COUNT], '\0' };
+        font_draw_centered(cx, y + 307, label, 2, COL(R_GOLD, 15));
+    } else if (p->stash_icon_draft) {
+        const ItemType *type = items_find(k_stash_icons[p->stash_icon_draft]);
+        if (type)
+            items_draw_icon(type, cx - 9, y + 307, 18);
+    } else {
+        font_draw_centered(cx, y + 309, "Default number", 1, COL(R_GRAY, 13));
+    }
+}
+
+static void draw_shared_party_hud(void)
+{
+    int width = SCREEN_W / s_num_local;
+    int y = SCREEN_H - 46;
+    const int bar_width = (width - 26) / 2;
+    const int skill_size = 27, skills_width = NUM_BUTTONS * skill_size;
+    const int belt_width = BELT_SLOTS * BELT_STEP;
+    const int separate_rows = skills_width + belt_width + 16 > width;
+    fb_fill_rect(0, y - (separate_rows ? 68 : 34), SCREEN_W,
+                 46 + (separate_rows ? 68 : 34), COL(R_STONE, 1));
+    for (int i = 0; i < s_num_local; i++) {
+        const Player *p = &s_pl[s_local[i]];
+        int x = width * i;
+        int skill_x = separate_rows ? x + (width - skills_width) / 2 :
+                      x + (width - skills_width - belt_width - 8) / 2;
+        int belt_x = separate_rows ? x + (width - belt_width) / 2 : skill_x + skills_width + 8;
+        input_mapping_view(render_slot(i));
+        for (int b = 0; b < NUM_BUTTONS; b++)
+            draw_button(p, b, skill_x + b * skill_size, y - (separate_rows ? 65 : 32), skill_size);
+        draw_belt_slots(p, belt_x, y - 33);
+        char label[80], clipped[80];
+        snprintf(label, sizeof label, "%d  %s", render_slot(i) + 1,
+                 p->name[0] ? p->name : game_class_name(p->cls));
+        const char *name = font_shorten(label, 2, width - 12, clipped, sizeof clipped);
+        font_draw_centered(x + width / 2, y + 4, name, 2, COL(p->label, 15));
+        fb_fill_rect(x + 8, y + 29, bar_width, 7, COL(R_RED, 4));
+        fb_fill_rect(x + 17 + bar_width, y + 29, bar_width, 7, COL(R_BLUE, 4));
+        fb_fill_rect(x + 8, y + 29, p->hp_max > 0 ? bar_width * p->hp / p->hp_max : 0, 7, COL(R_RED, 13));
+        fb_fill_rect(x + 17 + bar_width, y + 29, p->mana_max > 0 ? bar_width * p->mana / p->mana_max : 0,
+                     7, COL(R_BLUE, 13));
+    }
+}
+
 static void draw_hud_body(void)
 {
     const Player *p1 = &s_pl[s_local[0]], *p2 = &s_pl[s_local[s_num_local > 1 ? 1 : 0]];
     draw_target_bar();
     if (s_num_local == 1) {
+        input_mapping_view(render_slot(0));
         draw_hud_single(p1);
-        draw_effects(p1, SCREEN_W / 2, MIDDLE_TOP - 3, 683 - 165);
+        draw_effects(p1, hud_belt_x(-1) - 7, MIDDLE_TOP - 3, hud_belt_x(-1) - 176);
+    } else if (s_num_local > 2) {
+        draw_shared_party_hud();
     } else {
         fb_fill_rect(0, SCREEN_H - 48, SCREEN_W, 48, COL(R_GRAY, 0));
+        input_mapping_view(render_slot(0));
         draw_hud_half(p1, 0);
+        input_mapping_view(render_slot(1));
         draw_hud_half(p2, 1);
-        int half = (STRIP_TO - STRIP_FROM) / 2; /* arriba de la franja del medio de cada uno */
-        draw_effects(p1, 117 + half, MIDDLE_TOP - 3, STRIP_TO - STRIP_FROM);
-        draw_effects(p2, SCREEN_W - 117 - half, MIDDLE_TOP - 3, STRIP_TO - STRIP_FROM);
+        input_mapping_view(-1);
+        draw_effects(p1, hud_belt_x(0) - 7, MIDDLE_TOP - 3, hud_belt_x(0) - 124);
+        draw_effects(p2, hud_belt_x(1) - 7, MIDDLE_TOP - 3, hud_belt_x(1) - SCREEN_W / 2 - 7);
     }
     draw_merc_portrait(p1, 10, 10);
+    if (p1->level)
+        font_draw(p1->merc_name ? 64 : 10, 12, str_get(p1->level->name), 2, COL(R_GOLD, 15));
     if (s_num_local > 1)
         draw_merc_portrait(p2, SCREEN_W - 56, 10);
-    if (s_num_players > s_num_local)
-        draw_party_list();
+    draw_party_list(s_local[0]);
     for (int k = 0; k < s_num_local; k++) { /* (los paneles de los de esta máquina) */
+        input_mapping_view(render_slot(k));
         Player *pk = &s_pl[s_local[k]];
         if (pk->dialog_npc >= 0 && pk->shop_open)
             draw_shop(pk);
@@ -17462,8 +21924,16 @@ static void draw_hud_body(void)
         else if (pk->chat_open)
             draw_chat(pk);
     }
-    draw_orb_numbers();
+    if (s_num_local <= 2)
+        draw_orb_numbers();
+    for (int k = 0; k < s_num_local; k++)
+        if (s_pl[s_local[k]].stash_open && s_pl[s_local[k]].stash_name_tab) {
+            input_mapping_view(render_slot(k));
+            draw_stash_name_editor(&s_pl[s_local[k]]);
+        }
+    input_mapping_view(-1);
     draw_player_messages();
+    draw_player_subtitles();
 }
 
 static void draw_hud(void)
@@ -17509,17 +21979,69 @@ static void draw_coll_debug(float cam_x, float cam_y)
         }
 }
 
-static void draw_item_labels(float cam_x, float cam_y)
+static void draw_item_labels(float cam_x, float cam_y, int who)
 {
+    static const uint8_t quest_symbol[5] = { 4, 4, 4, 0, 4 };
+    static const uint8_t rarity_symbols[][5] = {
+        [QUALITY_MAGIC]    = { 4, 10, 10, 17, 31 },   /* triangle */
+        [QUALITY_RARE]     = { 4, 10, 17, 10, 4 },    /* diamond */
+        [QUALITY_SET]      = { 31, 17, 17, 17, 31 },  /* square */
+        [QUALITY_UNIQUE]   = { 4, 21, 14, 21, 4 },    /* star */
+        [QUALITY_RUNEWORD] = { 17, 27, 21, 17, 17 },  /* rune */
+        [QUALITY_CRAFTED]  = { 10, 31, 10, 31, 10 },  /* hash */
+    };
+    const Player *viewer = &s_pl[who >= 0 ? who : s_local[0]];
+    const LootProfile *profile = loot_for(viewer);
+    int hide_normal_labels = 0;
+    if (profile->combat)
+        for (int k = 0; k < s_num_local; k++)
+            if ((who < 0 || who == s_local[k]) && s_ticks < s_pl[s_local[k]].ground_labels_resume)
+                hide_normal_labels = 1;
+    int text_scale = profile->text_size / 50;
     int ox = SCREEN_W / 2 - (int)lroundf(cam_x);
     int oy = SCREEN_H / 2 - (int)lroundf(cam_y);
     /* Si un cartel se pisa con otro sube hasta quedar libre, como en el original */
     enum { MAX_LABELS = 48 };
-    struct { int x, y, w, h, item; uint8_t color; char text[48]; } labels[MAX_LABELS];
+    struct {
+        int x, y, w, h, selected, highlighted, quest;
+        uint8_t color;
+        const uint8_t *symbol;
+        char text[48];
+    } labels[MAX_LABELS];
+    int symbol_scale = text_scale > 1 ? 2 : 1;
+    int symbol_width = 5 * symbol_scale + 3;
+    int x0, y0, x1, y1;
+    if (!clip_bounds(&x0, &y0, &x1, &y1))
+        return;
+    if (y1 >= PANEL_TOP)
+        y1 = PANEL_TOP - 1;
+    int choices[MAX_LOCAL], nchoices = 0;
+    for (int k = 0; k < s_num_local; k++) {
+        if (who >= 0 && who != s_local[k])
+            continue;
+        const Player *p = &s_pl[s_local[k]];
+        int item = selected_ground_loot(p);
+        if (item < 0)
+            item = nearest_pickable_loot(p);
+        choices[nchoices++] = item;
+    }
     int nl = 0;
-    for (int i = 0; i < items_ground_count() && nl < MAX_LABELS; i++) {
+    for (int quest_pass = 1; quest_pass >= 0; quest_pass--)
+    for (int i = 0; i < items_ground_count(); i++) {
+        int selected = 0;
+        for (int k = 0; k < nchoices; k++)
+            selected |= choices[k] == i;
+        if (nl >= MAX_LABELS - (selected ? 0 : nchoices))
+            continue;
         float ix, iy, sx, sy;
-        if (!items_ground_item(i, &ix, &iy))
+        const Item *it = items_ground_item(i, &ix, &iy);
+        if (!it)
+            continue;
+        int quest = is_quest_item(it->type);
+        if (quest != quest_pass || (!quest && hide_normal_labels))
+            continue;
+        int decision = loot_decision(viewer, it);
+        if (decision == LF_HIDE)
             continue;
         int near = 0;
         for (int k = 0; k < s_num_players; k++) {
@@ -17528,12 +22050,28 @@ static void draw_item_labels(float cam_x, float cam_y)
         }
         if (!near || !items_ground_label(i, labels[nl].text, sizeof labels[nl].text, &labels[nl].color))
             continue;
+        labels[nl].highlighted = decision == LF_HIGHLIGHT;
+        labels[nl].quest = quest;
+        unsigned quality = it->quality;
+        labels[nl].symbol = quest ? quest_symbol : quality < sizeof rarity_symbols / sizeof rarity_symbols[0] &&
+                            rarity_symbols[quality][0] ? rarity_symbols[quality] : NULL;
+        if (quest)
+            labels[nl].color = COL(R_GOLD, 15);
         iso_to_screen(ix, iy, &sx, &sy);
-        labels[nl].w = font_width(labels[nl].text, 2) + 6;
-        labels[nl].h = font_height(2) + 2;
+        labels[nl].w = font_width(labels[nl].text, text_scale) + 6 + (labels[nl].symbol ? symbol_width : 0);
+        labels[nl].h = font_height(text_scale) + 2;
         labels[nl].x = ox + (int)lroundf(sx) - labels[nl].w / 2;
         labels[nl].y = oy + (int)lroundf(sy) - 30;
-        labels[nl].item = i;
+        if (labels[nl].w > x1 - x0 + 1 || labels[nl].h > y1 - y0 + 1)
+            continue;
+        if (labels[nl].x > x1 || labels[nl].x + labels[nl].w <= x0 || labels[nl].y > y1 ||
+            labels[nl].y + labels[nl].h <= y0)
+            continue;
+        if (labels[nl].x < x0)
+            labels[nl].x = x0;
+        if (labels[nl].x + labels[nl].w > x1 + 1)
+            labels[nl].x = x1 + 1 - labels[nl].w;
+        labels[nl].selected = selected;
         nl++;
     }
     for (int i = 0; i < nl; i++) {
@@ -17546,9 +22084,39 @@ static void draw_item_labels(float cam_x, float cam_y)
                     moved = 1;
                 }
         }
-        /* Como en el juego: el nombre sobre un cuadro negro translúcido */
-        fb_blend_rect(labels[i].x, labels[i].y, labels[i].w, labels[i].h, COL(R_GRAY, 0), BLEND_25);
-        font_draw(labels[i].x + 3, labels[i].y + 1, labels[i].text, 2, labels[i].color);
+        if (labels[i].y < y0)
+            labels[i].y = y0;
+        if (labels[i].y + labels[i].h > y1 + 1)
+            labels[i].y = y1 + 1 - labels[i].h;
+    }
+    for (int pass = 0; pass <= 1; pass++)
+    for (int i = 0; i < nl; i++) {
+        if (labels[i].selected != pass)
+            continue;
+        if (labels[i].quest)
+            fb_fill_rect(labels[i].x, labels[i].y, labels[i].w, labels[i].h, COL(R_GRAY, 0));
+        else
+            fb_blend_rect(labels[i].x, labels[i].y, labels[i].w, labels[i].h, COL(R_GRAY, 0), BLEND_25);
+        if (labels[i].quest && !labels[i].selected)
+            draw_frame(labels[i].x, labels[i].y, labels[i].w, labels[i].h, COL(R_GOLD, 12));
+        if (labels[i].highlighted && !labels[i].selected)
+            fb_hline(labels[i].x, labels[i].x + labels[i].w - 1, labels[i].y + labels[i].h - 1, COL(R_GOLD, 15));
+        if (labels[i].selected) {
+            fb_fill_rect(labels[i].x, labels[i].y, labels[i].w, 1, COL(R_GOLD, 15));
+            fb_fill_rect(labels[i].x, labels[i].y + labels[i].h - 1, labels[i].w, 1, COL(R_GOLD, 15));
+            fb_fill_rect(labels[i].x, labels[i].y, 1, labels[i].h, COL(R_GOLD, 15));
+            fb_fill_rect(labels[i].x + labels[i].w - 1, labels[i].y, 1, labels[i].h, COL(R_GOLD, 15));
+            if (labels[i].y >= y0 + font_height(1))
+                font_draw(labels[i].x + 3, labels[i].y - font_height(1), "R2: next drop", 1, COL(R_GOLD, 15));
+        }
+        int text_x = labels[i].x + 3;
+        if (labels[i].symbol) {
+            int symbol_y = labels[i].y + (labels[i].h - 5 * symbol_scale) / 2;
+            fb_fill_rect(text_x - 1, symbol_y - 1, 5 * symbol_scale + 2, 5 * symbol_scale + 2, COL(R_GRAY, 0));
+            draw_symbol(text_x, symbol_y, labels[i].symbol, COL(R_GRAY, 15), symbol_scale);
+            text_x += symbol_width;
+        }
+        font_draw(text_x, labels[i].y + 1, labels[i].text, text_scale, labels[i].color);
     }
 
 }
@@ -17587,8 +22155,7 @@ static void use_warp(Player *p, const Warp *warp)
             reach_free_spot(ax, ay, &p->x, &p->y);
         else
             find_free_spot(&p->x, &p->y);
-        /* Las de pisar (la boca de la cueva): se llega al lado, no encima, así
-           se puede volver a entrar caminando */
+        /* Se llega al lado de la entrada, en un sitio libre. */
         for (int i = 0; i < world_warp_count(); i++) {
             const Warp *o = world_warp(i);
             if (o->from != w.to || o->to != w.from || o->portal)
@@ -17636,9 +22203,6 @@ static void use_warp(Player *p, const Warp *warp)
         if (getenv("D2_WARP_DEBUG"))
             printf("salto de %s a %s: llega a (%.1f, %.1f), tick %u\n", world_zone_name(w.from), world_zone_name(w.to),
                    p->x, p->y, s_ticks);
-        p->warp_lock = 1; /* el salto por el que llegó no cuenta hasta salir de él */
-        p->lock_from = w.to;
-        p->lock_to = w.from;
         if (w.portal)
             audio_play_name("player_townportal_enter", p->x, p->y);
         tp_used(p, &w);
@@ -17649,6 +22213,30 @@ static void use_warp(Player *p, const Warp *warp)
    más cercano, que en la torre hay dos escaleras pegadas. NULL si nada. */
 static const Warp *portal_near(const Player *p)
 {
+    /* A stair's interaction rectangle scores zero anywhere inside it.
+       Keep a reachable blue portal selectable even when it overlaps that rectangle. */
+    int zone = world_zone_at(&s_map, p->x, p->y);
+    const Warp *best = NULL;
+    float best_distance_sq = 2.5f * 2.5f;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        if (!s_tp[i].open)
+            continue;
+        const Warp *ends[] = { tp_warp(PORTAL_TP_FIELD(i)), tp_warp(PORTAL_TP_TOWN(i)) };
+        for (int j = 0; j < 2; j++) {
+            const Warp *w = ends[j];
+            if (!w || w->from != zone)
+                continue;
+            float dx = (w->x0 + w->x1) * 0.5f - p->x;
+            float dy = (w->y0 + w->y1) * 0.5f - p->y;
+            float distance_sq = dx * dx + dy * dy;
+            if (distance_sq < best_distance_sq) {
+                best_distance_sq = distance_sq;
+                best = w;
+            }
+        }
+    }
+    if (best)
+        return best;
     return world_button_warp_near(p->x, p->y);
 }
 
@@ -17675,23 +22263,10 @@ static int quest_first(const Player *p)
     return (ux - p->x) * (ux - p->x) + (uy - p->y) * (uy - p->y) <= (wx - p->x) * (wx - p->x) + (wy - p->y) * (wy - p->y);
 }
 
-/* Cerca de una escalera, la boca de una cueva o un portal: a dónde lleva,
-   como el cartel del original ("A las Catacumbas Nivel 2"). Se entra
-   caminando hacia ahí. */
+/* Indica el destino del mismo salto que se activa con A. */
 static void draw_warp_label(const Player *p, int ox, int oy)
 {
-    const Warp *best = NULL;
-    float best_d = 9.0f * 9.0f;
-    for (int i = 0; i < world_warp_count(); i++) {
-        const Warp *w = world_warp(i);
-        if (!world_zone_loaded(w->from))
-            continue;
-        float cx = (w->x0 + w->x1) / 2, cy = (w->y0 + w->y1) / 2, dx = cx - p->x, dy = cy - p->y;
-        if (dx * dx + dy * dy < best_d) {
-            best_d = dx * dx + dy * dy;
-            best = w;
-        }
-    }
+    const Warp *best = portal_near(p);
     if (!best)
         return;
     float ax, ay;
@@ -17701,7 +22276,7 @@ static void draw_warp_label(const Player *p, int ox, int oy)
     snprintf(key, sizeof key, "To The %s", name);
     if (!str_exists(key))
         snprintf(key, sizeof key, "To %s", name);
-    snprintf(text, sizeof text, "%s%s", best->portal || best->margin > 0 ? "A: " : "",
+    snprintf(text, sizeof text, "%s: %s", input_mapping_view_keyboard() ? "Space" : "A",
              str_exists(key) ? str_get(key) : str_get(name));
     float sx, sy;
     iso_to_screen((best->x0 + best->x1) / 2, (best->y0 + best->y1) / 2, &sx, &sy);
@@ -17715,10 +22290,22 @@ static void draw_prompts(float cam_x, float cam_y)
 {
     int ox = SCREEN_W / 2 - (int)lroundf(cam_x), oy = SCREEN_H / 2 - (int)lroundf(cam_y);
     int shown[MAX_PLAYERS], num_shown = 0;
-    for (int k = 0; k < s_num_local && !s_paused; k++) {
+    for (int k = 0; k < s_num_local && !s_pause->paused; k++) {
         const Player *p = &s_pl[s_local[k]];
-        if (p->state >= PS_DYING || p->dialog_npc >= 0 || p->inv_open || p->wp_open ||
-            items_ground_nearest(p->x, p->y, 1.8f, 0) >= 0)
+        if (s_local_pause[render_slot(k)].paused || p->state >= PS_DYING || p->dialog_npc >= 0 || p->inv_open || p->wp_open)
+            continue;
+        input_mapping_view(render_slot(k));
+        int corpse = corpse_near(p);
+        if (corpse >= 0) {
+            float x, y, sx, sy;
+            corpse_position(p, &p->corpses[corpse], &x, &y);
+            iso_to_screen(x, y, &sx, &sy);
+            char hint[96];
+            keyboard_action_hints(hint, sizeof hint, tr("A: Recover corpse"), input_mapping_view_keyboard());
+            font_draw_centered(ox + (int)sx, oy + (int)sy - 30, hint, 2, COL(R_GOLD, 15));
+            continue;
+        }
+        if (nearest_pickable_loot(p) >= 0)
             continue;
         char text[80];
         int target = -1, lift = 0, wp = waypoint_near(p), town = p->level && p->level->town;
@@ -17759,11 +22346,15 @@ static void draw_prompts(float cam_x, float cam_y)
         float ux, uy, sx, sy;
         units_position(target, 1.0f, &ux, &uy);
         iso_to_screen(ux, uy, &sx, &sy);
+        char hint[96];
+        keyboard_action_hints(hint, sizeof hint, text, input_mapping_view_keyboard());
+        snprintf(text, sizeof text, "%s", hint);
         int w = font_width(text, 2) + 12, h = font_height(2) + 6;
         int x = ox + (int)lroundf(sx) - w / 2, y = oy + (int)lroundf(sy) - lift;
         ui_box(x, y, w, h);
         font_draw(x + 6, y + 3, text, 2, COL(R_GOLD, 15));
     }
+    input_mapping_view(-1);
 }
 
 /* En las cuevas solo se ve alrededor de los jugadores (radio de luz 13 de
@@ -17811,7 +22402,7 @@ static void draw_darkness_body(float cam_x, float cam_y, const float *sx, const 
         return;
     int lx[MAX_LIGHTS], ly[MAX_LIGHTS], lr[MAX_LIGHTS], n = 0, extra = 0;
     for (int i = 0; i < s_num_players; i++) {
-        if (!s_pl[i].level || !level_dark(s_pl[i].level) || den_lit(s_pl[i].level, &grow))
+        if (s_pl[i].net_departed || !s_pl[i].level || !level_dark(s_pl[i].level) || den_lit(s_pl[i].level, &grow))
             continue;
         if (s_pl[i].bonus[STAT_LIGHT] > extra) /* objetos con radio de luz */
             extra = s_pl[i].bonus[STAT_LIGHT];
@@ -17945,8 +22536,8 @@ static void draw_guide_runewords(void)
 {
     const uint8_t white = COL(R_GRAY, 15), gray = COL(R_GRAY, 12), gold = COL(R_GOLD, 15);
     int n = items_runeword_count(), rows = guide_rows(CUBE_CAT_RUNEWORDS), name_x = 40 + 6 * 52 + 8;
-    for (int r = 0; r < rows && s_guide_top + r < n; r++) {
-        int w = guide_runeword(s_guide_top + r), y = 100 + r * 46, sel = s_guide_top + r == s_guide_sel;
+    for (int r = 0; r < rows && s_pause->guide_top + r < n; r++) {
+        int w = guide_runeword(s_pause->guide_top + r), y = 100 + r * 46, sel = s_pause->guide_top + r == s_pause->guide_sel;
         if (sel) {
             fb_blend_rect(30, y - 3, SCREEN_W - 60, 44, COL(R_GOLD, 3), BLEND_50);
             draw_frame(30, y - 3, SCREEN_W - 60, 44, COL(R_GOLD, 15));
@@ -17972,10 +22563,10 @@ static void draw_guide_runewords(void)
     }
     if (n > rows) {
         char more[32];
-        snprintf(more, sizeof more, tr("%d de %d"), s_guide_sel + 1, n);
+        snprintf(more, sizeof more, tr("%d de %d"), s_pause->guide_sel + 1, n);
         font_draw(SCREEN_W - 40 - font_width(more, 1), 374, more, 1, gray);
     }
-    int w = guide_runeword(s_guide_sel);
+    int w = guide_runeword(s_pause->guide_sel);
     if (w < 0)
         return;
     static char lines[18][112]; /* lo de la elegida (se arma una vez, no en cada cuadro) */
@@ -18009,15 +22600,15 @@ static void draw_guide(void)
     for (int c = 0; c < CUBE_CATS; c++) {
         const char *name = cube_category_name(c);
         int w = font_width(name, 2);
-        if (c == s_guide_cat) {
+        if (c == s_pause->guide_cat) {
             fb_blend_rect(x - 6, 64, w + 12, 22, COL(R_GOLD, 4), BLEND_50);
             draw_frame(x - 6, 64, w + 12, 22, COL(R_GOLD, 15));
         }
-        font_draw(x, 68, name, 2, c == s_guide_cat ? COL(R_GOLD, 15) : COL(R_GRAY, 11));
+        font_draw(x, 68, name, 2, c == s_pause->guide_cat ? COL(R_GOLD, 15) : COL(R_GRAY, 11));
         x += w + gap;
     }
     const uint8_t white = COL(R_GRAY, 15), gray = COL(R_GRAY, 12), gold = COL(R_GOLD, 15);
-    if (s_guide_cat == CUBE_CAT_HOWTO) {
+    if (s_pause->guide_cat == CUBE_CAT_HOWTO) {
         static const char *const k_steps[] = {
             "1. El Cubo Horádrico está en un cofre de las Salas de los Muertos (Acto 2).",
             "2. Abrí el inventario y apretá X sobre el cubo: se abre en el lugar del equipo.",
@@ -18054,13 +22645,13 @@ static void draw_guide(void)
                 }
             }
         }
-    } else if (s_guide_cat == CUBE_CAT_RUNEWORDS) {
+    } else if (s_pause->guide_cat == CUBE_CAT_RUNEWORDS) {
         draw_guide_runewords();
     } else {
-        int n = guide_count(s_guide_cat);
+        int n = guide_count(s_pause->guide_cat);
         CubeLine in[7], out;
-        for (int r = 0; r < GUIDE_ROWS && s_guide_top + r < n; r++) {
-            int idx = guide_recipe(s_guide_cat, s_guide_top + r), y = 100 + r * 46, sel = s_guide_top + r == s_guide_sel;
+        for (int r = 0; r < GUIDE_ROWS && s_pause->guide_top + r < n; r++) {
+            int idx = guide_recipe(s_pause->guide_cat, s_pause->guide_top + r), y = 100 + r * 46, sel = s_pause->guide_top + r == s_pause->guide_sel;
             int nin = cube_recipe_info(idx, in, 7, &out);
             if (sel) {
                 fb_blend_rect(30, y - 3, SCREEN_W - 60, 44, COL(R_GOLD, 3), BLEND_50);
@@ -18084,11 +22675,11 @@ static void draw_guide(void)
         }
         if (n > GUIDE_ROWS) { /* hay más arriba o abajo */
             char more[32];
-            snprintf(more, sizeof more, tr("%d de %d"), s_guide_sel + 1, n);
+            snprintf(more, sizeof more, tr("%d de %d"), s_pause->guide_sel + 1, n);
             font_draw(SCREEN_W - 40 - font_width(more, 1), 470, more, 1, gray);
         }
         /* La elegida en palabras */
-        int idx = guide_recipe(s_guide_cat, s_guide_sel);
+        int idx = guide_recipe(s_pause->guide_cat, s_pause->guide_sel);
         if (idx >= 0) {
             int nin = cube_recipe_info(idx, in, 7, &out);
             ui_dark_box(30, 482, SCREEN_W - 60, 92);
@@ -18114,48 +22705,288 @@ static void draw_guide(void)
 /* La pausa: a la izquierda el registro de misiones del original (las que
    hizo, la que está haciendo y las que faltan), a la derecha las opciones
    con los pentagramas del menú del juego */
+static void draw_personal_mapping(void)
+{
+    int x0, x1;
+    half_range(&s_pl[s_pause_player], &x0, &x1);
+    int x = x0 + 8, w = x1 - x0 - 16, y = 84;
+    ui_dark_box(x, y, w, PANEL_H);
+    const Player *owner = &s_pl[s_pause_player];
+    if (s_pause->controls_open == 1) {
+        font_draw_centered(x + w / 2, y + 18, "CONTROLES", 3, TIP_GOLD);
+        font_draw_centered(x + w / 2, y + 57, owner->controller_xbox ? "Xbox" : "Nintendo", 2, TIP_WHITE);
+        controls_draw_pad_preview(x + w / 2, y + 175, owner->controller_xbox);
+        const char *mapping = "BUTTON MAPPING";
+        font_draw_centered(x + w / 2, y + 316, mapping, font_fit(mapping, 3, w - 24), TIP_GOLD);
+        const char *hint = "A: elegir     B: volver";
+        font_draw_centered(x + w / 2, y + PANEL_H - 26, hint, font_fit(hint, 2, w - 24), TIP_WHITE);
+        return;
+    }
+    const char *title = "BUTTON MAPPING";
+    font_draw_centered(x + w / 2, y + 12, title, font_fit(title, 3, w - 24), TIP_GOLD);
+    int mapping_width = w;
+    if (w >= 570) {
+        mapping_width -= 156;
+        controls_draw_face_layouts(x + mapping_width, y + 49, 142);
+    }
+    for (int i = 0; i <= CONTROLS_MAPPING_ROWS; i++) {
+        int row_y = y + 44 + i * 24;
+        uint8_t c = i == s_pause->mapping_row ? TIP_GOLD : TIP_WHITE;
+        int skill_switch = i == CONTROLS_MAPPING_ROWS;
+        const char *label = skill_switch ? "SKILL SLOT SWITCH" : controls_mapping_label(i);
+        const char *value = skill_switch ? tr(owner->skill_switch_toggle ? "Toggle" : "Hold") :
+                            i >= INPUT_MAPPING_COUNT ? "" :
+                            i == s_pause->mapping_row && s_pause->mapping_wait ? "Press a button" : input_mapping_name(i);
+        int vw = font_width(value, 1);
+        draw_text_fit(x + 14, row_y, mapping_width - 40 - vw, label, 2, c);
+        font_draw(x + mapping_width - 14 - vw, row_y + 3, value, 1, c);
+    }
+    if (s_pause->mapping_row == CONTROLS_MAPPING_ROWS) {
+        const char *help = "Hold: release to return to primary slots. Toggle: press again to return.";
+        font_draw_centered(x + w / 2, y + PANEL_H - 48, help, font_fit(help, 1, w - 24), TIP_WHITE);
+    }
+    const char *hint = s_pause->mapping_wait ? "Press a new button. D-pad left: cancel" :
+                                             "Up / down: select    A: change    B: back";
+    font_draw_centered(x + w / 2, y + PANEL_H - 26, hint, font_fit(hint, 2, w - 24), TIP_WHITE);
+}
+
 static void draw_pause(void)
 {
-    if (s_guide_open) {
+    if (s_pause->guide_open) {
         draw_guide();
         return;
     }
-    if (s_controls_open) {
-        controls_draw();
+    if (s_pause->controls_open) {
+        if (s_pause->controls_open == 3)
+            controls_draw();
+        else
+            draw_personal_mapping();
         return;
     }
     int sfx, music;
     audio_get_volume(&sfx, &music);
     static const char *const k_labels[PAUSE_COUNT] = {
-        [PAUSE_RESUME] = "VOLVER AL JUEGO", [PAUSE_SFX] = "EFECTOS",         [PAUSE_MUSIC] = "MÚSICA",
-        [PAUSE_RUN] = "CORRER SIEMPRE",     [PAUSE_POS] = "VER POSICIÓN",    [PAUSE_PERF] = "RENDIMIENTO",
-        [PAUSE_COLOR16] = "COLOR 16 BITS",  [PAUSE_CONTROLS] = "CONTROLES",  [PAUSE_GUIDE] = "GUÍA DEL CUBO",
-        [PAUSE_QUIT] = "GUARDAR Y SALIR",
+        [PAUSE_LOOT] = "LOOT FILTER", [PAUSE_AUTO_GOLD] = "AUTO PICKUP GOLD",
+        [PAUSE_AUTO_POTIONS] = "TOP UP POTIONS", [PAUSE_AUTO_SCROLLS] = "TOP UP SCROLLS",
+        [PAUSE_AUTO_KEYS] = "TOP UP KEYS", [PAUSE_AUTO_QUEST] = "AUTO PICKUP QUEST ITEMS", [PAUSE_SHOW_NORMAL] = "SHOW NORMAL",
+        [PAUSE_SHOW_MAGIC] = "SHOW MAGIC", [PAUSE_SHOW_RARE] = "SHOW RARE",
+        [PAUSE_SHOW_SET] = "SHOW SET", [PAUSE_SHOW_UNIQUE] = "SHOW UNIQUE",
+        [PAUSE_SHOW_SOCKETED] = "ALWAYS SHOW SOCKETED GEAR",
+        [PAUSE_LOOT_PROFILE] = "PROFILE", [PAUSE_LOOT_ENABLED] = "FILTER ENABLED",
+        [PAUSE_LOOT_RULES] = "EDIT RULES", [PAUSE_LOOT_RELOAD] = "RELOAD PROFILE",
+        [PAUSE_RULE_NUMBER] = "RULE", [PAUSE_RULE_ACTION] = "ACTION",
+        [PAUSE_RULE_CATEGORY] = "ITEM TYPE", [PAUSE_RULE_RARITY] = "RARITY",
+        [PAUSE_RULE_TIER] = "BASE TIER", [PAUSE_RULE_SOCKETS] = "SOCKETS", [PAUSE_RULE_STACK] = "STACK",
+        [PAUSE_SCREENSHOT] = "TAKE SCREENSHOT",
+        [PAUSE_RECORD] = "RECORD GAMEPLAY",
+        [PAUSE_RESUME] = "RESUME", [PAUSE_SFX] = "SOUND EFFECTS", [PAUSE_MUSIC] = "MÚSICA",
+        [PAUSE_VOICE] = "DIALOGUE",
+        [PAUSE_SUBTITLES] = "SUBTITLES",
+        [PAUSE_SETTINGS] = "SETTINGS", [PAUSE_SOUND] = "SOUND", [PAUSE_INTERFACE] = "MAP AND INTERFACE",
+        [PAUSE_RUN] = "CORRER SIEMPRE", [PAUSE_POS] = "VER POSICIÓN", [PAUSE_PERF] = "PERFORMANCE DISPLAY",
+        [PAUSE_WALK_SPEED] = "VELOCIDAD AL CAMINAR", [PAUSE_RUN_SPEED] = "VELOCIDAD AL CORRER",
+        [PAUSE_NO_STAMINA] = "UNLIMITED STAMINA", [PAUSE_IDENTIFICATION] = "SIN IDENTIFICACIÓN",
+        [PAUSE_COLOR16] = "COLOR 16 BITS", [PAUSE_GRAPHICS] = "VIDEO",
+        [PAUSE_SCANLINES] = "SCANLINES", [PAUSE_CURVATURE] = "CRT CURVATURE",
+        [PAUSE_CRT_FILL] = "FILL CRT FRAME", [PAUSE_BRIGHTNESS] = "BRIGHTNESS",
+        [PAUSE_COLOR_FILTER] = "COLOR CONTRAST", [PAUSE_GRAPHICS_RESET] = "RESET FILTERS",
+        [PAUSE_CONTROLS] = "CONTROLES", [PAUSE_BUTTON_MAPPING] = "BUTTON MAPPING", [PAUSE_GUIDE] = "CUBE GUIDE",
+        [PAUSE_SKILL_SWITCH] = "SKILL SLOT SWITCH",
+        [PAUSE_LOOT_TEXT] = "LOOT LABEL SIZE", [PAUSE_TOOLTIP_SIZE] = "TOOLTIP SIZE",
+        [PAUSE_COMBAT_LOOT] = "HIDE LOOT IN COMBAT",
+        [PAUSE_MAP_SIZE] = "TAMAÑO DEL MAPA", [PAUSE_MAP_PALETTE] = "ALTERNATE MAP COLORS",
+        [PAUSE_GOD] = "MODO DIOS", [PAUSE_QUIT] = "GUARDAR Y SALIR",
+        [PAUSE_GAMEPLAY] = "GAMEPLAY", [PAUSE_MANA] = "UNLIMITED MANA", [PAUSE_DURABILITY] = "ITEM DURABILITY",
+        [PAUSE_SCROLL_STACKS] = "SCROLL STACKING",
+        [PAUSE_POTION_REFILL] = "POTION AUTO-FILL",
+        [PAUSE_DEATH_GOLD] = "GOLD LOSS ON DEATH",
+        [PAUSE_DEATH_GEAR] = "EQUIPMENT ON CORPSE",
+        [PAUSE_DEATH_XP] = "EXPERIENCE LOSS ON DEATH",
     };
-    char values[PAUSE_COUNT][16] = { { 0 } };
+    const Player *owner = &s_pl[s_pause_player];
+    const LootProfile *profile = loot_for(owner);
+    const LootRule *rule = &profile->rules[s_pause->loot_rule_row];
+    char values[PAUSE_COUNT][96] = { { 0 } };
+    snprintf(values[PAUSE_POTION_REFILL], sizeof values[0], "< %s >",
+             tr(active_gameplay().potion_match_tier ? "Same Tier" : "Strongest"));
+    for (int row = PAUSE_DEATH_GOLD; row <= PAUSE_DEATH_XP; row++)
+        snprintf(values[row], sizeof values[row], "< %s >",
+                 tr(active_gameplay().death_penalties & (1 << (row - PAUSE_DEATH_GOLD)) ? "SÍ" : "NO"));
+    snprintf(values[PAUSE_SKILL_SWITCH], sizeof values[0], "< %s >",
+             tr(owner->skill_switch_toggle ? "Toggle" : "Hold"));
+    snprintf(values[PAUSE_LOOT_PROFILE], sizeof values[0], "< %d / %d >", profile->active + 1, LOOT_PROFILES);
+    snprintf(values[PAUSE_LOOT_ENABLED], sizeof values[0], "< %s >", tr(profile->enabled ? "ON" : "OFF"));
+    snprintf(values[PAUSE_RULE_NUMBER], sizeof values[0], "< %d / %d >", s_pause->loot_rule_row + 1, LOOT_RULES);
+    snprintf(values[PAUSE_RULE_ACTION], sizeof values[0], "< %s >", tr(k_loot_modes[rule->action]));
+    snprintf(values[PAUSE_RULE_CATEGORY], sizeof values[0], "< %s >", tr(k_loot_categories[rule->category]));
+    snprintf(values[PAUSE_RULE_RARITY], sizeof values[0], "< %s >", tr(k_loot_rarities[rule->rarity]));
+    snprintf(values[PAUSE_RULE_TIER], sizeof values[0], "< %s >", tr(k_loot_tiers[rule->tier]));
+    snprintf(values[PAUSE_RULE_SOCKETS], sizeof values[0], "< %s >", tr(k_loot_sockets[rule->sockets]));
+    snprintf(values[PAUSE_RULE_STACK], sizeof values[0], "< %s >", tr(k_loot_stacks[rule->stack]));
+    for (int row = PAUSE_AUTO_GOLD; row <= PAUSE_AUTO_QUEST; row++)
+        snprintf(values[row], sizeof values[row], "%s",
+                 s_net_local ? (row == PAUSE_AUTO_GOLD ? "ON" : "OFF") :
+                 (profile->autopick & (1 << (row - PAUSE_AUTO_GOLD))) ? "< ON >" : "< OFF >");
+    for (int row = PAUSE_SHOW_NORMAL; row <= PAUSE_SHOW_UNIQUE; row++)
+        snprintf(values[row], sizeof values[row], "%s",
+                 (profile->hidden & (1 << (row - PAUSE_SHOW_NORMAL))) ? "< OFF >" : "< ON >");
     snprintf(values[PAUSE_SFX], sizeof values[0], "< %d >", sfx);
     snprintf(values[PAUSE_MUSIC], sizeof values[0], "< %d >", music);
-    snprintf(values[PAUSE_RUN], sizeof values[0], "< %s >", s_always_run ? tr("SÍ") : tr("NO"));
+    snprintf(values[PAUSE_VOICE], sizeof values[0], "< %d >", audio_get_voice_volume());
+    snprintf(values[PAUSE_SUBTITLES], sizeof values[0], "< %s >", tr(s_subtitles ? "ON" : "OFF"));
+    snprintf(values[PAUSE_RUN], sizeof values[0], "< %s >", owner->always_run ? tr("SÍ") : tr("NO"));
+    if (s_net_local) {
+        snprintf(values[PAUSE_WALK_SPEED], sizeof values[0], "< %d%% >", s_host_gameplay.walk_pct);
+        snprintf(values[PAUSE_RUN_SPEED], sizeof values[0], "< %d%% >", s_host_gameplay.run_pct);
+        snprintf(values[PAUSE_NO_STAMINA], sizeof values[0], "< %s >", s_host_gameplay.no_stamina ? tr("SÍ") : tr("NO"));
+    } else {
+        snprintf(values[PAUSE_WALK_SPEED], sizeof values[0], "< %d%% >", s_walk_pct);
+        snprintf(values[PAUSE_RUN_SPEED], sizeof values[0], "< %d%% >", s_run_pct);
+        snprintf(values[PAUSE_NO_STAMINA], sizeof values[0], "< %s >", s_no_stamina ? tr("SÍ") : tr("NO"));
+    }
+    snprintf(values[PAUSE_IDENTIFICATION], sizeof values[0], "< %s >",
+             active_gameplay().identification ? tr("NO") : tr("SÍ"));
+    snprintf(values[PAUSE_GOD], sizeof values[0], "< %s >", active_gameplay().god_mode ? tr("SÍ") : tr("NO"));
+    snprintf(values[PAUSE_MANA], sizeof values[0], "< %s >", active_gameplay().unlimited_mana ? tr("SÍ") : tr("NO"));
+    snprintf(values[PAUSE_DURABILITY], sizeof values[0], "< %s >", tr(active_gameplay().durability ? "ON" : "OFF"));
+    snprintf(values[PAUSE_SCROLL_STACKS], sizeof values[0], "< %s >", tr(active_gameplay().scroll_stacks ? "ON" : "OFF"));
+    snprintf(values[PAUSE_LOOT_TEXT], sizeof values[0], "< %d%% >", profile->text_size);
+    snprintf(values[PAUSE_TOOLTIP_SIZE], sizeof values[0], "< %d%% >", s_tooltip_size);
+    snprintf(values[PAUSE_MAP_SIZE], sizeof values[0], "< %d%% >", s_map_size);
+    snprintf(values[PAUSE_SHOW_SOCKETED], sizeof values[0], "< %s >", tr(profile->show_socketed ? "ON" : "OFF"));
+    snprintf(values[PAUSE_COMBAT_LOOT], sizeof values[0], "< %s >", profile->combat ? tr("SÍ") : tr("NO"));
+    snprintf(values[PAUSE_MAP_PALETTE], sizeof values[0], "< %s >", s_map_palette ? tr("SÍ") : tr("NO"));
     snprintf(values[PAUSE_POS], sizeof values[0], "< %s >", s_show_pos ? tr("SÍ") : tr("NO"));
     snprintf(values[PAUSE_PERF], sizeof values[0], "< %s >", s_show_perf ? tr("SÍ") : tr("NO"));
     snprintf(values[PAUSE_COLOR16], sizeof values[0], "< %s >", (s_color16 < 0 ? video_is_565() : s_color16) ? tr("SÍ") : tr("NO"));
-    fb_shade_rect(0, 0, SCREEN_W, SCREEN_H, 6);
+    snprintf(values[PAUSE_SCANLINES], sizeof values[0], "< %d%% >", s_scanlines);
+    snprintf(values[PAUSE_CURVATURE], sizeof values[0], "< %d%% >", s_curvature);
+    snprintf(values[PAUSE_CRT_FILL], sizeof values[0], "< %s >", tr(s_crt_fill ? "ON" : "OFF"));
+    snprintf(values[PAUSE_BRIGHTNESS], sizeof values[0], "< %d%% >", s_brightness);
+    static const char *const color_filters[] = { "OFF", "RED/GREEN", "BLUE/YELLOW" };
+    snprintf(values[PAUSE_COLOR_FILTER], sizeof values[0], "< %s >", tr(color_filters[s_color_filter]));
+    int compact = s_pause != &s_main_pause;
+    int x0 = 0, x1 = SCREEN_W;
+    if (compact)
+        half_range(owner, &x0, &x1);
+    fb_shade_rect(x0, 0, x1 - x0, SCREEN_H, 6);
 
-    const Player *qp = &s_pl[s_local[s_pause_qp < s_num_local ? s_pause_qp : 0]];
-    int qx = 28, qy = 84, act = s_pause_qact, sel = s_pause_qsel;
-    if (act <= 0) /* recién abierta (antes del primer tick) */
-        quest_log_pick(qp, &act, &sel);
-    char title[64];
-    if (s_num_players > 1)
-        snprintf(title, sizeof title, tr("Misiones de J%d: %s"), player_index(qp) + 1, tr(s_classes[qp->cls].title));
-    else
-        snprintf(title, sizeof title, tr("Misiones: %s"), tr(s_classes[qp->cls].title));
-    font_draw_centered(qx + PANEL_W / 2, qy - 26, title, 2, COL(R_GOLD, 15));
-    draw_quest_log(qp, qx, qy, act, sel, s_pause_qanim, "LB / RB: otra misión", s_num_local > 1 ? "X: el otro jugador" : NULL);
-
-    int ox = qx + PANEL_W + 24, ow = SCREEN_W - 28 - ox, oy = qy;
+    int qx = 28, qy = 84;
+    static const char *const descriptions[PAUSE_COUNT] = {
+        [PAUSE_LOOT] = "Customize ground loot labels and automatic pickup.",
+        [PAUSE_AUTO_GOLD] = "Pick up nearby gold as you pass. Always on in LAN.",
+        [PAUSE_AUTO_POTIONS] = "Fill an existing matching backpack stack. Available in single player.",
+        [PAUSE_AUTO_SCROLLS] = "Fill an existing Town Portal or Identify scroll stack. Available in single player.",
+        [PAUSE_AUTO_KEYS] = "Fill an existing key stack. Available in single player.",
+        [PAUSE_AUTO_QUEST] = "Pick up nearby quest items when you have room. Available in single player.",
+        [PAUSE_SHOW_NORMAL] = "Show normal, superior and low-quality equipment labels.",
+        [PAUSE_SHOW_MAGIC] = "Show labels for magic equipment.",
+        [PAUSE_SHOW_RARE] = "Show labels for rare equipment.",
+        [PAUSE_SHOW_SET] = "Show labels for set equipment.",
+        [PAUSE_SHOW_UNIQUE] = "Show labels for unique equipment.",
+        [PAUSE_SHOW_SOCKETED] = "Show socketed equipment even when its rarity is hidden. Custom rules still take priority.",
+        [PAUSE_LOOT_PROFILE] = "Switch between three profiles for this character. Files are in save/loot-filters.",
+        [PAUSE_LOOT_ENABLED] = "Turn item rules and rarity filters on or off. Pickup and label size keep their settings.",
+        [PAUSE_LOOT_RULES] = "The first matching rule wins. Use Show, Hide or Highlight. Quest items are always visible.",
+        [PAUSE_LOOT_RELOAD] = "Read the current profile again after editing its text file.",
+        [PAUSE_RULE_NUMBER] = "Choose which rule to edit. Lower numbers have priority.",
+        [PAUSE_RULE_ACTION] = "Show, hide or mark matching labels. In LAN, rules only affect local labels.",
+        [PAUSE_RULE_CATEGORY] = "Choose an item type. Potion includes rejuvenation potions.",
+        [PAUSE_RULE_RARITY] = "Choose an item rarity. To hide potions, select the Potion or Rejuvenation category.",
+        [PAUSE_RULE_TIER] = "Choose normal, exceptional or elite equipment bases.",
+        [PAUSE_RULE_SOCKETS] = "Match the exact number of sockets.",
+        [PAUSE_RULE_STACK] = "Match stackable items, stacks with multiple items, or drops that fit in a matching backpack stack.",
+        [PAUSE_SCREENSHOT] = "Save the current gameplay image to the screenshots folder.",
+        [PAUSE_RECORD] = "Record gameplay and game audio to MP4. Recording stops at 50 MB.",
+        [PAUSE_RESUME] = "Return to the game.",
+        [PAUSE_SETTINGS] = "Open video, sound, controls, gameplay, loot and interface settings.",
+        [PAUSE_SOUND] = "Change the music and sound effect volumes.",
+        [PAUSE_INTERFACE] = "Adjust the minimap, tooltip text and on-screen information.",
+        [PAUSE_SFX] = "Change the volume of sound effects.",
+        [PAUSE_MUSIC] = "Change the music volume.",
+        [PAUSE_VOICE] = "Change the volume of spoken dialogue.",
+        [PAUSE_SUBTITLES] = "Show captions for short character reactions during play.",
+        [PAUSE_RUN] = "Run by default.",
+        [PAUSE_POS] = "Show your coordinates.",
+        [PAUSE_PERF] = "Show performance information.",
+        [PAUSE_COLOR16] = "Use 16-bit color output.",
+        [PAUSE_GRAPHICS] = "Adjust display filters, brightness and color output.",
+        [PAUSE_SCANLINES] = "Adjust scanline strength. 100% matches the previous CRT filter.",
+        [PAUSE_CURVATURE] = "Adjust screen curvature on supported accelerated renderers.",
+        [PAUSE_CRT_FILL] = "Keep the whole image inside the frame while curving the interior.",
+        [PAUSE_BRIGHTNESS] = "Adjust until the pentagram below is just visible. Press A to reset to 100%.",
+        [PAUSE_COLOR_FILTER] = "Try extra contrast for red/green or blue/yellow colors.",
+        [PAUSE_GRAPHICS_RESET] = "Reset the display filters and brightness.",
+        [PAUSE_BUTTON_MAPPING] = "Show the controller layout.",
+        [PAUSE_POTION_REFILL] = "Refills one potion per slot every 10 seconds, or all after 30 seconds out of combat. Strongest uses the best tier of the same kind. Same Tier matches your last manual choice. Place a potion in an empty slot to start.",
+        [PAUSE_SKILL_SWITCH] = "Hold: release to return to primary slots. Toggle: press again to return.",
+        [PAUSE_GUIDE] = "Browse Horadric Cube recipes.",
+        [PAUSE_LOOT_TEXT] = "Change the size of item names on the ground.",
+        [PAUSE_TOOLTIP_SIZE] = "Change the size of text in item and skill details.",
+        [PAUSE_COMBAT_LOOT] = "Hide loot indicators while under attack. Items can still be picked up.",
+        [PAUSE_MAP_SIZE] = "Change the size of the corner map.",
+        [PAUSE_MAP_PALETTE] = "Switch the minimap colors.",
+        [PAUSE_GAMEPLAY] = "Open settings that affect the game world. The host sets these in multiplayer.",
+        [PAUSE_WALK_SPEED] = "Change walking speed for players and monsters.",
+        [PAUSE_RUN_SPEED] = "Change running speed for players and monsters.",
+        [PAUSE_NO_STAMINA] = "Run without spending stamina. Stamina potions stop dropping.",
+        [PAUSE_IDENTIFICATION] = "Items drop identified and Identification Scrolls stop appearing.",
+        [PAUSE_GOD] = "Prevent damage from killing your character during testing.",
+        [PAUSE_MANA] = "Keep your mana full.",
+        [PAUSE_DURABILITY] = "Weapons and armor wear down. Blacksmiths can repair them.",
+        [PAUSE_SCROLL_STACKS] = "On: scrolls stack and vendors hide tomes. Off: scrolls fill matching tomes, sold by vendors.",
+        [PAUSE_DEATH_GOLD] = "Death penalty help: gold",
+        [PAUSE_DEATH_GEAR] = "Death penalty help: gear",
+        [PAUSE_DEATH_XP] = "Death penalty help: experience",
+        [PAUSE_QUIT] = "Save your character and return to the main menu.",
+    };
+    int record_state = video_record_status();
+    const char *record_label = record_state == RECORD_ACTIVE ? "STOP RECORDING" :
+                               record_state == RECORD_FINISHING ? "SAVING RECORDING" : k_labels[PAUSE_RECORD];
+    if (!compact) {
+        ui_dark_box(qx, qy, PANEL_W, PANEL_H);
+        font_draw_centered(qx + PANEL_W / 2, qy + 20,
+                           s_pause->pause_sel == PAUSE_RECORD ? record_label : k_labels[s_pause->pause_sel], 3, TIP_GOLD);
+        char summary[8][128];
+        const char *description = descriptions[s_pause->pause_sel];
+        if (s_pause->pause_sel == PAUSE_RECORD) {
+            switch (record_state) {
+                case RECORD_ACTIVE: description = "Press A to stop and save the clip."; break;
+                case RECORD_FINISHING: description = "Finishing the MP4. The clip will appear in recordings."; break;
+                case RECORD_SAVED: description = "MP4 saved in recordings. Press A to record another clip."; break;
+                case RECORD_LIMIT: description = "The size limit was reached. The MP4 was saved in recordings."; break;
+                case RECORD_SLOW: description = "Recording stopped early because the encoder fell behind. The MP4 was saved."; break;
+                case RECORD_FAILED: description = "Recording could not be saved. Check FFmpeg and available storage."; break;
+            }
+        }
+        if (s_pause->pause_sel == PAUSE_SCREENSHOT && s_screenshot_status == SCREENSHOT_SAVED)
+            description = "Screenshot saved in the screenshots folder. Press A to take another.";
+        if (s_pause->pause_sel == PAUSE_SCREENSHOT && s_screenshot_status == SCREENSHOT_FAILED)
+            description = "Could not save the screenshot. Press A to try again.";
+        int lines = description ? wrap_text(description, PANEL_W - 32, 2, summary, 8) : 0;
+        for (int i = 0; i < lines; i++)
+            font_draw(qx + 16, qy + 68 + i * 19, summary[i], 2, TIP_WHITE);
+        if (s_pause->pause_sel == PAUSE_BRIGHTNESS) {
+            int top = qy + 84 + lines * 19;
+            int cx = qx + PANEL_W / 2, cy = top + 60;
+            static const int points[5][2] = {{0, -31}, {29, -10}, {18, 25}, {-18, 25}, {-29, -10}};
+            uint8_t dark = COL(R_GRAY, 1);
+            fb_fill_rect(qx + 16, top, PANEL_W - 32, 120, COL(R_GRAY, 0));
+            for (int i = 0; i < 5; i++) {
+                int j = (i + 2) % 5;
+                fb_line(cx + points[i][0], cy + points[i][1],
+                        cx + points[j][0], cy + points[j][1], dark);
+            }
+        }
+    }
+    int ox = compact ? x0 + 8 : qx + PANEL_W + 24;
+    int ow = x1 - (compact ? 8 : 28) - ox, oy = qy;
     ui_dark_box(ox, oy, ow, PANEL_H);
-    font_draw_centered(ox + ow / 2, oy + 12, "PAUSA", 6, COL(R_GOLD, 15));
+    const char *title = s_pause->loot_open == 2 ? "LOOT RULES" : s_pause->loot_open ? "LOOT FILTER" :
+                        s_pause->graphics_open ? "VIDEO" : s_pause->gameplay_open ? "GAMEPLAY" :
+                        s_pause->settings_page ? k_labels[s_pause->settings_page] : s_pause->settings_open ? "SETTINGS" :
+                        compact ? "PLAYER MENU" : "PAUSED";
+    font_draw_centered(ox + ow / 2, oy + 12, title, font_fit(title, 5, ow - 28), COL(R_GOLD, 15));
     char diff[48], tz[192];
     snprintf(diff, sizeof diff, tr("Dificultad: %s"), tr(k_diff_names[s_diff]));
     tz_pause_line(tz, sizeof tz, ow - 16); /* y la zona de terror, abajo, en violeta (en el Eco, la oleada, en rojo) */
@@ -18164,31 +22995,117 @@ static void draw_pause(void)
     font_draw_centered(ox + ow / 2, oy + (tz[0] ? 44 : 52), diff, 2, s_diff ? COL(R_RED, 14) : COL(R_GRAY, 13));
     if (tz[0])
         font_draw_centered(ox + ow / 2, oy + 61, tz, 1, s_eco ? COL(R_RED, 14) : g_text_shift[11][COL(R_GRAY, 15)]);
-    const char *quit_label = eco_running() ? "TERMINAR EL ECO" : k_labels[PAUSE_QUIT];
-    for (int i = 0; i < PAUSE_COUNT; i++) {
-        int y = oy + 76 + i * 33, chosen = i == s_pause_sel;
+    const char *quit_label = eco_running() ? "END ECHO RUN" : k_labels[PAUSE_QUIT];
+    enum { PAUSE_VISIBLE = 13 };
+    int rows[PAUSE_COUNT], n = pause_menu_rows(rows), selected = 0;
+    for (int i = 0; i < n; i++)
+        if (rows[i] == s_pause->pause_sel)
+            selected = i;
+    int first = selected >= PAUSE_VISIBLE ? selected - PAUSE_VISIBLE + 1 : 0;
+    /* Different font sizes use different glyph sheets and can look like
+       different colors. Fit these settings pages as a whole. */
+    int uniform = s_pause->settings_page == PAUSE_INTERFACE || s_pause->gameplay_open;
+    int page_font = 3, label_width = ow - 18 - 52;
+    if (uniform)
+        for (int row = 0; row < n; row++) {
+            int i = rows[row];
+            int room = label_width - (values[i][0] ? font_width(values[i], 3) + 10 : 0);
+            page_font = font_fit(k_labels[i], page_font, room);
+        }
+    for (int row = first; row < n && row < first + PAUSE_VISIBLE; row++) {
+        int i = rows[row];
+        int y = oy + 76 + (row - first) * 25, chosen = i == s_pause->pause_sel;
         uint8_t c = chosen ? COL(R_GOLD, 15) : COL(R_GRAY, 13);
-        /* (en los idiomas de palabras largas, si no entra antes del valor, más chico) */
-        int room = ow - 18 - 52 - (values[i][0] ? font_width(values[i], 3) + 10 : 0);
-        const char *label = i == PAUSE_QUIT ? quit_label : k_labels[i];
-        if (font_width(label, 3) > room)
-            font_draw(ox + 52, y + 4, label, 2, c);
-        else
-            font_draw(ox + 52, y, label, 3, c);
-        if (values[i][0])
-            font_draw(ox + ow - 18 - font_width(values[i], 3), y, values[i], 3, c);
+        int value_font = uniform ? page_font : 3;
+        int value_width = values[i][0] ? font_width(values[i], value_font) : 0;
+        int room = label_width - (value_width ? value_width + 10 : 0);
+        const char *label = i == PAUSE_QUIT ? quit_label : i == PAUSE_RECORD ? record_label : k_labels[i];
+        int scale = uniform ? page_font : font_fit(label, 3, room);
+        int label_y = y + (font_height(3) - font_height(scale)) / 2;
+        draw_text_fit(ox + 52, label_y, room, label, scale, c);
+        if (value_width)
+            font_draw(ox + ow - 18 - value_width, y + (font_height(3) - font_height(value_font)) / 2,
+                      values[i], value_font, c);
         if (chosen)
-            draw_pentagram(ox + 8, y - 6, 36, 1);
+            draw_pentagram(ox + 15, y - 2, 24, 1);
     }
-    font_draw_centered(ox + ow / 2, oy + PANEL_H - 26, "A: elegir   Izq. / der.: cambiar   B: volver", 1,
+    font_draw_centered(ox + ow / 2, oy + PANEL_H - 26, "A: Select   Left / Right: Adjust   B: Back", 1,
                        COL(R_STONE, 12));
+    if (compact && s_pause->pause_sel >= PAUSE_DEATH_GOLD && s_pause->pause_sel <= PAUSE_DEATH_XP) {
+        char summary[5][128];
+        int top = oy + PANEL_H + 4, step = font_height(1) + 2;
+        int available = (SCREEN_H - top - 8) / step;
+        int lines = wrap_text(descriptions[s_pause->pause_sel], ow - 16, 1, summary, available < 5 ? available : 5);
+        if (lines) {
+            ui_dark_box(ox, top, ow, lines * step + 8);
+            for (int i = 0; i < lines; i++)
+                font_draw(ox + 8, top + 4 + i * step, summary[i], 1, TIP_WHITE);
+        }
+    }
+}
+
+static void save_requested_screenshot(void)
+{
+    /* The world and HUD are already drawn, but the pause overlay is still absent. */
+    if (s_screenshot_status == SCREENSHOT_PENDING) {
+        time_t now = time(NULL);
+        char path[128];
+        snprintf(path, sizeof path, "screenshots/diablo-ii-%lld-%llu.bmp",
+                 (long long)now, (unsigned long long)SDL_GetPerformanceCounter());
+        int saved = compat_mkdir("screenshots") == 0 && video_save_bmp(path) == 0;
+        s_screenshot_status = saved ? SCREENSHOT_SAVED : SCREENSHOT_FAILED;
+        if (saved)
+            printf("Screenshot saved: %s\n", path);
+        else
+            fprintf(stderr, "Could not save screenshot: %s\n", path);
+    }
+}
+
+static void draw_record_indicator(void)
+{
+    if (video_record_status() == RECORD_ACTIVE) {
+        int x = SCREEN_W - 82, y = 6;
+        ui_dark_box(x, y, 72, 26);
+        fb_fill_rect(x + 8, y + 9, 8, 8, COL(R_RED, 15));
+        font_draw(x + 23, y + 5, "REC", 2, TIP_WHITE);
+    }
+}
+
+static void draw_gameplay_overlays(void)
+{
+    if (s_render_view < 0) {
+        video_record_frame();
+        save_requested_screenshot();
+    } else if (video_record_status() == RECORD_ACTIVE || s_screenshot_status == SCREENSHOT_PENDING) {
+        fb_copy_view(s_coop_scene + s_viewport_y * s_output_width, s_output_width,
+                     s_viewport_x, s_viewport_w, s_viewport_h);
+    }
+    if (s_main_pause.paused) {
+        s_pause_player = s_local[0];
+        input_mapping_view(0);
+        draw_pause();
+        input_mapping_view(-1);
+    }
+    if (personal_pause_enabled())
+        for (int i = 0; i < s_num_local; i++) {
+            int k = render_slot(i);
+            if (s_local_pause[k].paused) {
+                s_pause = &s_local_pause[k];
+                s_pause_player = s_local[i];
+                input_mapping_view(k);
+                draw_pause();
+                input_mapping_view(-1);
+                s_pause = &s_main_pause;
+            }
+        }
+    if (s_render_view < 0)
+        draw_record_indicator();
 }
 
 static void render_frame(float alpha)
 {
     fb_frame_begin();
-    s_world_view = 0;
-    s_anim_ticks++;
+    clip_reset();
     float sx[MAX_PLAYERS], sy[MAX_PLAYERS];
     for (int i = 0; i < s_num_players; i++) {
         float px, py;
@@ -18196,126 +23113,193 @@ static void render_frame(float alpha)
         iso_to_screen(px, py, &sx[i], &sy[i]);
     }
 
-    clip_reset();
-    int la = s_local[0], lb = s_local[s_num_local > 1 ? 1 : 0]; /* los de esta máquina */
-    if (s_num_local == 1) {
-        /* Con el inventario abierto (mitad derecha) el personaje queda en el
-           centro de la mitad izquierda, como en el original; con la tienda
-           (a la izquierda, con el inventario a la derecha), en el medio */
-        float shift = s_pl[la].dialog_npc >= 0 && s_pl[la].shop_open ? 0.0f : s_pl[la].inv_open ? PANEL_W / 2.0f : 0.0f;
-        render_world(sx[la] + shift, sy[la], alpha);
-        draw_darkness(sx[la] + shift, sy[la], sx, sy, la);
-        PART2(0, bossfx_shade(sx[la] + shift, sy[la], alpha, la); overlays_draw(sx[la] + shift, sy[la], overlay_pos));
-        draw_coll_debug(sx[la] + shift, sy[la]);
-        PART2(1, draw_item_labels(sx[la] + shift, sy[la]));
-        PART2(2, draw_prompts(sx[la] + shift, sy[la]); draw_npc_news(sx[la] + shift, sy[la]));
-        PART2(3, draw_view_automap(sx[la] + shift, sy[la], la));
-        s_view_x[la] = SCREEN_W / 2.0f - shift;
-        s_view_y[la] = SCREEN_H / 2.0f;
-        PART2(0, bossfx_draw());
-        draw_hud();
-        PART2(5, draw_banners(); if (s_demo && !s_eco) draw_demo_banner());
-        skilltest_draw();
-        if ((s_demo && !s_eco) || s_show_pos || getenv("D2_SHOW_POS"))
-            PART2(5, draw_positions());
-        if (s_paused)
-            draw_pause();
-        return;
+    int lead = s_local[0], solo = s_num_local == 1;
+    float left = sx[lead], right = sx[lead], top = sy[lead], bottom = sy[lead];
+    for (int k = 1; k < s_num_local; k++) {
+        int i = s_local[k];
+        left = fminf(left, sx[i]);
+        right = fmaxf(right, sx[i]);
+        top = fminf(top, sy[i]);
+        bottom = fmaxf(bottom, sy[i]);
     }
-
-    /* Cámara compartida mientras los dos entran en pantalla; si se alejan, la pantalla se parte. Medianamente
-       dinámica: el primero siempre a la izquierda y el segundo a la derecha (así cada uno tiene sus paneles y su
-       interfaz siempre del mismo lado, aunque se crucen), y la línea se inclina hacia donde está el otro pero
-       hasta SPLIT_TILT de la vertical. Entre compartida y partida se pasa de a poco (s_split_t): si se separan
-       estando cruzados, cada uno se desliza a su mitad en vez de saltar. */
-    float dx = sx[lb] - sx[la], dy = sy[lb] - sy[la];
-    float dist = sqrtf(dx * dx + dy * dy);
-    float nx = 1.0f, ny = 0.0f, k = 0.0f, mx = 1.0f, my = 0.0f, km = SCREEN_W * 0.5f * SPLIT_FACTOR;
-    if (dist > 0.001f) {
-        nx = dx / dist;
-        ny = dy / dist;
-        float ex = fabsf(nx) > 1e-4f ? (SCREEN_W * 0.5f) / fabsf(nx) : 1e9f;
-        float ey = fabsf(ny) > 1e-4f ? (SCREEN_H * 0.5f) / fabsf(ny) : 1e9f;
-        k = fminf(ex, ey) * SPLIT_FACTOR; /* (hasta dónde entran los dos en una sola cámara) */
-        /* La dirección de la división: hacia la derecha (el primero a la izquierda), inclinada como mucho SPLIT_TILT */
-        mx = fabsf(nx);
-        my = ny;
-        if (mx < cosf(SPLIT_TILT)) {
-            mx = cosf(SPLIT_TILT);
-            my = (ny < 0.0f ? -1.0f : 1.0f) * sinf(SPLIT_TILT);
-        }
-        float emx = (SCREEN_W * 0.5f) / mx, emy = fabsf(my) > 1e-4f ? (SCREEN_H * 0.5f) / fabsf(my) : 1e9f;
-        km = fminf(emx, emy) * SPLIT_FACTOR;
-    }
-    static float s_split_t; /* 0 = cámara compartida, 1 = partida (de a poco: unos 12 cuadros) */
-    float want = dist * 0.5f > k ? 1.0f : 0.0f;
-    s_split_t += want > s_split_t ? fminf(0.08f, want - s_split_t) : -fminf(0.08f, s_split_t - want);
-    float t = s_split_t;
-    /* Cuánto se corre la cámara de cada uno desde su jugador: compartida, al medio de los dos; partida, cada uno a
-       km del centro hacia su lado; en el medio, la mezcla */
-    float o1x = dx * 0.5f * (1.0f - t) + mx * km * t, o1y = dy * 0.5f * (1.0f - t) + my * km * t;
-    float o2x = -dx * 0.5f * (1.0f - t) - mx * km * t, o2y = -dy * 0.5f * (1.0f - t) - my * km * t;
-
-    s_split = t > 0.0f;
-    s_split_nx = mx;
-    s_split_ny = my;
-    if (t <= 0.0f) {
-        float cx = (sx[la] + sx[lb]) * 0.5f, cy = (sy[la] + sy[lb]) * 0.5f;
-        render_world(cx, cy, alpha);
-        draw_darkness(cx, cy, sx, sy, -1);
-        PART2(0, bossfx_shade(cx, cy, alpha, la); overlays_draw(cx, cy, overlay_pos));
-        draw_coll_debug(cx, cy);
-        PART2(1, draw_item_labels(cx, cy));
-        PART2(2, draw_prompts(cx, cy); draw_npc_news(cx, cy));
-        PART2(3, draw_view_automap(cx, cy, -1));
-        for (int i = 0; i < s_num_players; i++) {
-            s_view_x[i] = SCREEN_W / 2.0f + sx[i] - cx;
-            s_view_y[i] = SCREEN_H / 2.0f + sy[i] - cy;
-        }
-    } else {
-        float c1x = sx[la] + o1x, c1y = sy[la] + o1y;
-        float c2x = sx[lb] + o2x, c2y = sy[lb] + o2y;
-        clip_half_plane(SCREEN_W / 2.0f, SCREEN_H / 2.0f, mx, my, -1);
-        render_world(c1x, c1y, alpha);
-        draw_darkness(c1x, c1y, sx, sy, la);
-        PART2(0, bossfx_shade(c1x, c1y, alpha, la); overlays_draw(c1x, c1y, overlay_pos));
-        draw_coll_debug(c1x, c1y);
-        PART2(1, draw_item_labels(c1x, c1y));
-        PART2(2, draw_prompts(c1x, c1y); draw_npc_news(c1x, c1y));
-        PART2(3, draw_view_automap(c1x, c1y, la));
-        clip_half_plane(SCREEN_W / 2.0f, SCREEN_H / 2.0f, mx, my, +1);
-        render_world(c2x, c2y, alpha);
-        draw_darkness(c2x, c2y, sx, sy, lb);
-        PART2(0, bossfx_shade(c2x, c2y, alpha, lb); overlays_draw(c2x, c2y, overlay_pos));
-        draw_coll_debug(c2x, c2y);
-        PART2(1, draw_item_labels(c2x, c2y));
-        PART2(2, draw_prompts(c2x, c2y); draw_npc_news(c2x, c2y));
-        PART2(3, draw_view_automap(c2x, c2y, lb));
-        clip_reset();
-        PART2(4, draw_divider(mx, my, t * fmaxf(dist * 0.5f - k, 12.0f)));
-        s_view_x[la] = SCREEN_W / 2.0f - o1x;
-        s_view_y[la] = SCREEN_H / 2.0f - o1y;
-        s_view_x[lb] = SCREEN_W / 2.0f - o2x;
-        s_view_y[lb] = SCREEN_H / 2.0f - o2y;
+    const Player *p = &s_pl[lead];
+    float shift = solo && p->inv_open && !(p->dialog_npc >= 0 && p->shop_open) ? PANEL_W / 2.0f : 0.0f;
+    float cx = (left + right) * 0.5f + shift, cy = (top + bottom) * 0.5f;
+    int viewer = solo ? lead : -1;
+    render_world(cx, cy, alpha);
+    draw_darkness(cx, cy, sx, sy, viewer);
+    PART2(0, bossfx_shade(cx, cy, alpha, lead); overlays_draw(cx, cy, overlay_pos));
+    draw_coll_debug(cx, cy);
+    PART2(1, draw_item_labels(cx, cy, viewer));
+    PART2(2, draw_prompts(cx, cy); draw_npc_news(cx, cy));
+    PART2(3, draw_view_automap(cx, cy, viewer));
+    for (int k = 0; k < s_num_local; k++) {
+        int i = s_local[k];
+        s_view_x[i] = SCREEN_W / 2.0f + sx[i] - cx;
+        s_view_y[i] = SCREEN_H / 2.0f + sy[i] - cy;
     }
     PART2(0, bossfx_draw());
     draw_hud();
-    PART2(5, draw_banners();
-          if (s_demo && !s_eco) /* (los bots en el Eco, D2_ECO_DEMO: sin el cartel ni las posiciones, que tapan las oleadas) */
-              draw_demo_banner());
+    PART2(5, draw_banners(); if (s_demo && !s_eco) draw_demo_banner());
     skilltest_draw();
     if ((s_demo && !s_eco) || s_show_pos || getenv("D2_SHOW_POS"))
         PART2(5, draw_positions());
     if (s_show_perf)
         draw_perf();
-    if (s_paused)
-        draw_pause();
+    draw_gameplay_overlays();
+}
+
+typedef struct {
+    int count, slots[MAX_LOCAL];
+} ViewGroup;
+
+static int group_needs_split(const ViewGroup *group, const int *local, float alpha, int width, int height)
+{
+    if (group->count < 2)
+        return 0;
+    float left = INFINITY, right = -INFINITY, top = INFINITY, bottom = -INFINITY;
+    const Level *level = s_pl[local[group->slots[0]]].level;
+    for (int k = 0; k < group->count; k++) {
+        int seat = group->slots[k];
+        const Player *p = &s_pl[local[seat]];
+        if (p->level != level || s_local_pause[seat].paused || p->inv_open || p->wp_open ||
+            p->dialog_npc >= 0 || p->reading || p->chat_open)
+            return 1;
+        float px, py, x, y;
+        player_world_pos(p, alpha, &px, &py);
+        iso_to_screen(px, py, &x, &y);
+        left = fminf(left, x);
+        right = fmaxf(right, x);
+        top = fminf(top, y);
+        bottom = fmaxf(bottom, y);
+    }
+    return right - left > width * SPLIT_FACTOR || bottom - top > height * SPLIT_FACTOR;
+}
+
+static void render_viewport(const ViewGroup *group, const int *local, int view,
+                            int x, int y, int width, int height, float alpha)
+{
+    s_render_view = view;
+    s_viewport_x = x;
+    s_viewport_y = y;
+    s_viewport_w = width;
+    s_viewport_h = height;
+    g_screen_width = (SCREEN_BASE_H * width + height / 2) / height;
+    if (SCREEN_W < SCREEN_BASE_W)
+        g_screen_width = SCREEN_BASE_W;
+    if (SCREEN_W > SCREEN_MAX_W)
+        g_screen_width = SCREEN_MAX_W;
+    g_screen_height = (SCREEN_W * height + width / 2) / width;
+    if (SCREEN_H < SCREEN_BASE_H)
+        g_screen_height = SCREEN_BASE_H;
+    if (SCREEN_H > SCREEN_MAX_H)
+        g_screen_height = SCREEN_MAX_H;
+    int lay_count[MAX_LOCAL], lay_slot[MAX_LOCAL];
+    s_num_local = group->count;
+    for (int k = 0; k < s_num_local; k++) {
+        s_render_slots[k] = group->slots[k];
+        int i = s_local[k] = local[s_render_slots[k]];
+        lay_count[k] = s_lay_n[i];
+        lay_slot[k] = s_lay_slot[i];
+        s_lay_n[i] = s_num_local;
+        s_lay_slot[i] = k;
+    }
+    render_frame(alpha);
+    fb_copy_view(s_coop_display + y * s_output_width, s_output_width, x, width, height);
+    for (int k = 0; k < s_num_local; k++) {
+        int i = s_local[k];
+        s_lay_n[i] = lay_count[k];
+        s_lay_slot[i] = lay_slot[k];
+        s_view_x[i] = x + s_view_x[i] * width / SCREEN_W;
+        s_view_y[i] = y + s_view_y[i] * height / SCREEN_H;
+    }
+}
+
+static void draw_viewport_dividers(int vertical, const int horizontal[2])
+{
+    if (vertical)
+        fb_vline(SCREEN_W / 2, 0, SCREEN_H - 1, COL(R_STONE, 5));
+    for (int side = 0; side < 2; side++)
+        if (horizontal[side])
+            fb_hline(vertical && side ? SCREEN_W / 2 : 0,
+                     vertical && !side ? SCREEN_W / 2 - 1 : SCREEN_W - 1,
+                     SCREEN_H / 2, COL(R_STONE, 5));
+}
+
+static void render_local_groups(float alpha)
+{
+    const int players = s_num_local, width = SCREEN_W, height = SCREEN_H;
+    int local[MAX_LOCAL];
+    memcpy(local, s_local, sizeof local);
+    s_output_width = width;
+    static const int order[MAX_LOCAL] = { 1, 2, 0, 3 };
+    ViewGroup sides[2] = { 0 }, all = { 0 };
+    for (int k = 0; k < MAX_LOCAL; k++) {
+        int slot = order[k];
+        if (slot >= players || s_pl[local[slot]].net_departed ||
+            (s_local_leave_requested & (1u << slot)))
+            continue;
+        ViewGroup *side = &sides[k / 2];
+        side->slots[side->count++] = slot;
+        all.slots[all.count++] = slot;
+    }
+    if (!all.count) {
+        fb_frame_begin();
+        clip_reset();
+        fb_clear(0);
+        return;
+    }
+    int vertical = 0, horizontal[2] = { 0 };
+    if (!group_needs_split(&all, local, alpha, width, height) || s_main_pause.paused) {
+        render_viewport(&all, local, 0, 0, 0, width, height, alpha);
+    } else {
+        vertical = sides[0].count && sides[1].count;
+        for (int side = 0; side < 2; side++) {
+            const ViewGroup *group = &sides[side];
+            if (!group->count)
+                continue;
+            int x = vertical && side ? width / 2 : 0;
+            int w = vertical ? (side ? width - x : width / 2) : width;
+            horizontal[side] = group_needs_split(group, local, alpha, w, height);
+            if (!horizontal[side]) {
+                render_viewport(group, local, side * 2, x, 0, w, height, alpha);
+                continue;
+            }
+            for (int k = 0; k < group->count; k++) {
+                int y = k * (height / 2);
+                ViewGroup pane = { .count = 1, .slots = { group->slots[k] } };
+                render_viewport(&pane, local, side * 2 + k, x, y, w,
+                                k ? height - y : height / 2, alpha);
+            }
+        }
+    }
+    s_num_local = players;
+    memcpy(s_local, local, sizeof local);
+    s_render_view = -1;
+    g_screen_width = width;
+    g_screen_height = height;
+    fb_frame_begin();
+    clip_reset();
+    size_t bytes = (size_t)width * height;
+    if (video_record_status() == RECORD_ACTIVE || s_screenshot_status == SCREENSHOT_PENDING) {
+        memcpy(g_fb.px, s_coop_scene, bytes);
+        draw_viewport_dividers(vertical, horizontal);
+        video_record_frame();
+        save_requested_screenshot();
+    }
+    memcpy(g_fb.px, s_coop_display, bytes);
+    draw_viewport_dividers(vertical, horizontal);
+    draw_record_indicator();
 }
 
 void game_render(float alpha)
 {
     double t0 = wall_ms();
-    render_frame(alpha);
+    s_anim_ticks++;
+    if (s_num_local > 1)
+        render_local_groups(alpha);
+    else
+        render_frame(alpha);
     s_part_ms[3] += wall_ms() - t0;
     s_part_frames++;
 }

@@ -7,6 +7,8 @@
 
 int   compat_mkdir(const char *path);                   /* 0 = la creó o ya estaba */
 int   compat_replace(const char *from, const char *to); /* renombra pisando el destino (0 = bien) */
+int   compat_sync_file(FILE *file);
+int   compat_sync_directory(const char *path);
 FILE *compat_tmpfile(void);                             /* para leer y escribir, binario; se borra al cerrarlo */
 
 /* Al arrancar: en Windows, el juego trabaja en la carpeta del .exe (data/, save/) y, si no tiene

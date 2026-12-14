@@ -96,7 +96,7 @@ static int demo_seconds(void)
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-            "uso: %s [--fullscreen] [--scale N] [--players 1|2] [--demo [grados]]\n"
+            "uso: %s [--fullscreen|--windowed] [--scale N] [--players 1|2] [--demo [grados]]\n"
             "          [--frames N] [--screenshot archivo.bmp] [--headless]\n"
             "  --players N  saltea el menú y arranca con N jugadores\n"
             "  --demo       los personajes caminan solos (con 2, en direcciones opuestas)\n"
@@ -108,6 +108,9 @@ static int parse_args(int argc, char **argv, Options *o)
 {
     memset(o, 0, sizeof *o);
     o->scale = 0; /* (sin --scale: en Windows, la ventana más grande que entra; si no, 800x600) */
+#ifdef _WIN32
+    o->fullscreen = 1;
+#endif
     o->demo_angle = 20.0f;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--selftest")) {
@@ -120,6 +123,7 @@ static int parse_args(int argc, char **argv, Options *o)
         else if (!strcmp(argv[i], "--bench") && i + 1 < argc) o->bench = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--ds1-info") && i + 1 < argc) o->ds1_info = argv[++i];
         else if (!strcmp(argv[i], "--fullscreen")) o->fullscreen = 1;
+        else if (!strcmp(argv[i], "--windowed")) o->fullscreen = 0;
         else if (!strcmp(argv[i], "--demo")) {
             o->demo = 1;
             if (i + 1 < argc && argv[i + 1][0] != '-')
@@ -311,13 +315,20 @@ static int net_step(const InputState *in, uint32_t t, int bots, int wait)
     if (s_net_sent != t + NET_DELAY) {
         PlayerInput loc[MAX_LOCAL];
         int n = game_num_local();
-        if (bots)
+        if (bots) {
+            const char *leave = getenv("D2_NET_LEAVE_LOCAL");
+            unsigned seat = 0, at = 0;
+            if (leave)
+                sscanf(leave, "%u,%u", &seat, &at);
             for (int k = 0; k < n; k++) {
                 loc[k] = in->player[game_local_player(k)];
                 loc[k].always_run = 0;
+                if (seat == (unsigned)k + 1 && t == at)
+                    loc[k].disconnected = 1;
             }
-        else
+        } else {
             n = game_local_inputs(in, loc);
+        }
         net_send_input(t + NET_DELAY, loc, n);
         s_net_sent = t + NET_DELAY;
     }
@@ -357,8 +368,10 @@ static void net_local_from(int n, const int *slots, const int *classes, NetLocal
             mine->level[k] = info.level;
             mine->diffmax[k] = info.diff_max;
             texts[k] = game_slot_text(slots[k], &mine->save_len[k]);
-            mine->save[k] = texts[k];
+        } else {
+            texts[k] = game_pending_character_text(slots[k], &mine->save_len[k]);
         }
+        mine->save[k] = texts[k];
     }
 }
 
@@ -384,12 +397,24 @@ static void net_leave(int ended)
 {
     char why[160];
     snprintf(why, sizeof why, "%s", net_error() && !ended ? net_error() : "");
+    int reopen = why[0] && net_role() == NET_HOST;
     game_save();
     net_close();
     game_net_end();
     menu_open();
     if (why[0])
         menu_net_failed(why);
+    if (reopen) {
+        NetLocal mine;
+        char *texts[MAX_LOCAL];
+        net_local_from(menu_players(), menu_slots(), menu_classes(), &mine, texts);
+        mine.mode = menu_mode();
+        int opened = net_host(NET_PORT, &mine) == 0;
+        for (int k = 0; k < mine.num; k++)
+            free(texts[k]);
+        if (opened)
+            menu_net_lobby();
+    }
 }
 
 /* Las pruebas de la red sin ventana (docs/plan-lan.md): D2_NET_HOST=N crea la partida y empieza
@@ -441,7 +466,7 @@ static int net_test_begin(int local)
         int c[MAX_PLAYERS], l[MAX_PLAYERS], o[MAX_PLAYERS];
         if (host && net_lobby(c, l, o, NULL, MAX_PLAYERS) >= want) {
             uint32_t seed = getenv("D2_SEED") ? (uint32_t)strtoul(getenv("D2_SEED"), NULL, 10) : (uint32_t)time(NULL);
-            net_start(getenv("D2_DIFF") ? atoi(getenv("D2_DIFF")) : 0, mine.mode, 1, seed, (long long)time(NULL));
+            net_start(getenv("D2_DIFF") ? atoi(getenv("D2_DIFF")) : 0, mine.mode, 1, seed, (long long)time(NULL), game_local_gameplay_settings());
         }
         if (SDL_GetTicks() - t0 > 600000) {
             fprintf(stderr, "red: nadie se unió en 10 minutos\n");
@@ -755,7 +780,7 @@ static int run_headless(const Options *o)
                 if (ok == 0)
                     menu_net_lobby();
                 else
-                    menu_net_failed("No pude conectarme a esa partida");
+                    menu_net_failed(net_error() ? net_error() : "No pude conectarme a esa partida");
             }
         }
         menu_render();
@@ -1011,11 +1036,13 @@ static int run_window(const Options *o)
                     if (ok == 0)
                         menu_net_lobby();
                     else
-                        menu_net_failed(r == MENU_NET_HOST ? "No pude crear la partida (¿el puerto 6112 está ocupado?)"
+                        menu_net_failed(net_error() ? net_error() :
+                                        r == MENU_NET_HOST ? "No pude crear la partida (¿el puerto 6112 está ocupado?)"
                                                            : "No pude conectarme a esa partida");
                 } else if (r == MENU_NET_GO) { /* el anfitrión la empieza */
                     net_start(menu_net_difficulty(), menu_mode(), menu_terror_zones(),
-                              (uint32_t)time(NULL) ^ (uint32_t)SDL_GetPerformanceCounter(), (long long)time(NULL));
+                              (uint32_t)time(NULL) ^ (uint32_t)SDL_GetPerformanceCounter(), (long long)time(NULL),
+                              game_local_gameplay_settings());
                 } else if (r == MENU_NET_START) { /* llegó el comienzo: a jugar */
                     net_begin_game(menu_slots());
                     state = ST_GAME;
@@ -1112,9 +1139,11 @@ static int run_window(const Options *o)
         if (game_wants_rgb565() >= 0 && game_wants_rgb565() != video_is_565())
             video_set_565(game_wants_rgb565());
         Uint64 d0 = SDL_GetPerformanceCounter();
-        if (state == ST_MENU)
+        if (state == ST_MENU) {
+            if (video_record_status() == RECORD_ACTIVE)
+                video_record_stop();
             menu_render();
-        else
+        } else
             game_render((float)(acc / tick_s));
         Uint64 d1 = SDL_GetPerformanceCounter();
         video_present();
@@ -1217,7 +1246,7 @@ int main(int argc, char **argv)
                 quit = cinema_play("bliznorth") == 1;
         }
         if (!quit)
-            quit = cinema_play("d2intro") == 1;
+            quit = cinema_play_intro() == 1;
     }
 
     int rc = quit ? 0 : 1;
@@ -1237,6 +1266,7 @@ int main(int argc, char **argv)
         rc = o.headless ? run_headless(&o) : run_window(&o);
 
     jobs_wait(3000); /* que nadie esté decodificando lo que se libera */
+    video_record_shutdown();
     audio_shutdown();
     input_shutdown();
     video_shutdown();

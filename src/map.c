@@ -18,7 +18,7 @@ static uint32_t tile_key(int orientation, int style, int seq)
 }
 
 /* "\d2\data\global\tiles\act1\town\floor.tg1" -> "data/global/tiles/act1/town/floor.dt1" */
-static void dt1_path(const char *ds1_ref, char *out, size_t cap)
+void map_dt1_path(const char *ds1_ref, char *out, size_t cap)
 {
     char low[256];
     size_t i = 0;
@@ -172,7 +172,7 @@ void map_prepare_dt1(const Map *m, const char *dt1)
     if (!jobs_running()) /* (sin hilo se haría ahora) */
         return;
     char path[96];
-    dt1_path(dt1, path, sizeof path); /* (como lo va a pedir map_stamp_lib) */
+    map_dt1_path(dt1, path, sizeof path); /* (como lo va a pedir map_stamp_lib) */
     for (int i = 0; i < m->num_dt1; i++)
         if (strcmp(m->dt1_path[i], path) == 0)
             return; /* ya está (en uso o guardado) */
@@ -522,7 +522,7 @@ static int dt1_deferred(Map *m, const char *const *paths, int n)
     int missing = 0;
     for (int i = 0; i < n; i++) {
         char path[256];
-        dt1_path(paths[i], path, sizeof path);
+        map_dt1_path(paths[i], path, sizeof path);
         const char *base = strrchr(path, '/');
         if (strcmp(base ? base + 1 : path, "warp.dt1") == 0 || dt1_have(m, path))
             continue;
@@ -578,7 +578,7 @@ int map_stamp_lib_now(Map *m, const char *ds1_path, int ox, int oy, const char *
     int dt1s[MAP_MAX_DT1], ndt1 = 0;
     for (int i = 0; i < (dt1_paths ? num_dt1 : ds1.num_files); i++) {
         char path[256];
-        dt1_path(dt1_paths ? dt1_paths[i] : ds1.files[i], path, sizeof path);
+        map_dt1_path(dt1_paths ? dt1_paths[i] : ds1.files[i], path, sizeof path);
         /* warp.dt1 es del editor: el original usa los DT1 de lvltypes.txt y
            ninguno lo trae. Sus salidas invisibles le ganaban a la escalera de
            subida de los sótanos del palacio, que quedaba sin dibujar. */
@@ -618,7 +618,7 @@ int map_stamp_lib_now(Map *m, const char *ds1_path, int ox, int oy, const char *
     StampPiece sp = { NULL, piece ? ds1.width - 1 : ds1.width, piece ? ds1.height - 1 : ds1.height };
     if (blank > 0) {
         char path[256];
-        dt1_path("data/global/tiles/act1/outdoors/blank.dt1", path, sizeof path);
+        map_dt1_path("data/global/tiles/act1/outdoors/blank.dt1", path, sizeof path);
         int f = get_dt1(m, path), have = 0;
         for (int i = 0; i < ndt1; i++)
             have |= dt1s[i] == f;
@@ -782,7 +782,7 @@ int map_stamp_part_now(Map *m, const Ds1 *ds1, int sx, int sy, int w, int h, int
     int dt1s[MAP_MAX_DT1], ndt1 = 0;
     for (int i = 0; i < num_dt1; i++) {
         char path[256];
-        dt1_path(dt1_paths[i], path, sizeof path);
+        map_dt1_path(dt1_paths[i], path, sizeof path);
         int f = get_dt1(m, path);
         if (f >= 0 && ndt1 < MAP_MAX_DT1)
             dt1s[ndt1++] = f;
@@ -811,7 +811,21 @@ int map_plain_floor(const Map *m, int x, int y, int style, int seq)
 
 /* (coll NULL: las marcas de la celda quedan como estaban; en el Acto 1 se
    rellena encima de celdas ya estampadas y ponerlas en 0 cambiaba su colisión) */
-static void fill_floor(Map *m, const char *dt1_file, int style, int seq, const uint8_t *coll, int x0, int y0, int w, int h)
+static int empty_terrain_cell(const MapChunk *ch, int cell)
+{
+    if (ch->blank[cell])
+        return 0;
+    for (int l = 0; l < MAP_FLOORS; l++)
+        if (ch->floor[l][cell] || ch->hidden_floor[l][cell])
+            return 0;
+    for (int l = 0; l < MAP_WALLS; l++)
+        if (ch->wall[l][cell] || ch->hidden_wall[l][cell])
+            return 0;
+    return 1;
+}
+
+static void fill_floor(Map *m, const char *dt1_file, int style, int seq, const uint8_t *coll, int x0, int y0, int w, int h,
+                       int gaps_only)
 {
     if (!map_piece_now(m) || dt1_deferred(m, &dt1_file, 1))
         return;
@@ -822,23 +836,32 @@ static void fill_floor(Map *m, const char *dt1_file, int style, int seq, const u
     for (int y = y0; y < y0 + h; y++)
         for (int x = x0; x < x0 + w; x++) {
             MapChunk *ch = own_chunk(m, x, y);
-            if (ch) {
-                ch->floor[0][map_cell(x, y)] = find_tile(m, &f, 1, ORI_FLOOR, style, seq, hash3(x, y, 0));
-                ch->blank[map_cell(x, y)] = NULL;
-                if (coll)
-                    ch->floor_coll[0][map_cell(x, y)] = *coll;
-            }
+            int cell = map_cell(x, y);
+            if (!ch || (gaps_only && !empty_terrain_cell(ch, cell)))
+                continue;
+            const Dt1Tile *tile = find_tile(m, &f, 1, ORI_FLOOR, style, seq, hash3(x, y, 0));
+            if (gaps_only && !tile)
+                continue;
+            ch->floor[0][cell] = tile;
+            ch->blank[cell] = NULL;
+            if (coll)
+                ch->floor_coll[0][cell] = *coll;
         }
 }
 
 void map_fill_floor(Map *m, const char *dt1_file, int style, int seq, int x0, int y0, int w, int h)
 {
-    fill_floor(m, dt1_file, style, seq, NULL, x0, y0, w, h);
+    fill_floor(m, dt1_file, style, seq, NULL, x0, y0, w, h, 0);
 }
 
 void map_fill_floor_coll(Map *m, const char *dt1_file, int style, int seq, uint8_t coll, int x0, int y0, int w, int h)
 {
-    fill_floor(m, dt1_file, style, seq, &coll, x0, y0, w, h);
+    fill_floor(m, dt1_file, style, seq, &coll, x0, y0, w, h, 0);
+}
+
+void map_fill_floor_gaps(Map *m, const char *dt1_file, int style, int seq, uint8_t coll, int x0, int y0, int w, int h)
+{
+    fill_floor(m, dt1_file, style, seq, &coll, x0, y0, w, h, 1);
 }
 
 /* Suma a la colisión de la baldosa (lx, ly) sus 25 marcas de subtile y las

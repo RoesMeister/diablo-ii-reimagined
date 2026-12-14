@@ -27,6 +27,9 @@ data/
 
 *.bmp
 *.png
+!/assets/windows/Steam Artwork/*.png
+!/docs/install/*.png
+!/docs/artwork/reimagined-banner.png
 
 # Los dibujos exportados para editar y los .sprite editados (solo locales)
 editar/
