@@ -28,6 +28,7 @@ You supply the game data from your own Diablo II: Resurrected installation.
 - [Installation guide](docs/install/INSTALL.md) with screenshots, download sources, and the exact folders for both platforms.
 - [Releases](../../releases) for Windows and PortMaster downloads when v0.500 is published.
 - [Changelog](scripts/handheld-package/CHANGELOG-AFTER-V0.302.md) for recent changes and fixes.
+- [Roadmap](ROADMAP.md) for priorities, possible future features, and suggestions.
 - [Report an issue](../../issues) with your build version, device and steps to reproduce it.
 - [Volunteer pixel art](docs/warlock-art.md) for the original 2D Warlock sprite.
 
