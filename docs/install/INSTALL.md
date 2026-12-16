@@ -1,6 +1,6 @@
 # Install Diablo II Reimagined
 
-These instructions cover the PortMaster handheld and Windows builds planned for v0.500. The Windows layout follows the current v0.418 test build. Check the v0.500 release notes for the final download and launcher names.
+These instructions cover the current PortMaster and Windows releases. The v0.525 handheld build uses `ports/diablo-ii/`. See the migration section before installing a future package that uses `ports/diabloii/`.
 
 ## 1. Get the software
 
@@ -24,13 +24,21 @@ These instructions cover the PortMaster handheld and Windows builds planned for 
 
 Create an empty staging directory, such as `D2R export`. Use **Export folder…** on each listed folder and choose a staging destination. Before copying, check which parent directories CASC Modern created. Use the relative paths in the table when placing the exported files. If CASC Modern shows the extra level pictured above, start at `data/data/` in CASC Modern. The destination paths stay the same.
 
-| Folder in CASC Modern | Path inside the port's data folder |
-| --- | --- |
-| `data/global` | `global/` |
-| `data/local` | `local/` |
-| `data/hd/global/excel` | `hd/global/excel/` |
-| `data/hd/global/sfx` | `hd/global/sfx/` |
-| `data/hd/ui` | `hd/ui/` |
+| Folder in CASC Modern | Path inside the port's data folder | Needed for |
+| --- | --- | --- |
+| `data/global` | `global/` | Basic setup |
+| `data/local` | `local/` | Basic setup |
+| `data/hd/global/excel` | `hd/global/excel/` | Optional features |
+| `data/hd/global/sfx` | `hd/global/sfx/` | Optional features |
+| `data/hd/ui` | `hd/ui/` | Optional features |
+
+The `hd` folders are optional. The port uses the classic graphics with the `global/` and `local/` exports. You can add the optional files later.
+
+- Without `hd/global/excel/desecratedzones.json`, Terror Zones are unavailable.
+- Without `hd/global/sfx/`, sound effects that only exist in that folder may be missing.
+- Without `hd/ui/`, some languages may use fallback fonts or be missing characters.
+- Without the optional Warlock `.sprite` files listed below, the Warlock remains playable with fallback skill icons and panels.
+- Cutscenes use a separate video and audio export and FFmpeg conversion. Some of the source audio is under `hd/local/video/`.
 
 ![CASC Modern showing Export folder in the context menu and its location next to the file list](casc-menu-overview.png)
 
@@ -69,6 +77,17 @@ Close the game first. Keep a backup of your saves before an update.
 
 - **Handheld.** Copy the new ZIP's `Diablo II.sh` and `diablo-ii/` into the existing `ports/` folder and merge the folders. Keep the existing imported `data/` and `save/` directories.
 - **Windows.** Extract the new release files over the existing port installation, keeping `data/` and `save/`. Follow the release notes if your version needs a migration.
+
+### PortMaster migration for v0.6
+
+The v0.6 PortMaster package is planned to use `ports/diabloii/`. Use these steps when your new ZIP contains `diabloii/`. For v0.525, continue to use `ports/diablo-ii/`.
+
+1. Close the game and keep `ports/diablo-ii/` as a backup.
+2. Install the new package. Before launching it, copy `data/` and the **entire** `save/` folder from `ports/diablo-ii/` into `ports/diabloii/`. This keeps your characters, shared stash and saved settings together.
+3. If you have them, copy `ffmpeg`, `screenshots/` and `recordings/` too. If both installations already contain saves, back up both and choose which complete `save/` folder to use.
+4. Launch the new build and check your characters and shared stash. A fresh install with no old saves only needs the game data in `ports/diabloii/data/`.
+
+This folder change applies to the PortMaster build. On Windows, keep `data/` and `save/` in your existing installation.
 
 ## Optional Warlock skill icons and panels
 
