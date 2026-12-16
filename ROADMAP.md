@@ -12,6 +12,8 @@ v0.500 is a pre-1.0 beta. Fixing and retesting the issues in the current build c
 
 ## Ideas to explore
 
+- **Optional game data archive.** Explore packing the files exported from your own Diablo II: Resurrected installation into one archive on PC, then reading it directly from the handheld’s SD card. Keep support for loose `data/` files and give them priority when both sources contain the same file. Saves stay separate. Test load times and memory use on handhelds before deciding whether to ship it.
+
 - **Internet multiplayer.** Investigate whether the existing LAN co-op can support invite-only sessions over the internet, including Windows and PortMaster cross-play. Start with a private-network prototype on supported devices, then evaluate direct connections and a relay for networks where direct connections fail. Test latency, disconnects and safe save handling before deciding whether to ship it.
 
 - **Optional update checks.** Check GitHub Releases and offer the correct download for the platform. Ask before installing an update and preserve saves and imported game data.
