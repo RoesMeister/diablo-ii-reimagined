@@ -14,6 +14,10 @@ Diablo II Reimagined is a community fork of **d2port** for handhelds and PCs. Pl
 - **Capture gameplay.** Use the pause menu to take screenshots or record short gameplay clips on supported setups.
 - **Create a character at the campfire.** Browse classes in an in-engine selection scene with animated sprites and an on-screen keyboard.
 
+## Screenshots
+
+[See character creation, single-player, four-player split-screen, the controller layout and language menus.](docs/screenshots/README.md)
+
 ## Platforms
 
 | Platform | Status |

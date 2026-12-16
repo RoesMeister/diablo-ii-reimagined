@@ -120,4 +120,25 @@ Export at 640×360 to reduce decoding work and file size on handhelds.
 ffmpeg -i act02start.webm -i act02start.flac -map 0:v:0 -map 1:a:0 -vf "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2" -r 24 -c:v mpeg1video -q:v 5 -c:a mp2 -b:a 128k -ac 2 -ar 44100 -f mpeg act02start.mpg
 ```
 
-Copy the converted files to `data/global/video/` inside the port. Recognized names include `d2intro.mpg`, `act02start.mpg`, `act03start.mpg`, `act04start.mpg`, `act04end.mpg`, `d2x_intro.mpg` and `d2x_out.mpg`. FFmpeg on the PC is only needed for this conversion step. In-game handheld recording separately uses a compatible FFmpeg from the firmware or next to the port binary.
+Copy the converted files to `data/global/video/` inside the port. Recognized names include `d2intro.mpg`, `act02start.mpg`, `act03start.mpg`, `act04start.mpg`, `act04end.mpg`, `d2x_intro.mpg` and `d2x_out.mpg`.
+
+## Optional gameplay recording
+
+Screenshots and ordinary gameplay work without FFmpeg. MP4 recording uses FFmpeg to encode video and game audio.
+
+- **Windows.** Follow the Windows build links on the [official FFmpeg download page](https://ffmpeg.org/download.html). Choose a build with H.264 (libx264) and AAC support. Extract the archive and copy `bin/ffmpeg.exe` next to `Diablo II Reimagined.exe`. No system-wide install or PATH change is needed when you launch the game from that folder.
+- **PortMaster.** Use a compatible ARM64 `ffmpeg` supplied by your firmware or place one next to the port binary.
+
+In the pause menu, choose **Record Gameplay**, return to the game, and then choose **Stop Recording**. Wait for the save confirmation and open the `recordings/` folder next to the port executable. If the Windows build reports that it cannot save the MP4, first check that `ffmpeg.exe` is next to the game executable.
+
+## Controls and language after installation
+
+Open **Controls** from the main menu to see the gamepad diagram. Use **Button Mapping** to adjust your layout.
+
+![Gamepad diagram in the Controls menu](../screenshots/controller-layout.png)
+
+Open **Language** from the main menu to change the interface language.
+
+![Language choices in the main menu](../screenshots/language-menu.png)
+
+See the [screenshot gallery](../screenshots/README.md) for character creation and examples of single-player and four-player co-op.
