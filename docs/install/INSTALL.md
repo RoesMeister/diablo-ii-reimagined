@@ -1,13 +1,13 @@
 # Install Diablo II Reimagined
 
-These instructions cover the current PortMaster and Windows releases. The v0.525 handheld build uses `ports/diablo-ii/`. See the migration section before installing a future package that uses `ports/diabloii/`.
+Use this guide to export your game data and set up Windows or PortMaster. For the experimental x86-64 desktop build, see [Linux Desktop installation](INSTALL-LINUX.md). Current handheld packages through v0.529 use `ports/diablo-ii/`. See the migration section before installing a future ZIP that uses `ports/diabloii/`.
 
 ## 1. Get the software
 
 - Install your own copy of Diablo II: Resurrected on the PC you will use for the export. [Diablo II: Resurrected on Battle.net](https://diablo2.blizzard.com/)
 - Download the Windows build of CASC Modern from the author's release page. The steps below use version 0.4.0. [CASC Modern releases](https://github.com/TrayHard/casc-modern/releases)
 - For a handheld, install PortMaster if your firmware does not already have it. [Official PortMaster setup guide](https://portmaster.games/installation/installing-portmaster/)
-- Get the Reimagined release ZIP for your platform. Use the PortMaster ARM64 ZIP for your handheld or the Windows ZIP for your PC. The downloads contain the port. The game data comes from your installed copy.
+- Get the Reimagined release package for your platform. Use the PortMaster ARM64 ZIP for a handheld, the Windows ZIP for a Windows PC, or the Linux x86-64 archive for an experimental Linux Desktop install. The downloads contain the port. The game data comes from your installed copy.
 
 ## 2. Open your copy of Resurrected
 
@@ -78,9 +78,13 @@ Close the game first. Keep a backup of your saves before an update.
 - **Handheld.** Copy the new ZIP's `Diablo II.sh` and `diablo-ii/` into the existing `ports/` folder and merge the folders. Keep the existing imported `data/` and `save/` directories.
 - **Windows.** Extract the new release files over the existing port installation, keeping `data/` and `save/`. Follow the release notes if your version needs a migration.
 
+## Optional packed game data
+
+On supported builds such as v0.529, `data.zip` beside the program can replace the exported loose data. On Windows, run the included `pack-game-data.ps1` with `-DataDirectory` pointing to the exported `data` folder and `-OutputDirectory` pointing outside that folder. Copy the resulting ZIP beside the program or into the handheld's `ports/diablo-ii/` folder. Matching loose files take precedence. Keep converted cinematics under loose `data/global/video/`.
+
 ### PortMaster migration for v0.6
 
-The v0.6 PortMaster package is planned to use `ports/diabloii/`. Use these steps when your new ZIP contains `diabloii/`. For v0.525, continue to use `ports/diablo-ii/`.
+The v0.6 PortMaster package is planned to use `ports/diabloii/`. Use these steps when your new ZIP contains `diabloii/`. For v0.529 and earlier compatible releases, continue to use `ports/diablo-ii/`.
 
 1. Close the game and keep `ports/diablo-ii/` as a backup.
 2. Install the new package. Before launching it, copy `data/` and the **entire** `save/` folder from `ports/diablo-ii/` into `ports/diabloii/`. This keeps your characters, shared stash and saved settings together.
