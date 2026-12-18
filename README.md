@@ -6,7 +6,7 @@
 
 [Download the latest beta](https://github.com/RoesMeister/diablo-ii-reimagined/releases/latest) · [Installation guide](docs/install/INSTALL.md) · [Roadmap](ROADMAP.md) · [Steam community](https://steamcommunity.com/groups/sanctuaryunbound)
 
-**Updating?** Back up your entire `save/` folder first. The repository address and desktop filenames still use the old name so existing shortcuts and updates keep working. [See the v0.601 campfire fix](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.601).
+**Updating?** Back up your entire `save/` folder first. The repository address and desktop filenames still use the old name so existing shortcuts and updates keep working. [Release notes for v0.601](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.601).
 
 ## Platforms
 
