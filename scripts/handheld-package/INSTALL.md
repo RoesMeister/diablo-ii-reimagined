@@ -1,5 +1,7 @@
 # Sanctuary Unbound on PortMaster
 
-[Install the current release](README.md#install) · [Move your saves from v0.5](README.md#upgrade-from-v05-or-a-test-build) · [Illustrated PC export and conversion guide](../../docs/install/INSTALL.md)
+This page covers the revised PortMaster submission. For the original GitHub v0.600 ZIP with an underscore, follow the [version-specific installation instructions](../../docs/install/INSTALL.md#portmaster-handheld).
 
-The old `Diablo II.sh` and `diablo-ii/` paths apply to earlier versions. For v0.600 use `Sanctuary Unbound.sh` and `sanctuary_unbound/`. Keep the old folder until you have checked your characters and stash.
+[Install the revised package](README.md#install) · [Automatic save migration](README.md#handheld-save-migration) · [Illustrated PC export and conversion guide](../../docs/install/INSTALL.md)
+
+Use `Sanctuary Unbound.sh` and `sanctuaryunbound/`. Keep the old `sanctuary_unbound/` or `diablo-ii/` folder for automatic save migration. Copy your game data separately.

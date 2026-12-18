@@ -10,7 +10,7 @@ Join the [Sanctuary Unbound Steam group](https://steamcommunity.com/groups/sanct
 
 **Repository rename planned for v0.601.** This release still uses `RoesMeister/diablo-ii-reimagined`. Install v0.600 before the move to `RoesMeister/sanctuary-unbound` so Windows and Linux can find future updates. If you skip this release and your updater stops finding downloads, back up your saves and install the latest desktop archive manually.
 
-**Upgrading a handheld?** [Back up and transfer your saves](docs/install/INSTALL.md#handheld-migration-to-v0600) before removing the old installation. Desktop updates keep the existing save directory.
+**PortMaster folder change.** The original [GitHub v0.600 download](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.600) uses `ports/sanctuary_unbound/`. The revised PortMaster submission uses `ports/sanctuaryunbound/`. Only the revised launcher imports older saves automatically. [Check your package and back up your saves](docs/install/INSTALL.md#portmaster-handheld) before updating. Desktop paths are unchanged.
 
 This community fork of **d2port** uses data from your own Diablo II: Resurrected installation. Play the campaign solo, share a screen with friends, or play over your local network. The project focuses on making the game comfortable on a controller, from a small handheld screen to a PC or TV.
 
@@ -63,5 +63,7 @@ The port builds contain the engine and support files. Keep your imported game da
 ## Credits and license
 
 Sanctuary Unbound builds on **d2port** by **rodrireddev** and its contributors. The engine is distributed under the [MIT license](LICENSE). Diablo II and Diablo II: Resurrected are Blizzard Entertainment titles. Sanctuary Unbound is a fan project.
+
+Thanks to The Phrozen Keep and the [D2MOO team](https://github.com/ThePhrozenKeep/D2MOO). The engine generates sequence tables from D2MOO's SequenceTbls.cpp and follows its reconstruction for map generation, monster AI, spawning, quests and items. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for details.
 
 The [original d2port documentation](UPSTREAM.md) covers the upstream release, including Raspberry Pi, Batocera and browser setup.

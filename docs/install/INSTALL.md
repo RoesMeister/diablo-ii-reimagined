@@ -1,6 +1,6 @@
 # Install Sanctuary Unbound
 
-Sanctuary Unbound is an unofficial Diablo II port. You need your own game files. **Upgrading from v0.5? Back up the entire save folder before installation.** See [Updating an existing installation](#updating-an-existing-installation).
+Sanctuary Unbound is an unofficial Diablo II port. You need your own game files. **Upgrading? Back up the entire save folder before installation.** See [Updating an existing installation](#updating-an-existing-installation).
 
 **First install?** Export the game data once on a Windows PC. Choose [loose files](#4-install-on-your-platform) for the simplest setup or [one data.zip](#optional-single-file-game-data) for an easier transfer. Both methods work on all three platforms.
 
@@ -13,7 +13,7 @@ Sanctuary Unbound is an unofficial Diablo II port. You need your own game files.
 - Install your own copy of Diablo II: Resurrected on the PC you will use for the export. [Diablo II: Resurrected on Battle.net](https://diablo2.blizzard.com/)
 - Download the Windows build of CASC Modern from the author's release page. The steps below use version 0.4.0. [CASC Modern releases](https://github.com/TrayHard/casc-modern/releases)
 - For a handheld, install PortMaster if your firmware does not already have it. [Official PortMaster setup guide](https://portmaster.games/installation/installing-portmaster/)
-- Under **Assets**, download the archive for your platform. Skip the two **Source code** links. Use the PortMaster ARM64 ZIP (`sanctuary_unbound.zip`) for your handheld, Windows x64 ZIP for Windows or Linux x86-64 archive for Linux Desktop. The downloads contain the port. The game data comes from your installed copy.
+- Under **Assets**, download the archive for your platform. Skip the two **Source code** links. Use the PortMaster ARM64 ZIP [matching your package below](#portmaster-handheld) for your handheld, Windows x64 ZIP for Windows or Linux x86-64 archive for Linux Desktop. The downloads contain the port. The game data comes from your installed copy.
 
 ## 2. Open your copy of Resurrected
 
@@ -48,12 +48,21 @@ Keep the files and subfolders inside each export intact. The finished path to th
 
 ### PortMaster handheld
 
+Check the folder inside the ZIP before copying anything. The game appears as **Sanctuary Unbound** in both versions.
+
+| Package | Folder on your games card | Saves |
+| --- | --- | --- |
+| [Original GitHub v0.600](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.600) · `sanctuary_unbound.zip` | `ports/sanctuary_unbound/` | Update in place or copy older saves manually |
+| Revised PortMaster submission · `sanctuaryunbound.zip` | `ports/sanctuaryunbound/` | [Automatic import on first launch](#handheld-save-migration) |
+
+The examples and diagrams below use the revised folder. For the original release, keep the underscore in both the ZIP and folder names. **Never rename the folder by itself.** Each launcher expects its own folder.
+
 Choose **one** installation method.
 
-- **Automatic** — Copy the unopened `sanctuary_unbound.zip` into [your firmware’s autoinstall folder](https://portmaster.games/installation/installing-ports/) (often `ports/autoinstall/`). Launch PortMaster on the handheld to install it. Shut down before returning the card to your PC.
-- **Manual** — Extract the archive. Copy `Sanctuary Unbound.sh` and `sanctuary_unbound/` side by side into the existing `ports/` folder on your games card.
+- **Automatic** — Copy the unopened port ZIP into [your firmware’s autoinstall folder](https://portmaster.games/installation/installing-ports/) (often `ports/autoinstall/`). Launch PortMaster on the handheld to install it. Shut down before returning the card to your PC.
+- **Manual** — Extract the archive. Copy `Sanctuary Unbound.sh` and `sanctuaryunbound/` side by side into the existing `ports/` folder on your games card.
 
-Copy your exported `data/` folder or your [packed data.zip](#optional-single-file-game-data) into `ports/sanctuary_unbound/`. Safely eject the card and launch **Sanctuary Unbound** under **Ports**.
+Copy your exported `data/` folder or your [packed data.zip](#optional-single-file-game-data) into `ports/sanctuaryunbound/`. Safely eject the card and launch **Sanctuary Unbound** under **Ports**.
 
 ### Windows PC
 
@@ -67,7 +76,7 @@ Follow the [Linux setup guide](INSTALL-LINUX.md). Put the same data beside `Diab
 
 ![Where to put loose data or data.zip on a handheld and Windows](install-layout.svg)
 
-**Game cannot find its files?** Check for an extra directory. The correct path is `data/global/palette/act1/pal.dat`, including inside the ZIP. Avoid `data/data/global/`. On handheld, check `ports/sanctuary_unbound/log.txt` or, if that file is missing, `ports/sanctuary_unbound-startup.log`.
+**Game cannot find its files?** Check for an extra directory. The correct path is `data/global/palette/act1/pal.dat`, including inside the ZIP. Avoid `data/data/global/`. On handheld, check `ports/sanctuaryunbound/log.txt` or, if that file is missing, `ports/sanctuaryunbound-startup.log`.
 
 ## Optional Steam shortcut and artwork
 
@@ -82,14 +91,20 @@ The Steam entry launches your local copy. For updates, follow the instructions b
 
 Close the game first. Keep a backup of your saves before an update.
 
-### Handheld migration to v0.600
+### Handheld save migration
 
-Already using `ports/sanctuary_unbound/`? Back up that folder and update in place. The steps below are for installations still using `ports/diablo-ii/`.
+**Original GitHub v0.600 only** — Close the game and back up all save folders. If you already use `ports/sanctuary_unbound/save/`, keep it in place. If upgrading from `diablo-ii`, copy the complete old `save/` folder to `ports/sanctuary_unbound/save/` before playing. Never overwrite an existing set. Copy your game data separately and check your characters and stash before removing anything.
 
-1. Close the game and make a backup of the entire `ports/diablo-ii/save/` folder on your PC. Keep the checkpoint files, shared stash files, settings and any `.fallen` files together.
-2. Install the new release. Copy the backup to `ports/sanctuary_unbound/save/`. Character files must be directly in that folder, without an extra `save/` level. If both installations already contain saves, keep a backup of both. The files are named by slot, so replacing them can overwrite a character.
-3. Copy `data.zip` and/or the loose `data/` directory from the old port into `ports/sanctuary_unbound/`. If you used both, copy both.
-4. If you have recordings, screenshots or an optional `ffmpeg` binary, copy them too. Launch the new entry. Check that the character picker, stash and settings are correct before removing the old launcher or folder.
+**Revised PortMaster package only** — Keep the old folder on your card. Both packages use the same launcher filename, so back up the old `Sanctuary Unbound.sh` on your PC if you want to roll back.
+
+1. Close the game and **back up the entire old save folder to your PC**. Keep the original folder on the card. The old paths are `ports/sanctuary_unbound/save/` (v0.600) and `ports/diablo-ii/save/` (earlier builds).
+2. Install the new package into `ports/sanctuaryunbound/`. The launcher still uses the name `Sanctuary Unbound.sh`. Keep the old game folder until you have checked the new installation.
+3. **Copy your game data yourself** into `ports/sanctuaryunbound/`. Bring over `data.zip`, `data/`, or both if you use loose overrides. Copy recordings, screenshots and optional FFmpeg separately if needed.
+4. Launch the game. With an absent or empty destination, the launcher copies the first non-empty save folder in the order above. It includes characters, stash, settings, loot filters, checkpoints and fallen heroes. The original files stay in place. Check your characters, stash and settings before removing any backup.
+
+**Existing saves always win.** The launcher never combines folders. If both old folders contain progress, v0.600 takes priority. To use the other set, back up both and put your chosen complete folder at `ports/sanctuaryunbound/save/` before launching. Slot files belong directly inside `save/`, with no nested `save/save/`. Once an import succeeds, deleting characters will not trigger another import.
+
+**If copying fails**, the launcher stops before starting the game. Keep the original folder, check free space and `ports/sanctuaryunbound/log.txt`, then retry. An interrupted copy may leave a hidden `.save-import.*` folder. This is a temporary copy, not the active save folder.
 
 ### Desktop updates
 
@@ -131,7 +146,7 @@ In this example the result is `C:\Sanctuary Unbound\data.zip`. If that file alre
 
 | Platform | Where to put the unopened file |
 | --- | --- |
-| PortMaster | `ports/sanctuary_unbound/data.zip` on your games card |
+| PortMaster | `ports/sanctuaryunbound/data.zip` on your games card |
 | Windows | Beside `Diablo II Reimagined.exe` |
 | Linux Desktop | Beside `Diablo II Reimagined.sh` |
 
@@ -180,7 +195,7 @@ Export at 640×360 to reduce decoding work and file size on handhelds.
 .\ffmpeg.exe -i act02start.webm -i act02start.flac -map 0:v:0 -map 1:a:0 -vf "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2" -r 24 -c:v mpeg1video -q:v 5 -c:a mp2 -b:a 128k -ac 2 -ar 44100 -f mpeg act02start.mpg
 ```
 
-Create `data/global/video/` inside the port if needed. Copy only the resulting `.mpg` there, even when using `data.zip`. On handheld the example ends at `ports/sanctuary_unbound/data/global/video/act02start.mpg`. Recognized names include `d2intro.mpg`, `act02start.mpg`, `act03start.mpg`, `act04start.mpg`, `act04end.mpg`, `d2x_intro.mpg` and `d2x_out.mpg`. FFmpeg on the PC is only needed for this conversion step. In-game handheld recording separately uses a compatible FFmpeg from the firmware or next to the port binary.
+Create `data/global/video/` inside the port if needed. Copy only the resulting `.mpg` there, even when using `data.zip`. On handheld the example ends at `ports/sanctuaryunbound/data/global/video/act02start.mpg`. Recognized names include `d2intro.mpg`, `act02start.mpg`, `act03start.mpg`, `act04start.mpg`, `act04end.mpg`, `d2x_intro.mpg` and `d2x_out.mpg`. FFmpeg on the PC is only needed for this conversion step. In-game handheld recording separately uses a compatible FFmpeg from the firmware or next to the port binary.
 
 ## Optional gameplay recording
 

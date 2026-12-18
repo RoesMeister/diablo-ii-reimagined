@@ -1,23 +1,49 @@
 ## Notes
 
+This page covers the revised PortMaster submission. For the original GitHub v0.600 ZIP with an underscore, follow the [version-specific installation instructions](../../docs/install/INSTALL.md#portmaster-handheld).
+
 Thanks to Blizzard North and Blizzard Entertainment for creating Diablo II and Diablo II: Resurrected.
 
 Sanctuary Unbound is an unofficial Diablo II port. It requires an ARM64 PortMaster handheld and game data from your own Diablo II: Resurrected installation.
 
+## Source and credits
+
+[Sanctuary Unbound](https://github.com/RoesMeister/diablo-ii-reimagined) is a fork of [d2port](https://github.com/rodrireddev/d2r-re-imagination) by rodrireddev and contributors. Thanks to The Phrozen Keep and the [D2MOO team](https://github.com/ThePhrozenKeep/D2MOO). The engine generates sequence tables from D2MOO's SequenceTbls.cpp and follows its reconstruction for map generation, monster AI, spawning, quests and items. See licenses/THIRD-PARTY-NOTICES.txt for details.
+
+The Sanctuary Unbound fork became public on 14 December 2026. The upstream [source history from 19 October 2026](https://github.com/RoesMeister/diablo-ii-reimagined/blob/287eed0/THIRD-PARTY-NOTICES.md) already documents the D2MOO dependency.
+
+## Compile
+
+This submission uses the [v0.600 source](https://github.com/RoesMeister/diablo-ii-reimagined/tree/v0.600) at commit `e7e9995e78abca97a8574e105e697bbf73bb3288`. The shipped binary was cross-compiled with Zig 0.14.1 targeting `aarch64-linux-gnu.2.31` with ARM64 SDL2 and stripped of debug data. For a native ARM64 Linux build, install Git, CMake 3.16 or later, a C compiler, Make, binutils and the SDL2 development headers. Run these commands on an ARM64 build system with a compatible glibc.
+
+```sh
+git clone --branch v0.600 --depth 1 https://github.com/RoesMeister/diablo-ii-reimagined.git
+cd diablo-ii-reimagined
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DD2_RELEASE_VERSION=v0.600
+cmake --build build --target d2port -j2
+strip --strip-debug -o sanctuaryunbound.aarch64 build/d2port
+```
+
+Place the executable in the submission's `sanctuaryunbound/` folder next to `migrate-saves.sh`. Keep the launcher and migration script from this submission. The original game data is supplied separately by the player.
+
 ## Install
 
-1. Copy the unopened `sanctuary_unbound.zip` to your firmware’s `ports/autoinstall/` folder and start PortMaster. For a manual install, extract the ZIP into the existing `ports/` folder so that `Sanctuary Unbound.sh` and `sanctuary_unbound/` are side by side.
-2. On your PC, use [CASC Modern](https://github.com/TrayHard/casc-modern/releases) to open your installed game and export `data/global` and `data/local` to `ports/sanctuary_unbound/data/global/` and `ports/sanctuary_unbound/data/local/`. If the browser shows an outer `data/data` level, use the inner folder. Check that the palette is at `ports/sanctuary_unbound/data/global/palette/act1/pal.dat`.
-3. Optional exports include `hd/global/excel/` for updated game tables, `hd/global/sfx/` for additional audio and `hd/ui/` for interface assets. Place each under `ports/sanctuary_unbound/data/`. Missing optional assets may leave fallback graphics, sounds or game data, including fallback Warlock skill icons and panels.
-4. Either keep loose files or put a Store/no-compression archive named `data.zip` beside `sanctuary_unbound.aarch64`. Paths inside it must start with `data/global/` and `data/local/`. Loose files take precedence. On FAT32 each file must fit under 4 GiB.
+1. Copy the unopened `sanctuaryunbound.zip` to your firmware’s `ports/autoinstall/` folder and start PortMaster. For a manual install, extract the ZIP into the existing `ports/` folder so that `Sanctuary Unbound.sh` and `sanctuaryunbound/` are side by side.
+2. On your PC, use [CASC Modern](https://github.com/TrayHard/casc-modern/releases) to open your installed game and export `data/global` and `data/local` to `ports/sanctuaryunbound/data/global/` and `ports/sanctuaryunbound/data/local/`. If the browser shows an outer `data/data` level, use the inner folder. Check that the palette is at `ports/sanctuaryunbound/data/global/palette/act1/pal.dat`.
+3. Optional exports include `hd/global/excel/` for updated game tables, `hd/global/sfx/` for additional audio and `hd/ui/` for interface assets. Place each under `ports/sanctuaryunbound/data/`. Missing optional assets may leave fallback graphics, sounds or game data, including fallback Warlock skill icons and panels.
+4. Either keep loose files or put a Store/no-compression archive named `data.zip` beside `sanctuaryunbound.aarch64`. Paths inside it must start with `data/global/` and `data/local/`. Loose files take precedence. On FAT32 each file must fit under 4 GiB.
 5. Launch **Sanctuary Unbound** from Ports.
 
-## Upgrade from v0.5 or a test build
+## Handheld save migration
 
-1. Close the game on the handheld. Copy the complete old `ports/diablo-ii/save/` folder to a separate backup location on your PC. Keep the entire folder, including checkpoints, stash files, settings and any `.fallen` files.
-2. Install the new port. If you have not played on the new installation yet, copy the backed-up `save/` folder to `ports/sanctuary_unbound/save/`. Check that the slot files sit directly inside `ports/sanctuary_unbound/save/`. If both installations already contain saves, keep both backups. Copying one save folder over the other can overwrite characters.
-3. Copy `data.zip` or the loose `data/` folder from `ports/diablo-ii/` to `ports/sanctuary_unbound/`. If you used both, copy both to retain your overrides.
-4. Start the new entry and verify your characters, stash and settings before removing the old launcher or its folder. The port does not delete or move the old installation.
+1. Close the game and **back up the entire old save folder to your PC**. Keep the original folder on the card. The old paths are `ports/sanctuary_unbound/save/` (v0.600) and `ports/diablo-ii/save/` (earlier builds).
+2. Install the new package into `ports/sanctuaryunbound/`. The launcher still uses the name `Sanctuary Unbound.sh`. Keep the old game folder until you have checked the new installation.
+3. **Copy your game data yourself** into `ports/sanctuaryunbound/`. Bring over `data.zip`, `data/`, or both if you use loose overrides. Copy recordings, screenshots and optional FFmpeg separately if needed.
+4. Launch the game. With an absent or empty destination, the launcher copies the first non-empty save folder in the order above. It includes characters, stash, settings, loot filters, checkpoints and fallen heroes. The original files stay in place. Check your characters, stash and settings before removing any backup.
+
+**Existing saves always win.** The launcher never combines folders. If both old folders contain progress, v0.600 takes priority. To use the other set, back up both and put your chosen complete folder at `ports/sanctuaryunbound/save/` before launching. Slot files belong directly inside `save/`, with no nested `save/save/`. Once an import succeeds, deleting characters will not trigger another import.
+
+**If copying fails**, the launcher stops before starting the game. Keep the original folder, check free space and `ports/sanctuaryunbound/log.txt`, then retry. An interrupted copy may leave a hidden `.save-import.*` folder. This is a temporary copy, not the active save folder.
 
 ## Multiplayer
 
@@ -38,4 +64,4 @@ Use the same build on all devices. Connect every device before starting. Externa
 
 ## Help
 
-See the [illustrated installation guide](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL.md) for the ZIP and video conversion steps. For startup issues, check `ports/sanctuary_unbound/log.txt` or `ports/sanctuary_unbound-startup.log`.
+See the [illustrated installation guide](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL.md) for the ZIP and video conversion steps. For startup issues, check `ports/sanctuaryunbound/log.txt` or `ports/sanctuaryunbound-startup.log`.
