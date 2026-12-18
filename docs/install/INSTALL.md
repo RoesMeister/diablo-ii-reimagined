@@ -4,7 +4,7 @@ Sanctuary Unbound is an unofficial Diablo II port. You need your own game files.
 
 **First install?** Export the game data once on a Windows PC. Choose [loose files](#4-install-on-your-platform) for the simplest setup or [one data.zip](#optional-single-file-game-data) for an easier transfer. Both methods work on all three platforms.
 
-[Downloads](https://github.com/RoesMeister/diablo-ii-reimagined/releases/latest) · [Linux Desktop](INSTALL-LINUX.md) · [Steam artwork](#optional-steam-shortcut-and-artwork) · [Convert cutscenes](#optional-cinematics) · [Record gameplay](#optional-gameplay-recording)
+[Downloads](https://github.com/RoesMeister/diablo-ii-reimagined/releases/latest) · [Linux Desktop](INSTALL-LINUX.md) · [Steam artwork](#optional-steam-shortcut-and-artwork) · [Voices](#optional-in-game-voices) | [Convert cutscenes](#optional-cinematics) · [Record gameplay](#optional-gameplay-recording)
 
 **Two different ZIPs** — The release archive contains the port. You create `data.zip` yourself from your game files. Never rename the release archive to `data.zip`.
 
@@ -43,6 +43,20 @@ Create an empty folder on your PC, for example `C:\Sanctuary Unbound\data`. This
 The legacy folders are the base installation. With the optional HD folders omitted, the port uses the available legacy game data and may fall back on graphics or audio. The HD Excel folder provides updated game tables. The two optional Warlock sprite files are listed separately below.
 
 Keep the files and subfolders inside each export intact. The finished path to the Act I palette should end in `data/global/palette/act1/pal.dat`, with exactly one `data` folder above `global`.
+
+### Optional in-game voices
+
+Skip this step if you only want translated text. Keep the usual `data/local/` export from step 3. The game uses one voice set at a time, independently of the text language.
+
+1. Install the spoken language you want in your own copy of Diablo II: Resurrected. Reopen the game files in CASC Modern.
+2. Look for a path ending in `locales/audio/dede/data/local/sfx/` for German. For another language, choose its folder under `locales/audio/` instead of `dede`. Export the voice files to a temporary folder.
+3. Back up any existing loose voices. Copy the **contents** of that `sfx` folder into `data/local/sfx/` inside the port folder, preserving the subfolders. Use `ports/sanctuaryunbound/data/local/sfx/` for the revised PortMaster package or `ports/sanctuary_unbound/data/local/sfx/` for the original GitHub v0.600 package. On desktop the `data` folder goes beside the executable.
+
+For example, Akara's file should end up at `data/local/sfx/act1/akara/aka_act1_gossip_01.flac`. Leave gameplay audio in FLAC format. Do not copy the enclosing `locales/` or `dede/` folders into the port.
+
+**Already using data.zip?** Keep the archive and place the loose `data/` folder beside it. Only matching files are overridden. To revert, remove the added files and restore any loose files you backed up. For a single archive, merge the voices into your exported `data/` folder before [packing it](#optional-single-file-game-data).
+
+For [cutscenes](#optional-cinematics), use the matching language's video audio track during conversion if available. The gameplay voice files do not change cutscene audio.
 
 ## 4. Install on your platform
 

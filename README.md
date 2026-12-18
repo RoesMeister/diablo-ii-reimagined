@@ -20,6 +20,8 @@ This community fork of **d2port** uses data from your own Diablo II: Resurrected
 2. [Export the game folders](docs/install/INSTALL.md#3-export-the-folders) from your own copy of Diablo II: Resurrected on a Windows PC.
 3. [Install the port](docs/install/INSTALL.md#4-install-on-your-platform) and copy your exported folder or [create a single data.zip](docs/install/INSTALL.md#optional-single-file-game-data). [Cutscenes](docs/install/INSTALL.md#optional-cinematics) are optional.
 
+**Optional in-game voices.** Install your preferred spoken language in Diablo II: Resurrected, then reopen CASC Modern. For German, for example, export the contents of `locales/audio/dede/data/local/sfx/` into the port's `data/local/sfx/`, keeping all subfolders. Back up any files you replace. Loose files take priority over matching files in `data.zip`. Changing the text language does not switch voices. [Voice installation guide](docs/install/INSTALL.md#optional-in-game-voices)
+
 ![Choose an existing character or the campfire card to create a new one](docs/screenshots/character-select.png)
 
 ## What you can do

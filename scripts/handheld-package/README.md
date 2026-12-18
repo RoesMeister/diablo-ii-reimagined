@@ -34,6 +34,8 @@ Place the executable in the submission's `sanctuaryunbound/` folder next to `mig
 4. Either keep loose files or put a Store/no-compression archive named `data.zip` beside `sanctuaryunbound.aarch64`. Paths inside it must start with `data/global/` and `data/local/`. Loose files take precedence. On FAT32 each file must fit under 4 GiB.
 5. Launch **Sanctuary Unbound** from Ports.
 
+**Optional in-game voices.** Install your preferred spoken language in Diablo II: Resurrected, then reopen CASC Modern. For German, for example, export the contents of `locales/audio/dede/data/local/sfx/` into the port's `data/local/sfx/`, keeping all subfolders. Back up any files you replace. Loose files take priority over matching files in `data.zip`. Changing the text language does not switch voices.
+
 ## Handheld save migration
 
 1. Close the game and **back up the entire old save folder to your PC**. Keep the original folder on the card. The old paths are `ports/sanctuary_unbound/save/` (v0.600) and `ports/diablo-ii/save/` (earlier builds).
