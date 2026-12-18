@@ -24,6 +24,7 @@ void game_set_mode(int mode); /* lo que se juega con game_start_slots: 0 la hist
 void game_set_language(const char *code); /* el idioma elegido en el menú (opciones.txt; se usa al arrancar) */
 int  game_difficulty(void);
 int  game_tick(const InputState *in);
+int game_check_start(int count, int local, int demo, int finished);
 uint64_t game_state_hash(void); /* el resumen del estado (la red compara el de todas las máquinas) */
 /* En red (docs/plan-lan.md): los controles de los jugadores de esta máquina para mandar, y los de
    todos los de la partida para el tick que sigue (NULL = sin red: los joysticks) */

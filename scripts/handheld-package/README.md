@@ -1,6 +1,6 @@
 ## Notes
 
-This page covers the revised PortMaster submission. For the original GitHub v0.600 ZIP with an underscore, follow the [version-specific installation instructions](../../docs/install/INSTALL.md#portmaster-handheld).
+This page covers the revised PortMaster submission. For the original GitHub ZIP with an underscore, follow the [version-specific installation instructions](../../docs/install/INSTALL.md#portmaster-handheld).
 
 Thanks to Blizzard North and Blizzard Entertainment for creating Diablo II and Diablo II: Resurrected.
 
@@ -14,17 +14,17 @@ The Sanctuary Unbound fork became public on 14 December 2026. The upstream [sour
 
 ## Compile
 
-This submission uses the [v0.600 source](https://github.com/RoesMeister/diablo-ii-reimagined/tree/v0.600) at commit `e7e9995e78abca97a8574e105e697bbf73bb3288`. The shipped binary was cross-compiled with Zig 0.14.1 targeting `aarch64-linux-gnu.2.31` with ARM64 SDL2 and stripped of debug data. For a native ARM64 Linux build, install Git, CMake 3.16 or later, a C compiler, Make, binutils and the SDL2 development headers. Run these commands on an ARM64 build system with a compatible glibc.
+This submission uses the [v0.601 source](https://github.com/RoesMeister/diablo-ii-reimagined/tree/v0.601). The shipped binary was cross-compiled with Zig 0.14.1 targeting `aarch64-linux-gnu.2.31` with ARM64 SDL2 and stripped of debug data. For a native ARM64 Linux build, install Git, CMake 3.16 or later, a C compiler, Make, binutils and the SDL2 development headers. Run these commands on an ARM64 build system with a compatible glibc.
 
 ```sh
-git clone --branch v0.600 --depth 1 https://github.com/RoesMeister/diablo-ii-reimagined.git
+git clone --branch v0.601 --depth 1 https://github.com/RoesMeister/diablo-ii-reimagined.git
 cd diablo-ii-reimagined
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DD2_RELEASE_VERSION=v0.600
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DD2_RELEASE_VERSION=v0.601
 cmake --build build --target d2port -j2
 strip --strip-debug -o sanctuaryunbound.aarch64 build/d2port
 ```
 
-Place the executable in the submission's `sanctuaryunbound/` folder next to `migrate-saves.sh`. Keep the launcher and migration script from this submission. The original game data is supplied separately by the player.
+Place the executable in the submission's `sanctuaryunbound/` folder next to `migrate-saves`. Keep the launcher and migration script from this submission. The original game data is supplied separately by the player.
 
 ## Install
 
@@ -38,18 +38,18 @@ Place the executable in the submission's `sanctuaryunbound/` folder next to `mig
 
 ## Handheld save migration
 
-1. Close the game and **back up the entire old save folder to your PC**. Keep the original folder on the card. The old paths are `ports/sanctuary_unbound/save/` (v0.600) and `ports/diablo-ii/save/` (earlier builds).
+1. Close the game and **back up the entire old save folder to your PC**. Keep the original folder on the card. The old paths are `ports/sanctuary_unbound/save/` (original layout) and `ports/diablo-ii/save/` (earlier builds).
 2. Install the new package into `ports/sanctuaryunbound/`. The launcher still uses the name `Sanctuary Unbound.sh`. Keep the old game folder until you have checked the new installation.
 3. **Copy your game data yourself** into `ports/sanctuaryunbound/`. Bring over `data.zip`, `data/`, or both if you use loose overrides. Copy recordings, screenshots and optional FFmpeg separately if needed.
 4. Launch the game. With an absent or empty destination, the launcher copies the first non-empty save folder in the order above. It includes characters, stash, settings, loot filters, checkpoints and fallen heroes. The original files stay in place. Check your characters, stash and settings before removing any backup.
 
-**Existing saves always win.** The launcher never combines folders. If both old folders contain progress, v0.600 takes priority. To use the other set, back up both and put your chosen complete folder at `ports/sanctuaryunbound/save/` before launching. Slot files belong directly inside `save/`, with no nested `save/save/`. Once an import succeeds, deleting characters will not trigger another import.
+**Existing saves always win.** The launcher never combines folders. If both old folders contain progress, the sanctuary_unbound folder takes priority. To use the other set, back up both and put your chosen complete folder at `ports/sanctuaryunbound/save/` before launching. Slot files belong directly inside `save/`, with no nested `save/save/`. Once an import succeeds, deleting characters will not trigger another import.
 
 **If copying fails**, the launcher stops before starting the game. Keep the original folder, check free space and `ports/sanctuaryunbound/log.txt`, then retry. An interrupted copy may leave a hidden `.save-import.*` folder. This is a temporary copy, not the active save folder.
 
 ## Multiplayer
 
-Use the same build on all devices. Connect every device before starting. External late join and reconnect are not supported in v0.600. PvP is experimental.
+Use the same build on all devices. Connect every device before starting. External late join and reconnect are not supported in v0.601. PvP is experimental.
 
 ## Controls
 

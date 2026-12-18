@@ -8,9 +8,9 @@ Join the [Sanctuary Unbound Steam group](https://steamcommunity.com/groups/sanct
 
 **Previously Diablo II Reimagined.** [Read the v0.600 release notes](docs/release-v0600.md).
 
-**Repository rename planned for v0.601.** This release still uses `RoesMeister/diablo-ii-reimagined`. Install v0.600 before the move to `RoesMeister/sanctuary-unbound` so Windows and Linux can find future updates. If you skip this release and your updater stops finding downloads, back up your saves and install the latest desktop archive manually.
+**The repository name stays the same for v0.601.** [Read the campfire fix and update instructions](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.601).
 
-**PortMaster folder change.** The original [GitHub v0.600 download](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.600) uses `ports/sanctuary_unbound/`. The revised PortMaster submission uses `ports/sanctuaryunbound/`. Only the revised launcher imports older saves automatically. [Check your package and back up your saves](docs/install/INSTALL.md#portmaster-handheld) before updating. Desktop paths are unchanged.
+**PortMaster folder change.** The [GitHub compatibility download](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.601) uses `ports/sanctuary_unbound/`. The revised PortMaster submission uses `ports/sanctuaryunbound/`. Only the revised launcher imports older saves automatically. [Check your package and back up your saves](docs/install/INSTALL.md#portmaster-handheld) before updating. Desktop paths are unchanged.
 
 This community fork of **d2port** uses data from your own Diablo II: Resurrected installation. Play the campaign solo, share a screen with friends, or play over your local network. The project focuses on making the game comfortable on a controller, from a small handheld screen to a PC or TV.
 
@@ -42,8 +42,8 @@ This community fork of **d2port** uses data from your own Diablo II: Resurrected
 
 | Platform | Status |
 | --- | --- |
-| **Linux ARM64 handhelds via PortMaster** | v0.600 beta |
-| **Windows PC** | v0.600 beta |
+| **Linux ARM64 handhelds via PortMaster** | v0.601 beta |
+| **Windows PC** | v0.601 beta |
 | **Desktop Linux x86-64** | Experimental |
 | **macOS** | Possible future build |
 | **Android handhelds** | Under consideration for a separate Android build |

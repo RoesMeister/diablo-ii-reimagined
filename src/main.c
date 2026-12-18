@@ -955,8 +955,43 @@ static void dump_close(void)
     printf("audio grabado: %.1f s\n", s_dump_frames / (double)AUDIO_RATE);
 }
 
+static int check_startup(const Options *o)
+{
+    int lan = getenv("D2_NET_HOST") || getenv("D2_NET_JOIN");
+    int demo = getenv("D2_AUTOTEST_DEMO") != NULL;
+    int count = lan ? 3 : o->players;
+    InputState in = {0};
+    if (lan) {
+        if (net_test_begin(o->players) != count)
+            return 2;
+    } else if (demo) {
+        game_demo_start_pair(7, 3);
+    } else {
+        game_start(count);
+    }
+    if (!game_check_start(count, o->players, demo, 0))
+        return 3;
+    game_render(1.0f);
+    for (int t = 0; t < (demo ? 500 : 75); ++t) {
+        if (demo && game_autotest_input(&in, 0.0) != 1)
+            return 4;
+        if (lan) {
+            if (net_step(&in, t, 0, 1) != 1)
+                return 5;
+        } else if (game_tick(&in) == GAME_EXIT) {
+            return 6;
+        }
+    }
+    if (!game_check_start(count, o->players, demo, 1))
+        return 7;
+    printf("START_OK %016llx\n", (unsigned long long)game_state_hash());
+    return 0;
+}
+
 static int run_headless(const Options *o)
 {
+    if (o->autotest && !strcmp(o->autotest, "startup"))
+        return check_startup(o);
     if (o->sprite_test)
         return run_sprite_test(o);
     if (o->ds1_info)

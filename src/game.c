@@ -15494,6 +15494,26 @@ static int pet_groups(const Player *p, PetGroup *g, int *lost)
 }
 
 #include "autotest.inc"
+
+/* Headless regression checks use actual player positions, not the intended spawn. */
+int game_check_start(int count, int local, int demo, int finished)
+{
+    float fx, fy, ax, ay;
+    if (s_act != 1 || s_num_players != count || s_num_local != local ||
+        !!s_demo != demo || !world_zone_loaded(0) ||
+        units_find("RogueBonfire", &fx, &fy) || units_find("akara", &ax, &ay))
+        return 0;
+    if (demo && finished)
+        return !s_at.failed && s_at.step_result[0] > 0;
+    for (int i = 0; i < count; ++i) {
+        float x = s_pl[i].x, y = s_pl[i].y;
+        if (s_pl[i].net_departed || zone_at(x, y) != 0 ||
+            (x-fx)*(x-fx) + (y-fy)*(y-fy) > 400.0f)
+            return 0;
+    }
+    return 1;
+}
+
 #include "skilltest.inc"
 
 static int bots_playing(void)

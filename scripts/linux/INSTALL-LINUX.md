@@ -2,11 +2,11 @@
 
 Back up `save/` before updating. Keep the existing launcher filename for updater compatibility.
 
-**Experimental in v0.600.** The desktop executable has been built and the updater's package handling has been tested with a local fixture. Display modes, controllers, sound, recording, installation through the updater, and LAN co-op still need testing on a Linux desktop.
+**Experimental in v0.601.** The desktop executable has been built and the updater's package handling has been tested with a local fixture. Display modes, controllers, sound, recording, installation through the updater, and LAN co-op still need testing on a Linux desktop.
 
 Download the Linux x86-64 .tar.gz from [GitHub Releases](https://github.com/RoesMeister/diablo-ii-reimagined/releases/latest). Extract this archive on an x86-64 Linux desktop with glibc 2.31 or newer and SDL2 2.26 or newer. Install SDL2 through your distribution's package manager. On Debian 12, the package is `libsdl2-2.0-0`. Install `ffmpeg` separately if you want to record gameplay.
 
-Follow the [online installation guide](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL.md) or the bundled INSTALL.md to export game data from your own copy of Diablo II: Resurrected. Place the resulting `data/` folder or optional `data.zip` beside the launcher. Loose files take precedence, so optional files and converted cinematics can still go in `data/`.
+Follow [INSTALL.md](INSTALL.md) to export game data from your own copy of Diablo II: Resurrected. Place the resulting `data/` folder or optional `data.zip` beside the launcher. Loose files take precedence, so optional files and converted cinematics can still go in `data/`.
 
 Open a terminal in the extracted folder. Keep the original launcher name, including the spaces.
 

@@ -139,3 +139,19 @@ if(EXISTS "${CASCLIB_DIR}/build/libcasc.a" AND NOT CMAKE_CROSSCOMPILING)
   target_compile_options(d2port-importar PRIVATE -Wall -Wextra)
   target_link_libraries(d2port-importar PRIVATE "${CASCLIB_DIR}/build/libcasc.a" ZLIB::ZLIB stdc++ pthread)
 endif()
+# Native post-build checks use privately supplied game files.
+set(D2_TEST_DATA "$ENV{D2_TEST_DATA}" CACHE PATH "Directory containing data.zip or data/ for startup checks")
+if(NOT CMAKE_CROSSCOMPILING AND NOT EMSCRIPTEN)
+  if(NOT D2_TEST_DATA AND (EXISTS "${CMAKE_BINARY_DIR}/data.zip" OR EXISTS "${CMAKE_BINARY_DIR}/data/global"))
+    set(D2_TEST_DATA "${CMAKE_BINARY_DIR}")
+  endif()
+  if(D2_TEST_DATA)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_command(TARGET d2port POST_BUILD
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-startup.py"
+              "$<TARGET_FILE:d2port>" "${D2_TEST_DATA}"
+      VERBATIM)
+  else()
+    message(STATUS "Startup checks disabled: configure D2_TEST_DATA with your local game data")
+  endif()
+endif()

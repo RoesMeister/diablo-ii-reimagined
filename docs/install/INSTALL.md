@@ -50,7 +50,7 @@ Skip this step if you only want translated text. Keep the usual `data/local/` ex
 
 1. Install the spoken language you want in your own copy of Diablo II: Resurrected. Reopen the game files in CASC Modern.
 2. Look for a path ending in `locales/audio/dede/data/local/sfx/` for German. For another language, choose its folder under `locales/audio/` instead of `dede`. Export the voice files to a temporary folder.
-3. Back up any existing loose voices. Copy the **contents** of that `sfx` folder into `data/local/sfx/` inside the port folder, preserving the subfolders. Use `ports/sanctuaryunbound/data/local/sfx/` for the revised PortMaster package or `ports/sanctuary_unbound/data/local/sfx/` for the original GitHub v0.600 package. On desktop the `data` folder goes beside the executable.
+3. Back up any existing loose voices. Copy the **contents** of that `sfx` folder into `data/local/sfx/` inside the port folder, preserving the subfolders. Use `ports/sanctuaryunbound/data/local/sfx/` for the revised PortMaster package or `ports/sanctuary_unbound/data/local/sfx/` for the original GitHub package. On desktop the `data` folder goes beside the executable.
 
 For example, Akara's file should end up at `data/local/sfx/act1/akara/aka_act1_gossip_01.flac`. Leave gameplay audio in FLAC format. Do not copy the enclosing `locales/` or `dede/` folders into the port.
 
@@ -66,7 +66,7 @@ Check the folder inside the ZIP before copying anything. The game appears as **S
 
 | Package | Folder on your games card | Saves |
 | --- | --- | --- |
-| [Original GitHub v0.600](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.600) · `sanctuary_unbound.zip` | `ports/sanctuary_unbound/` | Update in place or copy older saves manually |
+| [GitHub compatibility ZIP](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.601) · `sanctuary_unbound.zip` | `ports/sanctuary_unbound/` | Update in place or copy older saves manually |
 | Revised PortMaster submission · `sanctuaryunbound.zip` | `ports/sanctuaryunbound/` | [Automatic import on first launch](#handheld-save-migration) |
 
 The examples and diagrams below use the revised folder. For the original release, keep the underscore in both the ZIP and folder names. **Never rename the folder by itself.** Each launcher expects its own folder.
@@ -107,7 +107,7 @@ Close the game first. Keep a backup of your saves before an update.
 
 ### Handheld save migration
 
-**Original GitHub v0.600 only** — Close the game and back up all save folders. If you already use `ports/sanctuary_unbound/save/`, keep it in place. If upgrading from `diablo-ii`, copy the complete old `save/` folder to `ports/sanctuary_unbound/save/` before playing. Never overwrite an existing set. Copy your game data separately and check your characters and stash before removing anything.
+**ZIP with an underscore only** — Close the game and back up all save folders. If you already use `ports/sanctuary_unbound/save/`, keep it in place. If upgrading from `diablo-ii`, copy the complete old `save/` folder to `ports/sanctuary_unbound/save/` before playing. Never overwrite an existing set. Copy your game data separately and check your characters and stash before removing anything.
 
 **Revised PortMaster package only** — Keep the old folder on your card. Both packages use the same launcher filename, so back up the old `Sanctuary Unbound.sh` on your PC if you want to roll back.
 
@@ -116,7 +116,7 @@ Close the game first. Keep a backup of your saves before an update.
 3. **Copy your game data yourself** into `ports/sanctuaryunbound/`. Bring over `data.zip`, `data/`, or both if you use loose overrides. Copy recordings, screenshots and optional FFmpeg separately if needed.
 4. Launch the game. With an absent or empty destination, the launcher copies the first non-empty save folder in the order above. It includes characters, stash, settings, loot filters, checkpoints and fallen heroes. The original files stay in place. Check your characters, stash and settings before removing any backup.
 
-**Existing saves always win.** The launcher never combines folders. If both old folders contain progress, v0.600 takes priority. To use the other set, back up both and put your chosen complete folder at `ports/sanctuaryunbound/save/` before launching. Slot files belong directly inside `save/`, with no nested `save/save/`. Once an import succeeds, deleting characters will not trigger another import.
+**Existing saves always win.** The launcher never combines folders. If both old folders contain progress, the sanctuary_unbound folder takes priority. To use the other set, back up both and put your chosen complete folder at `ports/sanctuaryunbound/save/` before launching. Slot files belong directly inside `save/`, with no nested `save/save/`. Once an import succeeds, deleting characters will not trigger another import.
 
 **If copying fails**, the launcher stops before starting the game. Keep the original folder, check free space and `ports/sanctuaryunbound/log.txt`, then retry. An interrupted copy may leave a hidden `.save-import.*` folder. This is a temporary copy, not the active save folder.
 
@@ -130,7 +130,7 @@ On the first regular v0.600 launch with existing saves, Windows copies the conte
 
 **Moving to another folder** — Close the game, install the full archive and copy your entire old `save/` folder and game data into the new installation. Never merge occupied slots. Verify characters, settings and shared stash before retiring the old folder. For fresh artwork or updated guides, extract the full archive. Automatic updates only refresh program components.
 
-**LAN** — Use identical releases. Connect all devices in the lobby before starting. Joining or reconnecting from another device after the game starts is not supported in v0.600.
+**LAN** — Use identical releases. Connect all devices in the lobby before starting. Joining or reconnecting from another device after the game starts is not supported in v0.601.
 
 ## Optional single-file game data
 

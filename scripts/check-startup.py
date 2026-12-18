@@ -1,0 +1,79 @@
+"""Run against a native build with local game data. Never use real save slots."""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("data_root", type=Path, help="directory containing data.zip or data/")
+    parser.add_argument("--dll", type=Path)
+    args = parser.parse_args()
+    root = args.data_root.resolve()
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("D2_")}
+    env["D2_SEED"] = "601"
+    with tempfile.TemporaryDirectory(prefix="camp-check-") as tmp:
+        run = Path(tmp)
+        exe = run / args.binary.name
+        shutil.copy2(args.binary, exe)
+        if os.name == "nt":
+            shutil.copy2(args.dll or args.binary.parent / "SDL2.dll", run / "SDL2.dll")
+        if (root / "data.zip").is_file():
+            try:
+                os.link(root / "data.zip", run / "data.zip")
+            except OSError:
+                shutil.copyfile(root / "data.zip", run / "data.zip")
+        elif (root / "data").is_dir():
+            shutil.copytree(root / "data", run / "data")
+        else:
+            raise SystemExit("Missing local game data for startup checks")
+        processes = []
+
+        def start(name, players, **options):
+            saves = run / name
+            saves.mkdir()
+            p = subprocess.Popen([str(exe), "--headless", "--autotest", "startup",
+                                  "--players", str(players)], cwd=run,
+                                 env=dict(env, D2_SAVE_DIR=str(saves), **options),
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            processes.append(p)
+            return name, p
+
+        def check(name, p):
+            output = p.communicate(timeout=60)[0].decode(errors="replace")
+            result = re.search(r"(?m)^START_OK ([0-9a-f]{16})", output)
+            if p.returncode or not result:
+                raise SystemExit(f"{name} failed ({p.returncode})\n{output[-1200:]}")
+            print(f"PASS {name}")
+            return result[1]
+
+        try:
+            check(*start("new-character", 1))
+            check(*start("demo-akara", 2, D2_AUTOTEST_DEMO="9"))
+            check(*start("local-coop", 2))
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = str(sock.getsockname()[1])
+            host = start("host", 2, D2_NET_HOST="3", D2_NET_PORT=port)
+            time.sleep(1)
+            guest = start("guest", 1, D2_NET_JOIN="127.0.0.1", D2_NET_PORT=port, D2_CLASSES="3")
+            if check(*guest) != check(*host):
+                raise SystemExit("LAN state mismatch")
+            print("PASS LAN (2+1, 75 synchronized ticks)")
+        finally:
+            for p in processes:
+                if p.poll() is None:
+                    p.kill()
+                    p.wait()
+
+
+if __name__ == "__main__":
+    main()

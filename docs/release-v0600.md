@@ -15,7 +15,7 @@ Close the game. Back up the entire `save/` folder outside the installation, incl
 
 **Windows and Linux** — Update in the existing game folder. Keep `save/` and your game data in place. The older desktop filenames are intentional for updater and shortcut compatibility.
 
-**Repository rename planned for v0.601.** This release still uses `RoesMeister/diablo-ii-reimagined`. Install v0.600 before the move to `RoesMeister/sanctuary-unbound` so Windows and Linux can find future updates. If you skip this release and your updater stops finding downloads, back up your saves and install the latest desktop archive manually.
+**The repository name stays the same for v0.601.** [Read the campfire fix and update instructions](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.601).
 
 [Installation and migration guide](https://github.com/RoesMeister/diablo-ii-reimagined/blob/v0.600/docs/install/INSTALL.md) · [Steam community](https://steamcommunity.com/groups/sanctuaryunbound)
 

@@ -11,21 +11,19 @@ else
   controlfolder="/roms/ports/PortMaster"
 fi
 
-# Log before sourcing control.txt to diagnose firmware startup failures.
-d2_root="$(cd -- "$(dirname -- "$0")" && pwd)" || exit 1
-# Capture errors even if PortMaster fails to initialize.
-exec > "$d2_root/sanctuaryunbound/log.txt" 2>&1 || exec > "$d2_root/sanctuaryunbound-startup.log" 2>&1
-# Stop before launching if PortMaster itself could not initialize.
-source "$controlfolder/control.txt" || exit 1
+source "$controlfolder/control.txt"
 [ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
 
 get_controls
 GAMEDIR=/$directory/ports/sanctuaryunbound/
+cd "$GAMEDIR"
+
+> "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
+
 export D2_SAVE_DIR="$GAMEDIR/save"
 # Do not create a new profile before importing the previous installation.
-source "$GAMEDIR/migrate-saves.sh" || exit 1
+source "$GAMEDIR/migrate-saves" || exit 1
 mkdir -p "$D2_SAVE_DIR"
-cd "$GAMEDIR"
 
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 export D2_HANDHELD_EXIT=1
@@ -44,6 +42,4 @@ if [ -n "$GPTOKEYB2" ]; then
 fi
 pm_platform_helper "$GAMEDIR/sanctuaryunbound.aarch64"
 ./sanctuaryunbound.aarch64 --fullscreen
-# Preserve the exit code in the log for crash reports.
-echo "Game exited: $?"
 pm_finish
