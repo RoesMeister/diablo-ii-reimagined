@@ -14,6 +14,30 @@ These priorities and ideas may change. See [GitHub Releases](https://github.com/
 - **New-game world seeds.** Investigate seed selection when starting another game from the menu, including appropriate map persistence for single-player characters and synchronized LAN games.
 - **Desktop updates.** Check that existing Windows installations find new releases. Test the full update on Linux desktops. Verify save preservation on both platforms.
 
+## Quality of Life & Accessibility
+
+We want to keep these features optional so you can choose what helps you and keep the classic experience. Smooth play on handhelds with 1 GB of RAM remains a priority. These ideas have no release date yet.
+
+### Maintainer’s favorites
+
+- **Death Recap.** Show which enemies hit you and how much damage you took by type in the last few seconds before death.
+- **Loot beams.** Mark selected drops with colored beams tied to your loot filter.
+- **Loot sounds.** Play a distinct sound for drops you care about, independently of loot beams.
+- **Runeword Encyclopedia.** Browse recipes in-game, check rune order and compatible bases, and see which runes you already have.
+- **Advanced character statistics.** Show totals for bonuses such as Magic Find, life steal and cast speed, with breakpoints where we can verify them.
+
+### More ideas
+
+- **Advanced item information.** Show item level and possible stat ranges alongside actual rolls. Highlight suitable bases for runewords.
+- **Controller-friendly stash filters.** Cycle through item categories and dim unrelated items without moving anything.
+- **Built-in loot filter presets.** Offer starting profiles for beginners, leveling, endgame and stricter filtering.
+- **Web-based loot filter editor.** Build a filter in a browser and export it for use on a PC or handheld.
+- **Companion positioning.** Give summons room to spread out while following and fighting. Test mixed groups in narrow passages and keep gameplay rules synchronized across LAN players.
+
+### Research — higher-resolution sprites
+
+Explore an optional sprite pack for more powerful devices. Start with one animation and draw it at the same in-game size using the original frame timing and anchor points. Keep movement, collisions, combat and save data identical. A PC using sharper sprites should be able to join a handheld using classic sprites in the same LAN game. Devices with 1 GB of RAM should never need to download or load the extra artwork.
+
 ## Ideas to explore
 
 - **Classic MPQ archives.** Investigate direct loading alongside loose files and the existing uncompressed ZIP option. MPQ loading is not currently supported.
