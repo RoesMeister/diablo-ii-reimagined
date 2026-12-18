@@ -2511,6 +2511,19 @@ static void init_player_defaults(int i, int slot, int cls, int map_open)
     p->merc_unit = -1;
 }
 
+static void camp_start(float *x, float *y)
+{
+    if (units_find("RogueBonfire", x, y) == 0) {
+        *y += 5.0f;
+        return;
+    }
+    int x0, y0, x1, y1;
+    world_zone_rect(0, &x0, &y0, &x1, &y1);
+    *x = (x0 + x1) * (TILE_SUB * 0.5f);
+    *y = (y0 + y1) * (TILE_SUB * 0.5f);
+    fprintf(stderr, "RogueBonfire missing, using camp center\n");
+}
+
 void game_start_slots(int num_players, const int *slots, const int *classes)
 {
     input_roster_enter_game();
@@ -2587,10 +2600,15 @@ void game_start_slots(int num_players, const int *slots, const int *classes)
     generate_shops();
 
     /* Como en el original, se arranca junto a la fogata de las pícaras */
-    s_start_x = s_map.width * TILE_SUB / 2.0f;
-    s_start_y = s_map.height * TILE_SUB / 2.0f;
-    if (units_find("RogueBonfire", &s_start_x, &s_start_y) == 0)
-        s_start_y += 5.0f;
+    /* Clearing old portals also removed town NPCs and the bonfire. */
+    zone_load(0);
+    if (s_act == 1) {
+        camp_start(&s_start_x, &s_start_y);
+        printf("Act 1 start: %.0f, %.0f (%s)\n", s_start_x, s_start_y, world_zone_name(0));
+    } else {
+        s_start_x = s_town_x;
+        s_start_y = s_town_y;
+    }
     s_town_x = s_start_x;
     s_town_y = s_start_y;
     const char *dbg = getenv("D2_START"); /* depuración: "x,y" en subtiles */
@@ -14770,8 +14788,8 @@ static void act_switch(int act)
     /* Dónde se aparece: en el campamento, junto a la fogata; en Lut Gholein,
        al lado de Warriv */
     float x = s_map.width * TILE_SUB / 2.0f, y = s_map.height * TILE_SUB / 2.0f;
-    if (s_act == 1 && units_find("RogueBonfire", &x, &y) == 0)
-        y += 5.0f;
+    if (s_act == 1)
+        camp_start(&x, &y);
     else if (s_act == 2 && units_find("warriv2", &x, &y) == 0)
         x += 3.0f;
     else if (s_act == 3 && units_find("meshif2", &x, &y) == 0) /* en Kurast: al bajar del barco de Meshif */
