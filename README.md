@@ -6,6 +6,8 @@ Diablo II Reimagined is a community fork of **d2port** for handhelds and PCs. Pl
 
 **Development status.** Diablo II Reimagined is a pre-1.0 beta. Public beta builds are available on GitHub Releases.
 
+Join the [Sanctuary Unbound Steam group](https://steamcommunity.com/groups/sanctuaryunbound) to share screenshots, gameplay clips and controller layouts.
+
 ## What you can do
 
 - **Play together.** Play local co-op with up to two players on compact displays. **Four-player local co-op is experimental** and available on supported widescreen setups. Please report controller, split-screen and performance issues. Players share the view when close and split into separate views when they move apart or open individual menus. LAN sessions support up to eight players across compatible devices, including Windows and PortMaster cross-play.
