@@ -4,7 +4,7 @@ Sanctuary Unbound is an unofficial Diablo II port. You need your own game files.
 
 **First install?** Export the game data once on a Windows PC. Choose [loose files](#4-install-on-your-platform) for the simplest setup or [one data.zip](#optional-single-file-game-data) for an easier transfer. Both methods work on all three platforms.
 
-[Downloads](https://github.com/RoesMeister/diablo-ii-reimagined/releases/latest) · [Linux Desktop](INSTALL-LINUX.md) · [Steam artwork](#optional-steam-shortcut-and-artwork) · [Voices](#optional-in-game-voices) | [Convert cutscenes](#optional-cinematics) · [Record gameplay](#optional-gameplay-recording)
+[Downloads](https://github.com/RoesMeister/diablo-ii-reimagined/releases/latest) · [Linux Desktop](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL-LINUX.md) · [Steam artwork](#optional-steam-shortcut-and-artwork) · [Voices](#optional-in-game-voices) · [Convert cutscenes](#optional-cinematics) · [Record gameplay](#optional-gameplay-recording)
 
 **Two different ZIPs** — The release archive contains the port. You create `data.zip` yourself from your game files. Never rename the release archive to `data.zip`.
 
@@ -22,9 +22,9 @@ Sanctuary Unbound is an unofficial Diablo II port. You need your own game files.
 3. Select the game installation folder itself, where you can see both `.build.info` and `Data`. The app will then show a virtual folder tree.
 4. Open `data` and locate `global`, `local` and `hd`. On some installations these appear under `data/data`.
 
-![CASC Modern with Open storage, the folder tree and the Windows export folders highlighted](casc-raw-overview.png)
+![CASC Modern with Open storage, the folder tree and the Windows export folders highlighted](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/casc-raw-overview.png?raw=true)
 
-![The Data folder and .build.info file in the installed game directory](resurrected-install-folder.png)
+![The Data folder and .build.info file in the installed game directory](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/resurrected-install-folder.png?raw=true)
 
 ## 3. Export the folders
 
@@ -38,7 +38,7 @@ Create an empty folder on your PC, for example `C:\Sanctuary Unbound\data`. This
 | `data/hd/global/sfx` (optional) | `hd/global/sfx/` |
 | `data/hd/ui` (optional) | `hd/ui/` |
 
-![CASC Modern showing Export folder in the context menu and its location next to the file list](casc-menu-overview.png)
+![CASC Modern showing Export folder in the context menu and its location next to the file list](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/casc-menu-overview.png?raw=true)
 
 The legacy folders are the base installation. With the optional HD folders omitted, the port uses the available legacy game data and may fall back on graphics or audio. The HD Excel folder provides updated game tables. The two optional Warlock sprite files are listed separately below.
 
@@ -50,7 +50,7 @@ Skip this step if you only want translated text. Keep the usual `data/local/` ex
 
 1. Install the spoken language you want in your own copy of Diablo II: Resurrected. Reopen the game files in CASC Modern.
 2. Look for a path ending in `locales/audio/dede/data/local/sfx/` for German. For another language, choose its folder under `locales/audio/` instead of `dede`. Export the voice files to a temporary folder.
-3. Back up any existing loose voices. Copy the **contents** of that `sfx` folder into `data/local/sfx/` inside the port folder, preserving the subfolders. Use `ports/sanctuaryunbound/data/local/sfx/` for the revised PortMaster package or `ports/sanctuary_unbound/data/local/sfx/` for the original GitHub package. On desktop the `data` folder goes beside the executable.
+3. Back up any existing loose voices. Copy the **contents** of that `sfx` folder into `data/local/sfx/` inside the port folder, preserving the subfolders. On handheld, use the [port folder for your ZIP](#portmaster-handheld). On desktop the `data` folder goes beside the executable.
 
 For example, Akara's file should end up at `data/local/sfx/act1/akara/aka_act1_gossip_01.flac`. Leave gameplay audio in FLAC format. Do not copy the enclosing `locales/` or `dede/` folders into the port.
 
@@ -62,21 +62,28 @@ For [cutscenes](#optional-cinematics), use the matching language's video audio t
 
 ### PortMaster handheld
 
-Check the folder inside the ZIP before copying anything. The game appears as **Sanctuary Unbound** in both versions.
+**First install?** Use `sanctuaryunbound.zip` without an underscore. **Updating?** Check which folder holds your current characters and choose the matching ZIP. Both v0.601 packages are available directly from GitHub. You can install them without waiting for a catalogue listing.
 
-| Package | Folder on your games card | Saves |
+| On your games card | PortMaster test package | Compatibility package |
 | --- | --- | --- |
-| [GitHub compatibility ZIP](https://github.com/RoesMeister/diablo-ii-reimagined/releases/tag/v0.601) · `sanctuary_unbound.zip` | `ports/sanctuary_unbound/` | Update in place or copy older saves manually |
-| Revised PortMaster submission · `sanctuaryunbound.zip` | `ports/sanctuaryunbound/` | [Automatic import on first launch](#handheld-save-migration) |
+| Download v0.601 | [sanctuaryunbound.zip](https://github.com/RoesMeister/diablo-ii-reimagined/releases/download/v0.601/sanctuaryunbound.zip) | [sanctuary_unbound.zip](https://github.com/RoesMeister/diablo-ii-reimagined/releases/download/v0.601/sanctuary_unbound.zip) |
+| Port folder | `ports/sanctuaryunbound/` | `ports/sanctuary_unbound/` |
+| Loose game data | `ports/sanctuaryunbound/data/` | `ports/sanctuary_unbound/data/` |
+| Packed game data | `ports/sanctuaryunbound/data.zip` | `ports/sanctuary_unbound/data.zip` |
+| Saves | `ports/sanctuaryunbound/save/` | `ports/sanctuary_unbound/save/` |
+| Log | `ports/sanctuaryunbound/log.txt` | `ports/sanctuary_unbound/log.txt` |
+| Older saves | [Automatic import if eligible](#handheld-save-migration) | [Copy manually if changing folders](#handheld-save-migration) |
 
-The examples and diagrams below use the revised folder. For the original release, keep the underscore in both the ZIP and folder names. **Never rename the folder by itself.** Each launcher expects its own folder.
+Both ZIPs provide `ports/Sanctuary Unbound.sh`. **Install only one.** Keep the launcher and its matching folder together. Renaming just the folder or replacing the launcher with the other version can make your characters appear to be missing.
+
+Below, **port folder** means the folder in your column. The diagram shows the test package. Keep the underscore everywhere if you use the compatibility package.
 
 Choose **one** installation method.
 
 - **Automatic** — Copy the unopened port ZIP into [your firmware’s autoinstall folder](https://portmaster.games/installation/installing-ports/) (often `ports/autoinstall/`). Launch PortMaster on the handheld to install it. Shut down before returning the card to your PC.
-- **Manual** — Extract the archive. Copy `Sanctuary Unbound.sh` and `sanctuaryunbound/` side by side into the existing `ports/` folder on your games card.
+- **Manual** — Extract the archive. Copy `Sanctuary Unbound.sh` and the matching port folder from that ZIP side by side into the existing `ports/` folder on your games card.
 
-Copy your exported `data/` folder or your [packed data.zip](#optional-single-file-game-data) into `ports/sanctuaryunbound/`. Safely eject the card and launch **Sanctuary Unbound** under **Ports**.
+Copy your exported `data/` folder or your [packed data.zip](#optional-single-file-game-data) into your port folder. Safely eject the card and launch **Sanctuary Unbound** under **Ports**.
 
 ### Windows PC
 
@@ -86,37 +93,37 @@ Copy your exported `data/` folder or your [packed data.zip](#optional-single-fil
 
 ### Linux Desktop (experimental)
 
-Follow the [Linux setup guide](INSTALL-LINUX.md). Put the same data beside `Diablo II Reimagined.sh`.
+Follow the [Linux setup guide](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL-LINUX.md). Put the same data beside `Diablo II Reimagined.sh`.
 
-![Where to put loose data or data.zip on a handheld and Windows](install-layout.svg)
+![Where to put loose data or data.zip on a handheld and Windows](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/install-layout.svg?raw=true)
 
-**Game cannot find its files?** Check for an extra directory. The correct path is `data/global/palette/act1/pal.dat`, including inside the ZIP. Avoid `data/data/global/`. On handheld, check `ports/sanctuaryunbound/log.txt` or, if that file is missing, `ports/sanctuaryunbound-startup.log`.
+**Game cannot find its files?** Check for an extra directory. The correct path is `data/global/palette/act1/pal.dat`, including inside the ZIP. Avoid `data/data/global/`. On handheld, open `log.txt` in your [port folder](#portmaster-handheld). Only the compatibility launcher has a fallback log at `ports/sanctuary_unbound-startup.log`.
 
 ## Optional Steam shortcut and artwork
 
 1. Open the Steam desktop client. Choose **Games → Add a Non-Steam Game to My Library**.
-2. Select **Browse**, find `Diablo II Reimagined.exe` inside the extracted Windows port, and choose **Add Selected Programs**.
-3. In the Steam Library, open the shortcut's **Properties** if you want to rename it to **Sanctuary Unbound**. Point the shortcut at the executable in your permanent installation folder. [Steam Support instructions](https://help.steampowered.com/en/faqs/view/4B8B-9697-2338-40EC)
+2. Choose **Browse**, select `Diablo II Reimagined.exe` on Windows or `Diablo II Reimagined.sh` on Linux, then choose **Add Selected Programs**. On Linux, [use the native launcher](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL-LINUX.md) with Proton disabled.
+3. In the Steam Library, open the shortcut's **Properties** if you want to rename it to **Sanctuary Unbound**. Keep the shortcut pointed at the Windows executable or Linux launcher in your permanent installation folder. [Steam Support instructions](https://help.steampowered.com/en/faqs/view/4B8B-9697-2338-40EC)
 4. Use the images in **Steam Artwork**. In the Library grid, right-click the game tile and use **Manage → Set custom artwork**. Choose **Library Cover.png** for the tall cover or **Library Tile.png** for a wide tile.
 5. On the game's Library page, right-click the header area and use the custom background and logo options. Choose **Library Background.png** and **Library Logo.png**.
 
 The Steam entry launches your local copy. For updates, follow the instructions below.
 ## Updating an existing installation
 
-Close the game first. Keep a backup of your saves before an update.
+Close the game and back up the entire `save/` folder to a separate location. If you are updating in place, keep `save/`, `data/` and `data.zip` where they are. Merge the new files into the existing installation. Check your characters and shared stash before removing any backup.
 
 ### Handheld save migration
 
-**ZIP with an underscore only** — Close the game and back up all save folders. If you already use `ports/sanctuary_unbound/save/`, keep it in place. If upgrading from `diablo-ii`, copy the complete old `save/` folder to `ports/sanctuary_unbound/save/` before playing. Never overwrite an existing set. Copy your game data separately and check your characters and stash before removing anything.
+**Compatibility package (`sanctuary_unbound.zip`)** — Close the game and back up all save folders. If you already use `ports/sanctuary_unbound/save/`, keep it in place. If upgrading from `diablo-ii`, copy the complete old `save/` folder to `ports/sanctuary_unbound/save/` before playing. Never overwrite an existing set. Copy your game data separately and check your characters and stash before removing anything.
 
-**Revised PortMaster package only** — Keep the old folder on your card. Both packages use the same launcher filename, so back up the old `Sanctuary Unbound.sh` on your PC if you want to roll back.
+**PortMaster test package (`sanctuaryunbound.zip`)** — Keep the old folder on your card. Both packages use the same launcher filename, so back up the old `Sanctuary Unbound.sh` on your PC if you want to roll back.
 
 1. Close the game and **back up the entire old save folder to your PC**. Keep the original folder on the card. The old paths are `ports/sanctuary_unbound/save/` (v0.600) and `ports/diablo-ii/save/` (earlier builds).
-2. Install the new package into `ports/sanctuaryunbound/`. The launcher still uses the name `Sanctuary Unbound.sh`. Keep the old game folder until you have checked the new installation.
+2. Install the [test package](#portmaster-handheld) into `ports/`. It creates `ports/sanctuaryunbound/`. The launcher still uses the name `Sanctuary Unbound.sh`. Keep the old game folder until you have checked the new installation.
 3. **Copy your game data yourself** into `ports/sanctuaryunbound/`. Bring over `data.zip`, `data/`, or both if you use loose overrides. Copy recordings, screenshots and optional FFmpeg separately if needed.
 4. Launch the game. With an absent or empty destination, the launcher copies the first non-empty save folder in the order above. It includes characters, stash, settings, loot filters, checkpoints and fallen heroes. The original files stay in place. Check your characters, stash and settings before removing any backup.
 
-**Existing saves always win.** The launcher never combines folders. If both old folders contain progress, the sanctuary_unbound folder takes priority. To use the other set, back up both and put your chosen complete folder at `ports/sanctuaryunbound/save/` before launching. Slot files belong directly inside `save/`, with no nested `save/save/`. Once an import succeeds, deleting characters will not trigger another import.
+**Existing saves always win.** The launcher never combines folders. If both old folders contain progress, the `sanctuary_unbound` folder takes priority. To use the other set, back up both and put your chosen complete folder at `ports/sanctuaryunbound/save/` before launching. Slot files belong directly inside `save/`, with no nested `save/save/`. Once an import succeeds, deleting characters will not trigger another import.
 
 **If copying fails**, the launcher stops before starting the game. Keep the original folder, check free space and `ports/sanctuaryunbound/log.txt`, then retry. An interrupted copy may leave a hidden `.save-import.*` folder. This is a temporary copy, not the active save folder.
 
@@ -124,9 +131,9 @@ Close the game first. Keep a backup of your saves before an update.
 
 **Windows** — Accept the update prompt only when ready, then exit normally so the updater can replace the program. The existing `Diablo II Reimagined.exe` filename keeps shortcuts and v0.5 updates working. Your characters continue to use the same `save/` folder beside the executable. No manual move is needed for an in-place update.
 
-On the first regular v0.600 launch with existing saves, Windows copies the contents of `save/`, including loot filter profiles, into `save-backup-v0.600/`. This copy is never refreshed. Custom `D2_SAVE_DIR` locations are excluded. Linked folders are not traversed. Check the backup before relying on it. If needed, close the game, keep the current folder separately and copy the backup files into an empty `save/`. A failed backup is logged in `d2port.log`.
+The Windows build keeps the original backup name, even in v0.601. If you have existing saves and no `save-backup-v0.600/` folder, the game copies the contents of `save/`, including loot filter profiles, into `save-backup-v0.600/`. This copy is never refreshed. Custom `D2_SAVE_DIR` locations are excluded. Linked folders are not traversed. Check the backup before relying on it. If needed, close the game, keep the current folder separately and copy the backup files into an empty `save/`. A failed backup is logged in `d2port.log`.
 
-**Linux Desktop (experimental)** — Update in place and keep `save/`, `data/` and `data.zip`. Make a manual backup. See INSTALL-LINUX.md for requirements.
+**Linux Desktop (experimental)** — Update in place and keep `save/`, `data/` and `data.zip`. Make a manual backup. See [Linux update requirements](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL-LINUX.md#updates).
 
 **Moving to another folder** — Close the game, install the full archive and copy your entire old `save/` folder and game data into the new installation. Never merge occupied slots. Verify characters, settings and shared stash before retiring the old folder. For fresh artwork or updated guides, extract the full archive. Automatic updates only refresh program components.
 
@@ -152,7 +159,7 @@ You can copy a single `data.zip` to your device instead of copying the exported 
 .\pack-game-data.ps1 -DataDirectory 'C:\Sanctuary Unbound\data' -OutputDirectory 'C:\Sanctuary Unbound'
 ```
 
-![PowerShell example showing the source folder, output folder and finished data.zip](pack-data.svg)
+![PowerShell example showing the source folder, output folder and finished data.zip](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/pack-data.svg?raw=true)
 
 In this example the result is `C:\Sanctuary Unbound\data.zip`. If that file already exists, the script stops. Keep your previous ZIP somewhere safe or choose another output folder.
 
@@ -160,7 +167,7 @@ In this example the result is `C:\Sanctuary Unbound\data.zip`. If that file alre
 
 | Platform | Where to put the unopened file |
 | --- | --- |
-| PortMaster | `ports/sanctuaryunbound/data.zip` on your games card |
+| PortMaster | Place `data.zip` directly in your [port folder](#portmaster-handheld) |
 | Windows | Beside `Diablo II Reimagined.exe` |
 | Linux Desktop | Beside `Diablo II Reimagined.sh` |
 
@@ -191,9 +198,11 @@ Export the corresponding WEBM video and FLAC audio from your game. Look under `d
 2. For the Act II example, check that the folder contains the three files pictured below. In File Explorer, enable **File name extensions** so you can see the full names.
 3. Click the folder’s address bar, type `powershell` and press Enter. Run **one** command below, according to where you will play. For a different cutscene, change both input names and the output name. The two examples write the same filename, so keep separate output copies if you need both.
 
-![Matching WEBM and FLAC files go into FFmpeg. Only the resulting MPG goes into the loose video folder.](convert-video.svg)
+![Matching WEBM and FLAC files go into FFmpeg. Only the resulting MPG goes into the loose video folder.](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/convert-video.svg?raw=true)
 
-### Windows PC
+### Desktop cutscenes
+
+For Linux Desktop, try the same conversion on Windows and copy the result beside the Linux launcher under `data/global/video/`. Linux playback still needs testing.
 
 Keep the source resolution. The Act II source tested with v0.500 was 1920×1080 at 24 fps. The Windows build decoded it with MP2 audio. This profile produces larger files than the handheld profile.
 
@@ -201,7 +210,7 @@ Keep the source resolution. The Act II source tested with v0.500 was 1920×1080 
 .\ffmpeg.exe -i act02start.webm -i act02start.flac -map 0:v:0 -map 1:a:0 -r 24 -c:v mpeg1video -q:v 3 -maxrate 12M -bufsize 1792k -c:a mp2 -b:a 192k -ac 2 -ar 44100 -f mpeg act02start.mpg
 ```
 
-### PortMaster handheld
+### Handheld cutscenes
 
 Export at 640×360 to reduce decoding work and file size on handhelds.
 
@@ -209,13 +218,14 @@ Export at 640×360 to reduce decoding work and file size on handhelds.
 .\ffmpeg.exe -i act02start.webm -i act02start.flac -map 0:v:0 -map 1:a:0 -vf "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2" -r 24 -c:v mpeg1video -q:v 5 -c:a mp2 -b:a 128k -ac 2 -ar 44100 -f mpeg act02start.mpg
 ```
 
-Create `data/global/video/` inside the port if needed. Copy only the resulting `.mpg` there, even when using `data.zip`. On handheld the example ends at `ports/sanctuaryunbound/data/global/video/act02start.mpg`. Recognized names include `d2intro.mpg`, `act02start.mpg`, `act03start.mpg`, `act04start.mpg`, `act04end.mpg`, `d2x_intro.mpg` and `d2x_out.mpg`. FFmpeg on the PC is only needed for this conversion step. In-game handheld recording separately uses a compatible FFmpeg from the firmware or next to the port binary.
+Create `data/global/video/` inside the port if needed. Copy only the resulting `.mpg` there, even when using `data.zip`. The example file is `data/global/video/act02start.mpg` relative to the port folder on every platform. Recognized names include `d2intro.mpg`, `act02start.mpg`, `act03start.mpg`, `act04start.mpg`, `act04end.mpg`, `d2x_intro.mpg` and `d2x_out.mpg`. FFmpeg on the PC is only needed for this conversion step. In-game handheld recording separately uses a compatible FFmpeg from the firmware or next to the port binary.
 
 ## Optional gameplay recording
 
 Screenshots and ordinary gameplay work without FFmpeg. MP4 recording uses FFmpeg to encode video and game audio.
 
 - **Windows.** Follow the Windows build links on the [official FFmpeg download page](https://ffmpeg.org/download.html). Choose a build with H.264 (libx264) and AAC support. Extract the archive and copy `bin/ffmpeg.exe` next to `Diablo II Reimagined.exe`. No system-wide install or PATH change is needed when you launch the game from that folder.
+- **Linux Desktop (experimental).** Install FFmpeg with libx264 and AAC support through your distribution or place an executable `ffmpeg` beside `d2port`. See the [Linux guide](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL-LINUX.md).
 - **PortMaster.** Use a compatible ARM64 `ffmpeg` supplied by your firmware or place one next to the port binary.
 
 In the pause menu, choose **Record Gameplay**, return to the game, and then choose **Stop Recording**. Wait for the save confirmation and open the `recordings/` folder next to the port executable. If the Windows build reports that it cannot save the MP4, first check that `ffmpeg.exe` is next to the game executable.
@@ -224,7 +234,7 @@ In the pause menu, choose **Record Gameplay**, return to the game, and then choo
 
 Select a saved character or the campfire card to create one. Open **Controls** to check your assigned buttons. The controller diagram below shows an example layout. If you have only one stick or no sticks, choose the corresponding layout under **Button Mapping**.
 
-![Controller diagram showing the actions assigned to each button](controller-layout.png)
+![Controller diagram showing the actions assigned to each button](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/controller-layout.png?raw=true)
 
 ## Windows updates
 

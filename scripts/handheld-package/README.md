@@ -1,6 +1,6 @@
 ## Notes
 
-This page covers the revised PortMaster submission. For the original GitHub ZIP with an underscore, follow the [version-specific installation instructions](../../docs/install/INSTALL.md#portmaster-handheld).
+This guide covers [sanctuaryunbound.zip](https://github.com/RoesMeister/diablo-ii-reimagined/releases/download/v0.601/sanctuaryunbound.zip), the PortMaster test package. If you use `ports/sanctuary_unbound/`, follow the [compatibility package instructions](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL.md#portmaster-handheld). Both packages use the same launcher name. Install only one.
 
 Thanks to Blizzard North and Blizzard Entertainment for creating Diablo II and Diablo II: Resurrected.
 
