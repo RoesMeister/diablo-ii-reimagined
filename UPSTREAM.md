@@ -1,6 +1,6 @@
 # Original d2port documentation
 
-For this fork’s PortMaster and Windows instructions, see the [Diablo II Reimagined README](README.md).
+For Sanctuary Unbound on PortMaster, Windows and Linux Desktop, use the [current installation guide](docs/install/INSTALL.md). The historical notes below describe upstream d2port.
 
 [![d2port: split screen on a Raspberry Pi](https://img.youtube.com/vi/zcsaPHeL3lw/hqdefault.jpg)](https://youtube.com/shorts/zcsaPHeL3lw)
 

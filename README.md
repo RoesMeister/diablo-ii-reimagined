@@ -10,11 +10,17 @@ Join the [Sanctuary Unbound Steam group](https://steamcommunity.com/groups/sanct
 
 **Repository rename planned for v0.601.** This release still uses `RoesMeister/diablo-ii-reimagined`. Install v0.600 before the move to `RoesMeister/sanctuary-unbound` so Windows and Linux can find future updates. If you skip this release and your updater stops finding downloads, back up your saves and install the latest desktop archive manually.
 
-Moving from v0.5 on a handheld? Back up `ports/diablo-ii/save/` before copying it to `ports/sanctuary_unbound/save/`. Desktop updates keep the existing save directory.
-
-
+**Upgrading a handheld?** [Back up and transfer your saves](docs/install/INSTALL.md#handheld-migration-to-v0600) before removing the old installation. Desktop updates keep the existing save directory.
 
 This community fork of **d2port** uses data from your own Diablo II: Resurrected installation. Play the campaign solo, share a screen with friends, or play over your local network. The project focuses on making the game comfortable on a controller, from a small handheld screen to a PC or TV.
+
+## First installation
+
+1. [Download the archive for your platform](https://github.com/RoesMeister/diablo-ii-reimagined/releases/latest) under **Assets**.
+2. [Export the game folders](docs/install/INSTALL.md#3-export-the-folders) from your own copy of Diablo II: Resurrected on a Windows PC.
+3. [Install the port](docs/install/INSTALL.md#4-install-on-your-platform) and copy your exported folder or [create a single data.zip](docs/install/INSTALL.md#optional-single-file-game-data). [Cutscenes](docs/install/INSTALL.md#optional-cinematics) are optional.
+
+![Choose an existing character or the campfire card to create a new one](docs/screenshots/character-select.png)
 
 ## What you can do
 
@@ -24,7 +30,11 @@ This community fork of **d2port** uses data from your own Diablo II: Resurrected
 - **Capture gameplay.** Use the pause menu to take screenshots or record short gameplay clips on supported setups.
 - **Create a character at the campfire.** Browse classes in an in-engine selection scene with animated sprites and an on-screen keyboard.
 
-[Gameplay and menu screenshots](docs/screenshots/README.md)
+| Shared screen | Split screen |
+| --- | --- |
+| ![Four local players together in camp](docs/screenshots/four-player-shared.png) | ![Four independent views with inventories open](docs/screenshots/four-player-split.png) |
+
+[See the controller layout, languages and more gameplay screenshots](docs/screenshots/README.md)
 
 ## Platforms
 
@@ -41,13 +51,12 @@ You supply the game data from your own Diablo II: Resurrected installation.
 ## Get started
 
 - [Linux Desktop installation and updates](docs/install/INSTALL-LINUX.md) (experimental).
-
 - [Installation guide](docs/install/INSTALL.md) with screenshots, download sources, folder layouts and save migration steps.
-- [Releases](../../releases) for available Windows, PortMaster and Linux downloads.
+- [Releases](https://github.com/RoesMeister/diablo-ii-reimagined/releases) for available Windows, PortMaster and Linux downloads.
 - [Changelog](scripts/handheld-package/CHANGELOG-AFTER-V0.302.md) for recent changes and fixes.
 - [Roadmap](ROADMAP.md) for priorities, possible future features, and suggestions.
-- [Report an issue](../../issues) with your build version, device and steps to reproduce it.
-- [Volunteer pixel art](docs/warlock-art.md) for the original 2D Warlock sprite.
+- [Report an issue](https://github.com/RoesMeister/diablo-ii-reimagined/issues) with your build version, device and steps to reproduce it.
+- [Volunteer pixel art](docs/warlock-art.md) to contribute a new 2D Warlock sprite.
 
 The port builds contain the engine and support files. Keep your imported game data and saves in your own installation.
 

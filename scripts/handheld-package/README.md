@@ -6,7 +6,7 @@ Sanctuary Unbound is an unofficial Diablo II port. It requires an ARM64 PortMast
 
 ## Install
 
-1. Install the port through PortMaster. For a manual install, extract the ZIP into the existing `ports/` folder so that `Sanctuary Unbound.sh` and `sanctuary_unbound/` are side by side.
+1. Copy the unopened `sanctuary_unbound.zip` to your firmware’s `ports/autoinstall/` folder and start PortMaster. For a manual install, extract the ZIP into the existing `ports/` folder so that `Sanctuary Unbound.sh` and `sanctuary_unbound/` are side by side.
 2. On your PC, use [CASC Modern](https://github.com/TrayHard/casc-modern/releases) to open your installed game and export `data/global` and `data/local` to `ports/sanctuary_unbound/data/global/` and `ports/sanctuary_unbound/data/local/`. If the browser shows an outer `data/data` level, use the inner folder. Check that the palette is at `ports/sanctuary_unbound/data/global/palette/act1/pal.dat`.
 3. Optional exports include `hd/global/excel/` for updated game tables, `hd/global/sfx/` for additional audio and `hd/ui/` for interface assets. Place each under `ports/sanctuary_unbound/data/`. Missing optional assets may leave fallback graphics, sounds or game data, including fallback Warlock skill icons and panels.
 4. Either keep loose files or put a Store/no-compression archive named `data.zip` beside `sanctuary_unbound.aarch64`. Paths inside it must start with `data/global/` and `data/local/`. Loose files take precedence. On FAT32 each file must fit under 4 GiB.
@@ -21,7 +21,7 @@ Sanctuary Unbound is an unofficial Diablo II port. It requires an ARM64 PortMast
 
 ## Multiplayer
 
-Use the same build on all devices. Join a LAN session before the host starts. External late join and reconnect are still experimental. PvP is experimental.
+Use the same build on all devices. Connect every device before starting. External late join and reconnect are not supported in v0.600. PvP is experimental.
 
 ## Controls
 
@@ -36,6 +36,6 @@ Use the same build on all devices. Join a LAN session before the host starts. Ex
 | Left stick click | Access secondary skill slots |
 | Controls menu | Remap controls and choose dual-stick, single-stick or stickless layout |
 
-## Compile
+## Help
 
-The source and build instructions are available on [GitHub](https://github.com/RoesMeister/diablo-ii-reimagined).
+See the [illustrated installation guide](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL.md) for the ZIP and video conversion steps. For startup issues, check `ports/sanctuary_unbound/log.txt` or `ports/sanctuary_unbound-startup.log`.

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="346" viewBox="0 0 1000 346" font-family="Segoe UI,Arial,sans-serif"><title>Act II cutscene  /  One video track + one audio track</title><rect width="1000" height="346" rx="18" fill="#1c101b"/>
+<text x="32" y="46" font-size="26" font-weight="bold" fill="#ffda91">Act II cutscene  /  One video track + one audio track</text><g transform="translate(30 72)"><rect width="300" height="206" rx="10" fill="#321d29" stroke="#975837"/>
+<text x="18" y="36" fill="#ffca78" font-size="20" font-weight="bold">1   Working folder</text>
+<text x="18" y="79" font-family="Consolas,monospace" font-size="17" fill="#fff5df">ffmpeg.exe</text>
+<text x="18" y="111" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">act02start.webm</text>
+<text x="18" y="143" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">act02start.flac</text></g><g transform="translate(350 72)"><rect width="300" height="206" rx="10" fill="#321d29" stroke="#975837"/>
+<text x="18" y="36" fill="#ffca78" font-size="20" font-weight="bold">2   PowerShell</text>
+<text x="18" y="79" font-family="Consolas,monospace" font-size="17" fill="#fff5df">Choose one profile</text>
+<text x="18" y="111" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">PC: original size</text>
+<text x="18" y="143" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">Handheld: 640 × 360</text>
+<text x="18" y="175" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">Output: act02start.mpg</text></g><g transform="translate(670 72)"><rect width="300" height="206" rx="10" fill="#321d29" stroke="#975837"/>
+<text x="18" y="36" fill="#ffca78" font-size="20" font-weight="bold">3   Inside the port</text>
+<text x="18" y="79" font-family="Consolas,monospace" font-size="17" fill="#fff5df">data/</text>
+<text x="18" y="111" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">└─ global/</text>
+<text x="18" y="143" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">&#160;&#160; └─ video/</text>
+<text x="18" y="175" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">&#160;&#160;&#160;&#160; └─ act02start.mpg</text></g>
+<text x="32" y="319" fill="#ffda91" font-size="19">Keep the MPG in the loose video folder, even when you use data.zip.</text></svg>

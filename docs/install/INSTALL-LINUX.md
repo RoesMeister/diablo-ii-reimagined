@@ -4,11 +4,16 @@ Back up `save/` before updating. Keep the existing launcher filename for updater
 
 **Experimental in v0.600.** The desktop executable has been built and the updater's package handling has been tested with a local fixture. Display modes, controllers, sound, recording, installation through the updater, and LAN co-op still need testing on a Linux desktop.
 
-Extract this archive on an x86-64 Linux desktop with glibc 2.31 or newer and SDL2 2.26 or newer. Install SDL2 through your distribution's package manager. On Debian 12, the package is `libsdl2-2.0-0`. Install `ffmpeg` separately if you want to record gameplay.
+Download the Linux x86-64 .tar.gz from [GitHub Releases](https://github.com/RoesMeister/diablo-ii-reimagined/releases/latest). Extract this archive on an x86-64 Linux desktop with glibc 2.31 or newer and SDL2 2.26 or newer. Install SDL2 through your distribution's package manager. On Debian 12, the package is `libsdl2-2.0-0`. Install `ffmpeg` separately if you want to record gameplay.
 
 Follow [INSTALL.md](INSTALL.md) to export game data from your own copy of Diablo II: Resurrected. Place the resulting `data/` folder or optional `data.zip` beside the launcher. Loose files take precedence, so optional files and converted cinematics can still go in `data/`.
 
-Run `./Diablo\ II\ Reimagined.sh` from the extracted folder. Add `--windowed` to launch it in a window. In Steam, add the launcher as a non-Steam game and run it without a forced Proton compatibility tool.
+Open a terminal in the extracted folder. Keep the original launcher name, including the spaces.
+
+```sh
+./"Diablo II Reimagined.sh"
+```
+Add `--windowed` to launch it in a window. In Steam, add the launcher as a non-Steam game and run it without a forced Proton compatibility tool.
 
 The launcher uses `save/` beside the game for characters and settings. For LAN co-op, use the same release version on Linux, Windows and handhelds.
 
