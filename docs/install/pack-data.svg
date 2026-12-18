@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="346" viewBox="0 0 1000 346" font-family="Segoe UI,Arial,sans-serif"><title>Creating data.zip on a Windows PC</title><rect width="1000" height="346" rx="18" fill="#1c101b"/>
 <text x="32" y="46" font-size="26" font-weight="bold" fill="#ffda91">Creating data.zip on a Windows PC</text><g transform="translate(30 72)"><rect width="300" height="206" rx="10" fill="#321d29" stroke="#975837"/>
 <text x="18" y="36" fill="#ffca78" font-size="20" font-weight="bold">1   Export folder</text>
-<text x="18" y="79" font-family="Consolas,monospace" font-size="17" fill="#fff5df">C:\D2R export\data\</text>
+<text x="18" y="79" font-family="Consolas,monospace" font-size="15" fill="#fff5df">C:\Sanctuary Unbound\data\</text>
 <text x="18" y="111" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">├─ global\</text>
 <text x="18" y="143" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">├─ local\</text>
 <text x="18" y="175" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">└─ hd\ (optional)</text></g><g transform="translate(350 72)"><rect width="300" height="206" rx="10" fill="#321d29" stroke="#975837"/>
 <text x="18" y="36" fill="#ffca78" font-size="20" font-weight="bold">2   Output folder</text>
-<text x="18" y="79" font-family="Consolas,monospace" font-size="17" fill="#fff5df">C:\D2R export\</text>
+<text x="18" y="79" font-family="Consolas,monospace" font-size="15" fill="#fff5df">C:\Sanctuary Unbound\</text>
 <text x="18" y="111" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">├─ data\</text>
 <text x="18" y="143" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">└─ data.zip</text></g><g transform="translate(670 72)"><rect width="300" height="206" rx="10" fill="#321d29" stroke="#975837"/>
 <text x="18" y="36" fill="#ffca78" font-size="20" font-weight="bold">3   Copy to the card</text>
-<text x="18" y="79" font-family="Consolas,monospace" font-size="17" fill="#fff5df">ports/</text>
+<text x="18" y="79" font-family="Consolas,monospace" font-size="15" fill="#fff5df">ports/</text>
 <text x="18" y="111" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">└─ sanctuary_unbound/</text>
 <text x="18" y="143" font-family="Consolas,monospace" font-size="17" fill="#e3cfcd">&#160;&#160; └─ data.zip</text></g>
 <text x="32" y="319" fill="#ffda91" font-size="19">Replace both example paths with your own. Keep the ZIP outside the folder you are packing.</text></svg>

@@ -28,7 +28,7 @@ Sanctuary Unbound is an unofficial Diablo II port. You need your own game files.
 
 ## 3. Export the folders
 
-Create an empty folder on your PC, for example `C:\D2R export\data`. This is a working copy, separate from the installed game. Use **Export folder…** on each listed folder and choose a staging destination. Before copying, check which parent directories CASC Modern created. Arrange the exported folders inside your working copy as shown below. If CASC Modern shows the extra level pictured above, start at `data/data/` in CASC Modern. The destination paths stay the same.
+Create an empty folder on your PC, for example `C:\Sanctuary Unbound\data`. This is a working copy, separate from the installed game. Use **Export folder…** on each listed folder and choose a staging destination. Before copying, check which parent directories CASC Modern created. Arrange the exported folders inside your working copy as shown below. If CASC Modern shows the extra level pictured above, start at `data/data/` in CASC Modern. The destination paths stay the same.
 
 | Folder in CASC Modern | Path under your exported `data/` folder |
 | --- | --- |
@@ -120,12 +120,12 @@ You can copy a single `data.zip` to your device instead of copying the exported 
 | `-OutputDirectory` | An existing folder outside the exported `data` folder. Its parent folder works well. Do not include the filename. |
 
 ```powershell
-.\pack-game-data.ps1 -DataDirectory 'C:\D2R export\data' -OutputDirectory 'C:\D2R export'
+.\pack-game-data.ps1 -DataDirectory 'C:\Sanctuary Unbound\data' -OutputDirectory 'C:\Sanctuary Unbound'
 ```
 
 ![PowerShell example showing the source folder, output folder and finished data.zip](pack-data.svg)
 
-In this example the result is `C:\D2R export\data.zip`. If that file already exists, the script stops. Keep your previous ZIP somewhere safe or choose another output folder.
+In this example the result is `C:\Sanctuary Unbound\data.zip`. If that file already exists, the script stops. Keep your previous ZIP somewhere safe or choose another output folder.
 
 ### Copy the finished ZIP
 
