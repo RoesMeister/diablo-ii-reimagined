@@ -7,6 +7,7 @@
 #ifdef _WIN32
 #include <direct.h>
 #include <io.h>
+#include <wchar.h>
 #include <windows.h>
 
 int compat_mkdir(const char *path)
@@ -40,6 +41,51 @@ FILE *compat_tmpfile(void)
     return fopen(name, "w+bTD"); /* T: de corta vida, D: se borra al cerrarlo */
 }
 
+static int snapshot_tree(const wchar_t *src, const wchar_t *dst, int *count)
+{
+    wchar_t from[MAX_PATH], to[MAX_PATH];
+    WIN32_FIND_DATAW f;
+    if (wcslen(src) + 3 >= MAX_PATH || !CreateDirectoryW(dst, NULL)) return 0;
+    swprintf(from, MAX_PATH, L"%ls\\*", src);
+    HANDLE h = FindFirstFileW(from, &f);
+    if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND;
+    int ok = 1;
+    do {
+        if (!wcscmp(f.cFileName, L".") || !wcscmp(f.cFileName, L"..")) continue;
+        if ((f.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+            wcslen(src) + wcslen(f.cFileName) + 2 > MAX_PATH ||
+            wcslen(dst) + wcslen(f.cFileName) + 2 > MAX_PATH) { ok = 0; break; }
+        swprintf(from, MAX_PATH, L"%ls\\%ls", src, f.cFileName);
+        swprintf(to, MAX_PATH, L"%ls\\%ls", dst, f.cFileName);
+        if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            ok = snapshot_tree(from, to, count);
+        else if (CopyFileW(from, to, TRUE)) ++*count;
+        else ok = 0;
+        if (!ok) break;
+    } while (FindNextFileW(h, &f));
+    if (GetLastError() != ERROR_NO_MORE_FILES) ok = 0;
+    FindClose(h);
+    return ok;
+}
+
+/* The previous updater keeps save/ in place. Publish a snapshot only once. */
+void snapshot_0600(void)
+{
+    const wchar_t *backup = L"save-backup-v0.600";
+    DWORD attrs = GetFileAttributesW(L"save");
+    if (GetEnvironmentVariableW(L"D2_SAVE_DIR", NULL, 0) ||
+        attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) ||
+        (attrs & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        GetFileAttributesW(backup) != INVALID_FILE_ATTRIBUTES) return;
+    wchar_t tmp[96];
+    swprintf(tmp, 96, L"save-backup-v0.600-%lu-%llu.tmp",
+             (unsigned long)GetCurrentProcessId(), (unsigned long long)GetTickCount64());
+    int count = 0;
+    if (!snapshot_tree(L"save", tmp, &count) || !MoveFileW(tmp, backup))
+        fprintf(stderr, "Automatic v0.600 backup incomplete. Original saves remain in save/.\n");
+    else fprintf(stderr, "v0.600 backup: %d files copied.\n", count);
+}
+
 void compat_start(void)
 {
     char exe[MAX_PATH];
@@ -56,6 +102,33 @@ void compat_start(void)
             _dup2(_fileno(stdout), 2);
             setvbuf(stderr, NULL, _IONBF, 0);
         }
+    }
+}
+
+void compat_update(const char *version, int settings)
+{
+    const wchar_t suffix[] = L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+    wchar_t powershell[MAX_PATH], exe[MAX_PATH], command[3 * MAX_PATH];
+    UINT system_len = GetSystemDirectoryW(powershell, MAX_PATH);
+    DWORD exe_len = GetModuleFileNameW(NULL, exe, MAX_PATH);
+    if (!system_len || system_len + sizeof suffix / sizeof *suffix > MAX_PATH ||
+        !exe_len || exe_len >= MAX_PATH || GetFileAttributesW(L"Update.ps1") == INVALID_FILE_ATTRIBUTES ||
+        strlen(version) > 40 || version[strspn(version, "abcdefghijklmnopqrstuvwxyz0123456789.-")] != '\0')
+        return;
+    wcscat(powershell, suffix);
+    const wchar_t *name = wcsrchr(exe, L'\\');
+    if (!name || swprintf(command, sizeof command / sizeof *command,
+        L"\"%ls\" -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File \".\\Update.ps1\" "
+        L"-CurrentVersion \"%hs\" -GameExe \"%ls\" -GamePid %lu %ls",
+        powershell, version, name + 1, (unsigned long)GetCurrentProcessId(),
+        settings ? L"-Settings" : L"") < 0)
+        return;
+    STARTUPINFOW startup = { sizeof startup };
+    PROCESS_INFORMATION process;
+    if (CreateProcessW(powershell, command, NULL, NULL, FALSE, CREATE_NO_WINDOW,
+                       NULL, NULL, &startup, &process)) {
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
     }
 }
 

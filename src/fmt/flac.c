@@ -9,7 +9,7 @@
 
 struct Flac {
     /* Fuente: un archivo que se va cargando en `buf`, o memoria */
-    FILE    *file;
+    FsStream *file;
     uint8_t *buf;
     int      own_buf;
     size_t   cap, len, pos;
@@ -309,7 +309,7 @@ static void refill(Flac *f)
         f->pos = 0;
     }
     if (f->len < f->cap)
-        f->len += fread(f->buf + f->len, 1, f->cap - f->len, f->file);
+        f->len += fs_stream_read(f->file, f->buf + f->len, f->cap - f->len);
 }
 
 static int skip_bytes(Flac *f, size_t n)
@@ -323,7 +323,7 @@ static int skip_bytes(Flac *f, size_t n)
     n -= f->len - f->pos;
     f->buf_off += (long)f->len + (long)n;
     f->len = f->pos = 0;
-    if (fseek(f->file, f->buf_off, SEEK_SET) != 0)
+    if (fs_stream_seek(f->file, f->buf_off) != 0)
         return -1;
     refill(f);
     return 0;
@@ -341,7 +341,7 @@ static int next_block(Flac *f)
             f->pos += (size_t)used;
             return 0;
         }
-        if (used < 0 && f->file && !feof(f->file)) {
+        if (used < 0 && f->file && !fs_stream_eof(f->file)) {
             size_t before = f->len - f->pos;
             refill(f); /* faltaban datos: se cargan más */
             if (f->len - f->pos > before)
@@ -351,7 +351,7 @@ static int next_block(Flac *f)
         f->pos++;
         while (f->pos + 1 < f->len && !(f->buf[f->pos] == 0xFF && (f->buf[f->pos + 1] & 0xFE) == 0xF8))
             f->pos++;
-        if (f->pos + 1 >= f->len && (!f->file || feof(f->file)))
+        if (f->pos + 1 >= f->len && (!f->file || fs_stream_eof(f->file)))
             return -1;
     }
     return -1;
@@ -409,7 +409,7 @@ static int parse_header(Flac *f)
 
 Flac *flac_open(const char *path)
 {
-    FILE *file = fs_open(path);
+    FsStream *file = fs_stream_open(path);
     if (!file)
         return NULL;
     Flac *f = calloc(1, sizeof *f);
@@ -420,7 +420,7 @@ Flac *flac_open(const char *path)
         f->own_buf = 1;
     }
     if (!f || !f->buf) {
-        fclose(file);
+        fs_stream_close(file);
         free(f);
         return NULL;
     }
@@ -451,7 +451,7 @@ void flac_close(Flac *f)
     if (!f)
         return;
     if (f->file)
-        fclose(f->file);
+        fs_stream_close(f->file);
     if (f->own_buf)
         free(f->buf);
     for (int c = 0; c < MAX_CHANNELS; c++)
@@ -498,7 +498,7 @@ int flac_rewind(Flac *f)
         f->pos = f->mem_first;
         return 0;
     }
-    if (fseek(f->file, f->first_frame, SEEK_SET) != 0)
+    if (fs_stream_seek(f->file, f->first_frame) != 0)
         return -1;
     f->buf_off = f->first_frame;
     f->len = f->pos = 0;

@@ -1087,7 +1087,7 @@
 { "Adjust scanline strength. 100% matches the previous CRT filter.", "调整扫描线强度。100% 对应之前的 CRT 滤镜。" },
 { "Adjust screen curvature on supported accelerated renderers.", "在受支持的加速渲染器中调整屏幕曲率。" },
 { "Keep the whole image inside the frame while curving the interior.", "在弯曲画面内部时将整个画面保留在边框内。" },
-{ "Adjust until the pentagram below is just visible. Press A to reset to 100%.", "调整至刚好能看到下方的五芒星。按 A 恢复到 100%。" },
+{ "Start at 100%. Use the faint pentagram as a guide. Keep dark areas readable. A: reset.", "从100%开始。以微弱的五芒星为参考，让暗处仍然清晰可辨。A：重置。" },
 { "Try extra contrast for red/green or blue/yellow colors.", "尝试增强红绿或蓝黄对比。" },
 { "Reset the display filters and brightness.", "重置显示滤镜和亮度。" },
 { "Use 16-bit color output.", "使用 16 位色彩输出。" },
@@ -1241,3 +1241,66 @@
 
 /* Face button layout */
 { "Confirm on the right", "用右侧按键确认" },
+
+/* Controller layout setting */
+{ "CONTROLLER STYLE", "手柄按键布局" },
+
+/* Shared keyboard input */
+{ "Right Ctrl", "右 Ctrl" },
+
+/* Keyboard remapping */
+{ "Move Up", "向上移动" },
+{ "Move Down", "向下移动" },
+{ "Move Left", "向左移动" },
+{ "Move Right", "向右移动" },
+{ "Belt Slot %d", "腰带栏位 %d" },
+{ "Press a key", "按下按键" },
+{ "Key already in use", "按键已被占用" },
+{ "Reserved key", "保留按键" },
+{ "Could not save keyboard settings", "无法保存键盘设置" },
+
+/* Personal split-screen sizes */
+{ "PERSONAL TEXT SIZE", "个人文字大小" },
+{ "PERSONAL MAP SIZE", "个人地图大小" },
+
+/* Separate automap sizes */
+{ "FULL MAP SIZE", "大地图大小" },
+{ "PERSONAL MINIMAP SIZE", "个人小地图大小" },
+{ "PERSONAL FULL MAP SIZE", "个人大地图大小" },
+
+/* Stickless controller */
+{ "STICKLESS CONTROLLER", "无摇杆手柄" },
+{ "LB+Down", "LB+下" },
+{ "LB+Left", "LB+左" },
+{ "LB+Right", "LB+右" },
+{ "LB+Up", "LB+上" },
+{ "LT+D-pad", "LT+方向键" },
+{ "Right stick: Scroll   Left/Right: Page   B: Close", "右摇杆：滚动   左右：翻页   B：关闭" },
+{ "Left/Right: Scroll   A: Select   B: Close", "左右：滚动   A：选择   B：关闭" },
+{ "RUN BUTTON", "奔跑按键" },
+{ "Hold to change pace temporarily, or press once to switch between walking and running.", "按住可暂时改变移动速度。按一次可在行走和奔跑之间切换。" },
+{ "Full", "完整" },
+{ "Compact", "简洁" },
+{ "%.0f FPS   Logic %.1f ms", "%.0f FPS   逻辑 %.1f 毫秒" },
+{ "Compact shows FPS and logic time in the corner. Full shows detailed timings.", "简洁模式在角落显示帧率和逻辑耗时。完整模式显示详细计时。" },
+{ "STICK LAYOUT", "摇杆配置" },
+{ "Dual Stick", "双摇杆" },
+{ "Single Stick", "单摇杆" },
+{ "Stickless", "无摇杆" },
+{ "LT+Up", "LT+Up" },
+{ "LT+Right", "LT+Right" },
+{ "Hardcore", "专家模式" },
+{ "Softcore", "普通模式" },
+{ "Fallen Hardcore character", "阵亡的专家模式角色" },
+{ "Hardcore is available in solo Story mode.", "专家模式适用于单人剧情。" },
+{ "Up / Down: %s", "上 / 下：%s" },
+{ "%s / Act %d / Kills %u / %u:%02u", "%s / 第%d幕 / 击杀 %u / %u:%02u" },
+{ "Hardcore characters only", "仅限专家模式角色" },
+{ "Softcore characters only", "仅限普通模式角色" },
+{ "Hardcore (players: %d)", "专家模式（玩家：%d）" },
+{ "PvP hostility", "PvP 敌对" },
+{ "Hostility requires town and level 9 on both sides.", "必须在城镇中，且双方等级都达到9级。" },
+{ "Hostility declared", "已宣告敌对" },
+{ "Hostility ended", "敌对已结束" },
+{ "Choose a player, then confirm in town. Both players must be level 9 or higher.", "选择一名玩家并在城镇中确认。双方都必须达到9级。" },
+{ "Wait before using a waypoint or town portal.", "使用传送点或城镇传送门前请稍候。" },

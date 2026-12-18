@@ -998,7 +998,7 @@
 1016	Réglez l’intensité des lignes de balayage. 100% — correspond à l’ancien filtre CRT.
 1017	Réglez la courbure de l’écran avec un moteur de rendu accéléré compatible.
 1018	Gardez l’image entière dans le cadre pendant la courbure.
-1019	Ajustez jusqu’à ce que le pentagramme soit à peine visible. A rétablit 100%.
+1019	Commencez à 100%. Prenez le pentagramme discret comme repère. Gardez les zones sombres lisibles. A : réinitialiser.
 1020	Essayez un contraste renforcé pour le rouge et le vert ou le bleu et le jaune.
 1021	Réinitialisez les filtres d’affichage et la luminosité.
 1022	Utilisez une sortie couleur 16 bits.
@@ -1127,3 +1127,56 @@
 1134	Activé applique les règles originales de Diablo II. L’équipement porté reste sur le corps et peut être récupéré.
 1135	Activé applique les règles originales de Diablo II. Aucune perte d’XP en Normal. Cauchemar coûte 5 pour cent et Enfer 10 pour cent de l’XP requise pour le niveau suivant.
 1136	Valider à droite
+
+1137	DISPOSITION DE LA MANETTE
+
+1138	Ctrl droit
+1139	Déplacement haut
+1140	Déplacement bas
+1141	Déplacement gauche
+1142	Déplacement droite
+1143	Emplacement %d de la ceinture
+1144	Appuyez sur une touche
+1145	Touche déjà utilisée
+1146	Touche réservée
+1147	Impossible de sauvegarder les réglages du clavier
+1148	TAILLE DU TEXTE PERSONNEL
+1149	TAILLE DE LA CARTE PERSONNELLE
+1150	TAILLE DE LA GRANDE CARTE
+1151	TAILLE DE LA MINICARTE PERSONNELLE
+1152	TAILLE DE LA GRANDE CARTE PERSONNELLE
+1153	MANETTE SANS STICKS
+1154	LB+Bas
+1155	LB+Gauche
+1156	LB+Droite
+1157	LB+Haut
+1158	LT+Croix
+1159	Stick droit : Défilement   Gauche/Droite : Page   B : Fermer
+1160	Gauche/Droite : Défilement   A : Choisir   B : Fermer
+1161	TOUCHE COURSE
+1162	Maintenez pour changer d'allure. Appuyez une fois pour alterner entre marche et course.
+1163	Complet
+1164	Compact
+1165	%.0f FPS   Logique %.1f ms
+1166	Compact affiche les FPS et le temps de logique dans un coin. Complet affiche les détails.
+1167	CONFIGURATION DES STICKS
+1168	Deux sticks
+1169	Un stick
+1170	Sans stick
+1171	LT+Up
+1172	LT+Right
+1173	Extrême
+1174	Normal
+1175	Personnage extrême tombé
+1176	Le mode extrême est disponible en campagne solo.
+1177	Haut / Bas : %s
+1178	%s / Acte %d / Victimes %u / %u:%02u
+1179	Personnages extrêmes uniquement
+1180	Personnages normaux uniquement
+1181	Extrême (joueurs : %d)
+1182	Hostilité JcJ
+1183	Il faut être en ville et les deux joueurs doivent être de niveau 9.
+1184	Hostilité déclarée
+1185	Hostilité terminée
+1186	Choisissez un joueur et confirmez en ville. Les deux joueurs doivent être au moins de niveau 9.
+1187	Attendez avant d’utiliser un point de passage ou un portail de ville.

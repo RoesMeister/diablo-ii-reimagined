@@ -443,19 +443,57 @@ static int text_color_for(uint8_t col)
     return best;
 }
 
+static const uint8_t *controller_symbol(uint32_t code)
+{
+    static const uint8_t cross[] = {17, 10, 4, 10, 17, 0, 0};
+    static const uint8_t circle[] = {14, 17, 17, 17, 14, 0, 0};
+    static const uint8_t square[] = {31, 17, 17, 17, 31, 0, 0};
+    static const uint8_t triangle[] = {4, 10, 10, 17, 31, 0, 0};
+    switch (code) {
+    case 0x2715: return cross;
+    case 0x25cb: return circle;
+    case 0x25a1: return square;
+    case 0x25b3: return triangle;
+    default: return NULL;
+    }
+}
+
+static int symbol_scale(int height)
+{
+    return height >= 24 ? 3 : height >= 14 ? 2 : 1;
+}
+
+static uint8_t controller_symbol_color(uint32_t code)
+{
+    return g_ps_symbol_color[code == 0x2715 ? 0 : code == 0x25cb ? 1 : code == 0x25a1 ? 2 : 3];
+}
+
+static void draw_symbol(const uint8_t *shape, int x, int y, int scale, uint8_t color)
+{
+    for (int row = 0; row < 5; row++)
+        for (int col = 0; col < 5; col++)
+            if (shape[row] & (0x10 >> col))
+                fb_fill_rect(x + col * scale, y + row * scale, scale, scale, color);
+}
+
 static int d2_width(int fi, const char *s)
 {
     const D2Font *f = &s_fonts[fi];
     int w = 0;
     Glyph2 g;
     while (*s) {
-        glyph_for(f, fi, next_cp(&s), &g);
-        w += g.adv;
+        uint32_t cp = next_cp(&s);
+        if (controller_symbol(cp))
+            w += 6 * symbol_scale(f->height);
+        else {
+            glyph_for(f, fi, cp, &g);
+            w += g.adv;
+        }
     }
     return w;
 }
 
-static void d2_draw(int fi, int x, int y, const char *s, uint8_t color, int engraved)
+static int d2_draw(int fi, int x, int y, const char *s, uint8_t color, int engraved, int zoom)
 {
     const D2Font *f = &s_fonts[fi];
     /* El blanco (color 0) no tiene tabla: la fuente va con sus colores propios */
@@ -483,12 +521,41 @@ static void d2_draw(int fi, int x, int y, const char *s, uint8_t color, int engr
     }
     Glyph2 g;
     while (*s) {
-        glyph_for(f, fi, next_cp(&s), &g);
+        uint32_t cp = next_cp(&s);
+        const uint8_t *shape = controller_symbol(cp);
+        if (shape) {
+            int scale = symbol_scale(f->height), inset = (f->height - 5 * scale) / 2;
+            uint8_t symbol_color = controller_symbol_color(cp);
+            if (zoom) {
+                uint8_t pixels[25];
+                for (int row = 0; row < 5; row++)
+                    for (int col = 0; col < 5; col++)
+                        pixels[row * 5 + col] = (shape[row] & (0x10 >> col)) != 0;
+                if (!video_text_glyph(pixels, 5, 5, x, y + inset * zoom, scale * zoom, NULL, symbol_color))
+                    return 0;
+            } else {
+                draw_symbol(shape, x + 1, y + inset + 1, scale, COL(R_GRAY, 0));
+                draw_symbol(shape, x, y + inset, scale, symbol_color);
+            }
+            x += 6 * scale * (zoom ? zoom : 1);
+            continue;
+        }
+        glyph_for(f, fi, cp, &g);
         const SpriteFrame *fr = g.frame;
         if (fr) {
-            int gx = x + g.dx, gy = y + g.dy;
+            int gx = x + g.dx * (zoom ? zoom : 1), gy = y + g.dy * (zoom ? zoom : 1);
             /* (las de la .ttf, con sombra y sin el relleno de la Exocet) */
             const uint8_t *use = g.d2 ? lut : plain;
+            if (zoom) {
+                if ((!g.d2 || !f->outlined || !engraved) &&
+                    !video_text_glyph(fr->pixels, fr->width, fr->height, gx + zoom, gy + zoom,
+                                      zoom, NULL, COL(R_GRAY, 0)))
+                    return 0;
+                if (!video_text_glyph(fr->pixels, fr->width, fr->height, gx, gy, zoom, use, -1))
+                    return 0;
+                x += g.adv * zoom;
+                continue;
+            }
             if (!g.d2 || !f->outlined || !engraved) /* sombra */
                 fb_blit_mask_spans(fr->pixels, fr->spans, fr->width, fr->height, gx + 1, gy + 1, COL(R_GRAY, 0));
             if (use)
@@ -498,6 +565,7 @@ static void d2_draw(int fi, int x, int y, const char *s, uint8_t color, int engr
         }
         x += g.adv;
     }
+    return 1;
 }
 
 /* ---- Fuente incorporada de 5x7 ---- */
@@ -515,6 +583,16 @@ static int builtin_width(const char *s, int scale)
 static void draw_raw(int x, int y, const char *s, int scale, uint8_t color)
 {
     while (*s) {
+        const char *next = s;
+        uint32_t cp = next_cp(&next);
+        const uint8_t *shape = controller_symbol(cp);
+        if (shape) {
+            draw_symbol(shape, x, y + scale, scale,
+                        color == COL(R_GRAY, 0) ? color : controller_symbol_color(cp));
+            x += 6 * scale;
+            s = next;
+            continue;
+        }
         const Glyph *g = find_glyph(next_char(&s));
         int gx = x;
         x += 6 * scale;
@@ -554,7 +632,9 @@ static const char *screen_text(const char *text, char *out, size_t cap)
                     !strncmp(end, " or ", 4) || !strncmp(end, " otra vez:", 10) ||
                     !strncmp(end, " again:", 7) ||
                     ((*end == ' ' || *end == '.') && p - s >= 6 && !strncmp(p - 6, "Press ", 6))) {
-                    word = input_mapping_name(buttons[i].action);
+                    word = input_keyboard_hint(buttons[i].action);
+                    if (!word)
+                        word = input_mapping_name(buttons[i].action);
                     if (buttons[i].action == 4 && !strcmp(word, "L1"))
                         word = buttons[i].name;
                     if (buttons[i].action == 5 && !strcmp(word, "R1"))
@@ -592,7 +672,7 @@ void font_draw(int x, int y, const char *s, int scale, uint8_t color)
     char text[1024];
     s = screen_text(s, text, sizeof text);
     if (s_have_d2) {
-        d2_draw(font_index(scale), x, y, s, color, scale == FONT_EXOCET_ENGRAVED);
+        d2_draw(font_index(scale), x, y, s, color, scale == FONT_EXOCET_ENGRAVED, 0);
         return;
     }
     int sh = scale > 1 ? scale / 2 : 1;
@@ -603,6 +683,24 @@ void font_draw(int x, int y, const char *s, int scale, uint8_t color)
 void font_draw_centered(int cx, int y, const char *s, int scale, uint8_t color)
 {
     font_draw(cx - font_width(s, scale) / 2, y, s, scale, color);
+}
+
+/* Align against the same anchor on both the framebuffer and SDL output. */
+void font_draw_output(int x, int y, const char *s, int scale, uint8_t color, int align)
+{
+    int width = font_width(s, scale);
+    if (s_have_d2) {
+        int nx = x, ny = y, zoom;
+        if (video_text_position(&nx, &ny, &zoom, width, font_height(scale), align)) {
+            char text[1024];
+            const char *translated = screen_text(s, text, sizeof text);
+            int mark = video_text_mark();
+            if (d2_draw(font_index(scale), nx, ny, translated, color, scale == FONT_EXOCET_ENGRAVED, zoom))
+                return;
+            video_text_rollback(mark);
+        }
+    }
+    font_draw(x - align * width / 2, y, s, scale, color);
 }
 
 /* El tamaño más chico que sigue en la misma familia de letra (-1 = no hay): los de tamaño de 42 a 8 y

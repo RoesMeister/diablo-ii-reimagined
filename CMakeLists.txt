@@ -19,6 +19,10 @@ execute_process(COMMAND git rev-parse --short=12 HEAD WORKING_DIRECTORY "${CMAKE
 if(NOT D2_GIT_VERSION)
   set(D2_GIT_VERSION dev)
 endif()
+set(D2_RELEASE_VERSION "" CACHE STRING "Release tag shared by all platform builds")
+if(D2_RELEASE_VERSION)
+  set(D2_GIT_VERSION "${D2_RELEASE_VERSION}")
+endif()
 
 if(NOT EMSCRIPTEN)
   find_package(SDL2 REQUIRED)
@@ -100,6 +104,10 @@ elseif(WIN32)
   target_sources(d2port PRIVATE assets/windows/reimagined.rc)
   target_include_directories(d2port PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/assets/windows")
   add_custom_command(TARGET d2port POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/scripts/windows/Update.ps1"
+      "${CMAKE_CURRENT_SOURCE_DIR}/scripts/windows/UpdateMessages.json"
+      "$<TARGET_FILE_DIR:d2port>"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/windows/Steam Artwork"
       "$<TARGET_FILE_DIR:d2port>/Steam Artwork"

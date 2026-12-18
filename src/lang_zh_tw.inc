@@ -1087,7 +1087,7 @@
 { "Adjust scanline strength. 100% matches the previous CRT filter.", "調整掃描線強度。100% 相當於先前的 CRT 濾鏡。" },
 { "Adjust screen curvature on supported accelerated renderers.", "在支援的加速算繪器上調整畫面曲率。" },
 { "Keep the whole image inside the frame while curving the interior.", "彎曲畫面內部時，讓完整影像留在邊框內。" },
-{ "Adjust until the pentagram below is just visible. Press A to reset to 100%.", "調整到剛好能看見下方的五芒星。按 A 恢復為 100%。" },
+{ "Start at 100%. Use the faint pentagram as a guide. Keep dark areas readable. A: reset.", "從100%開始。以微弱的五芒星為參考，讓暗處仍然清晰可辨。A：重設。" },
 { "Try extra contrast for red/green or blue/yellow colors.", "試著加強紅綠或藍黃對比。" },
 { "Reset the display filters and brightness.", "重設顯示濾鏡與亮度。" },
 { "Use 16-bit color output.", "使用 16 位元色彩輸出。" },
@@ -1241,3 +1241,66 @@
 
 /* Face button layout */
 { "Confirm on the right", "用右側按鍵確認" },
+
+/* Controller layout setting */
+{ "CONTROLLER STYLE", "控制器按鍵配置" },
+
+/* Shared keyboard input */
+{ "Right Ctrl", "右 Ctrl" },
+
+/* Keyboard remapping */
+{ "Move Up", "向上移動" },
+{ "Move Down", "向下移動" },
+{ "Move Left", "向左移動" },
+{ "Move Right", "向右移動" },
+{ "Belt Slot %d", "腰帶欄位 %d" },
+{ "Press a key", "按下按鍵" },
+{ "Key already in use", "按鍵已被使用" },
+{ "Reserved key", "保留按鍵" },
+{ "Could not save keyboard settings", "無法儲存鍵盤設定" },
+
+/* Personal split-screen sizes */
+{ "PERSONAL TEXT SIZE", "個人文字大小" },
+{ "PERSONAL MAP SIZE", "個人地圖大小" },
+
+/* Separate automap sizes */
+{ "FULL MAP SIZE", "大地圖大小" },
+{ "PERSONAL MINIMAP SIZE", "個人小地圖大小" },
+{ "PERSONAL FULL MAP SIZE", "個人大地圖大小" },
+
+/* Stickless controller */
+{ "STICKLESS CONTROLLER", "無搖桿控制器" },
+{ "LB+Down", "LB+下" },
+{ "LB+Left", "LB+左" },
+{ "LB+Right", "LB+右" },
+{ "LB+Up", "LB+上" },
+{ "LT+D-pad", "LT+方向鍵" },
+{ "Right stick: Scroll   Left/Right: Page   B: Close", "右搖桿：捲動   左右：翻頁   B：關閉" },
+{ "Left/Right: Scroll   A: Select   B: Close", "左右：捲動   A：選擇   B：關閉" },
+{ "RUN BUTTON", "奔跑按鍵" },
+{ "Hold to change pace temporarily, or press once to switch between walking and running.", "按住可暫時改變移動速度。按一次可在行走和奔跑之間切換。" },
+{ "Full", "完整" },
+{ "Compact", "簡潔" },
+{ "%.0f FPS   Logic %.1f ms", "%.0f FPS   邏輯 %.1f 毫秒" },
+{ "Compact shows FPS and logic time in the corner. Full shows detailed timings.", "簡潔模式在角落顯示幀率和邏輯耗時。完整模式顯示詳細計時。" },
+{ "STICK LAYOUT", "搖桿配置" },
+{ "Dual Stick", "雙搖桿" },
+{ "Single Stick", "單搖桿" },
+{ "Stickless", "無搖桿" },
+{ "LT+Up", "LT+Up" },
+{ "LT+Right", "LT+Right" },
+{ "Hardcore", "專家模式" },
+{ "Softcore", "普通模式" },
+{ "Fallen Hardcore character", "陣亡的專家模式角色" },
+{ "Hardcore is available in solo Story mode.", "專家模式適用於單人劇情。" },
+{ "Up / Down: %s", "上 / 下：%s" },
+{ "%s / Act %d / Kills %u / %u:%02u", "%s / 第%d幕 / 擊殺 %u / %u:%02u" },
+{ "Hardcore characters only", "僅限專家模式角色" },
+{ "Softcore characters only", "僅限普通模式角色" },
+{ "Hardcore (players: %d)", "專家模式（玩家：%d）" },
+{ "PvP hostility", "PvP 敵對" },
+{ "Hostility requires town and level 9 on both sides.", "必須在城鎮中，且雙方等級都達到9級。" },
+{ "Hostility declared", "已宣告敵對" },
+{ "Hostility ended", "敵對已結束" },
+{ "Choose a player, then confirm in town. Both players must be level 9 or higher.", "選擇一名玩家並在城鎮中確認。雙方都必須達到9級。" },
+{ "Wait before using a waypoint or town portal.", "使用傳送點或城鎮傳送門前請稍候。" },

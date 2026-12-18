@@ -102,7 +102,7 @@
 1016	Ajusta la intensidad de las líneas de barrido. El 100% — equivale al filtro CRT anterior.
 1017	Ajusta la curvatura de la pantalla en renderizadores acelerados compatibles.
 1018	Mantiene toda la imagen dentro del marco al curvar el interior.
-1019	Ajusta hasta que el pentagrama apenas se vea. Pulsa A para volver al 100%.
+1019	Empieza al 100%. Usa el pentagrama tenue como guía. Las zonas oscuras deben distinguirse. A: restablecer.
 1020	Prueba más contraste entre rojo y verde o entre azul y amarillo.
 1021	Restablece los filtros de pantalla y el brillo.
 1022	Usa una salida de color de 16 bits.
@@ -231,3 +231,56 @@
 1134	Activado aplica las reglas originales de Diablo II. El equipo que llevas puesto queda en tu cadáver y lo puedes recuperar.
 1135	Activado aplica las reglas originales de Diablo II. En Normal no pierdes experiencia. En Pesadilla pierdes el 5 por ciento y en Infierno el 10 por ciento de la experiencia necesaria para subir de nivel.
 1136	Confirmar a la derecha
+
+1137	DISEÑO DEL CONTROL
+
+1138	Ctrl der.
+1139	Mover arriba
+1140	Mover abajo
+1141	Mover a la izquierda
+1142	Mover a la derecha
+1143	Casilla %d del cinturón
+1144	Presiona una tecla
+1145	Tecla ya asignada
+1146	Tecla reservada
+1147	No se pudo guardar la configuración del teclado
+1148	TAMAÑO DE TEXTO PERSONAL
+1149	TAMAÑO DE MAPA PERSONAL
+1150	TAMAÑO DEL MAPA GRANDE
+1151	TAMAÑO DEL MINIMAPA PERSONAL
+1152	TAMAÑO DEL MAPA GRANDE PERSONAL
+1153	CONTROL SIN PALANCAS
+1154	LB+Abajo
+1155	LB+Izquierda
+1156	LB+Derecha
+1157	LB+Arriba
+1158	LT+Cruceta
+1159	Palanca derecha: Desplazar   Izq./Der.: Página   B: Cerrar
+1160	Izq./Der.: Desplazar   A: Elegir   B: Cerrar
+1161	BOTÓN DE CORRER
+1162	Mantén pulsado para cambiar el ritmo temporalmente o pulsa una vez para alternar entre caminar y correr.
+1163	Completo
+1164	Compacto
+1165	%.0f FPS   Lógica %.1f ms
+1166	Compacto muestra FPS y tiempo de lógica en la esquina. Completo muestra los tiempos detallados.
+1167	TIPO DE PALANCAS
+1168	Dos palancas
+1169	Una palanca
+1170	Sin palancas
+1171	LT+Up
+1172	LT+Right
+1173	Incondicional
+1174	Normal
+1175	Personaje incondicional caído
+1176	El modo incondicional está disponible en la historia en solitario.
+1177	Arriba / Abajo: %s
+1178	%s / Acto %d / Bajas %u / %u:%02u
+1179	Solo personajes incondicionales
+1180	Solo personajes normales
+1181	Incondicional (jugadores: %d)
+1182	Hostilidad JcJ
+1183	Debes estar en el pueblo y ambos deben ser de nivel 9.
+1184	Hostilidad declarada
+1185	Hostilidad terminada
+1186	Elige un jugador y confirma en el pueblo. Ambos deben ser de nivel 9 o superior.
+1187	Espera antes de usar un transportador o portal al pueblo.

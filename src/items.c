@@ -2364,6 +2364,8 @@ const char *items_label(const Item *it, char *buf, size_t cap)
         snprintf(buf, cap, "?");
     else if (strcmp(it->type->code, "gld") == 0)
         snprintf(buf, cap, tr("%d de oro"), it->amount);
+    else if (!strcmp(it->type->code, "ear") && it->name[0])
+        snprintf(buf, cap, "%s (%s)", it->type->name, it->name);
     else if (items_unidentified(it))
         snprintf(buf, cap, "%s", it->type->name);
     else if (it->quality == QUALITY_SUPERIOR)

@@ -14,6 +14,14 @@ uint8_t *fs_read(const char *path, size_t *size);
    que fs_read). NULL si no existe. */
 FILE *fs_open(const char *path);
 
+/* Seekable read-only stream bounded to one asset, including stored ZIP entries. */
+typedef struct FsStream FsStream;
+FsStream *fs_stream_open(const char *path);
+size_t fs_stream_read(FsStream *stream, void *buf, size_t count);
+int fs_stream_seek(FsStream *stream, int64_t position);
+int fs_stream_eof(const FsStream *stream);
+void fs_stream_close(FsStream *stream);
+
 /* ¿Existe ese archivo del juego? (sin leerlo: en el navegador, por la lista de archivos) */
 int fs_exists(const char *path);
 

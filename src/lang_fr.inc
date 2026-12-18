@@ -1087,7 +1087,7 @@
 { "Adjust scanline strength. 100% matches the previous CRT filter.", "Réglez l’intensité des lignes de balayage. 100% — correspond à l’ancien filtre CRT." },
 { "Adjust screen curvature on supported accelerated renderers.", "Réglez la courbure de l’écran avec un moteur de rendu accéléré compatible." },
 { "Keep the whole image inside the frame while curving the interior.", "Gardez l’image entière dans le cadre pendant la courbure." },
-{ "Adjust until the pentagram below is just visible. Press A to reset to 100%.", "Ajustez jusqu’à ce que le pentagramme soit à peine visible. A rétablit 100%." },
+{ "Start at 100%. Use the faint pentagram as a guide. Keep dark areas readable. A: reset.", "Commencez à 100%. Prenez le pentagramme discret comme repère. Gardez les zones sombres lisibles. A : réinitialiser." },
 { "Try extra contrast for red/green or blue/yellow colors.", "Essayez un contraste renforcé pour le rouge et le vert ou le bleu et le jaune." },
 { "Reset the display filters and brightness.", "Réinitialisez les filtres d’affichage et la luminosité." },
 { "Use 16-bit color output.", "Utilisez une sortie couleur 16 bits." },
@@ -1241,3 +1241,66 @@
 
 /* Face button layout */
 { "Confirm on the right", "Valider à droite" },
+
+/* Controller layout setting */
+{ "CONTROLLER STYLE", "DISPOSITION DE LA MANETTE" },
+
+/* Shared keyboard input */
+{ "Right Ctrl", "Ctrl droit" },
+
+/* Keyboard remapping */
+{ "Move Up", "Déplacement haut" },
+{ "Move Down", "Déplacement bas" },
+{ "Move Left", "Déplacement gauche" },
+{ "Move Right", "Déplacement droite" },
+{ "Belt Slot %d", "Emplacement %d de la ceinture" },
+{ "Press a key", "Appuyez sur une touche" },
+{ "Key already in use", "Touche déjà utilisée" },
+{ "Reserved key", "Touche réservée" },
+{ "Could not save keyboard settings", "Impossible de sauvegarder les réglages du clavier" },
+
+/* Personal split-screen sizes */
+{ "PERSONAL TEXT SIZE", "TAILLE DU TEXTE PERSONNEL" },
+{ "PERSONAL MAP SIZE", "TAILLE DE LA CARTE PERSONNELLE" },
+
+/* Separate automap sizes */
+{ "FULL MAP SIZE", "TAILLE DE LA GRANDE CARTE" },
+{ "PERSONAL MINIMAP SIZE", "TAILLE DE LA MINICARTE PERSONNELLE" },
+{ "PERSONAL FULL MAP SIZE", "TAILLE DE LA GRANDE CARTE PERSONNELLE" },
+
+/* Stickless controller */
+{ "STICKLESS CONTROLLER", "MANETTE SANS STICKS" },
+{ "LB+Down", "LB+Bas" },
+{ "LB+Left", "LB+Gauche" },
+{ "LB+Right", "LB+Droite" },
+{ "LB+Up", "LB+Haut" },
+{ "LT+D-pad", "LT+Croix" },
+{ "Right stick: Scroll   Left/Right: Page   B: Close", "Stick droit : Défilement   Gauche/Droite : Page   B : Fermer" },
+{ "Left/Right: Scroll   A: Select   B: Close", "Gauche/Droite : Défilement   A : Choisir   B : Fermer" },
+{ "RUN BUTTON", "TOUCHE COURSE" },
+{ "Hold to change pace temporarily, or press once to switch between walking and running.", "Maintenez pour changer d'allure. Appuyez une fois pour alterner entre marche et course." },
+{ "Full", "Complet" },
+{ "Compact", "Compact" },
+{ "%.0f FPS   Logic %.1f ms", "%.0f FPS   Logique %.1f ms" },
+{ "Compact shows FPS and logic time in the corner. Full shows detailed timings.", "Compact affiche les FPS et le temps de logique dans un coin. Complet affiche les détails." },
+{ "STICK LAYOUT", "CONFIGURATION DES STICKS" },
+{ "Dual Stick", "Deux sticks" },
+{ "Single Stick", "Un stick" },
+{ "Stickless", "Sans stick" },
+{ "LT+Up", "LT+Up" },
+{ "LT+Right", "LT+Right" },
+{ "Hardcore", "Extrême" },
+{ "Softcore", "Normal" },
+{ "Fallen Hardcore character", "Personnage extrême tombé" },
+{ "Hardcore is available in solo Story mode.", "Le mode extrême est disponible en campagne solo." },
+{ "Up / Down: %s", "Haut / Bas : %s" },
+{ "%s / Act %d / Kills %u / %u:%02u", "%s / Acte %d / Victimes %u / %u:%02u" },
+{ "Hardcore characters only", "Personnages extrêmes uniquement" },
+{ "Softcore characters only", "Personnages normaux uniquement" },
+{ "Hardcore (players: %d)", "Extrême (joueurs : %d)" },
+{ "PvP hostility", "Hostilité JcJ" },
+{ "Hostility requires town and level 9 on both sides.", "Il faut être en ville et les deux joueurs doivent être de niveau 9." },
+{ "Hostility declared", "Hostilité déclarée" },
+{ "Hostility ended", "Hostilité terminée" },
+{ "Choose a player, then confirm in town. Both players must be level 9 or higher.", "Choisissez un joueur et confirmez en ville. Les deux joueurs doivent être au moins de niveau 9." },
+{ "Wait before using a waypoint or town portal.", "Attendez avant d’utiliser un point de passage ou un portail de ville." },

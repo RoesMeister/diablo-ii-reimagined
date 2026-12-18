@@ -52,6 +52,8 @@ enum { A5F_Q1_TOLD = 32, A5F_Q2_TOLD = 64, A5F_Q3_TOLD = 128, A5F_Q5_TOLD = 256 
 #define PORTAL_CHAMBER      20 /* del Trono a la Cámara (el de Baal) */
 #define PORTAL_CHAMBER_BACK 21
 static float s_a5_hell_x[3] = { -1, -1, -1 }, s_a5_hell_y[3];
+static float s_a5_anya_x, s_a5_anya_y, s_a5_temple_x, s_a5_temple_y;
+static int s_a5_anya_placed, s_a5_temple_placed;
 
 /* Lo de esta partida */
 enum { A5_PRISONERS = 5, A5_PRISON_MARKER = 58, A5_ESCAPE_TIMEOUT = 12 * TICK_RATE };
@@ -326,14 +328,22 @@ static void a5_prison_escapes_tick(void)
 static void a5_anya_portal(void)
 {
     int town = world_level_zone(109), temple = world_level_zone(121);
-    float ax, ay, tx, ty;
-    if (town < 0 || temple < 0 || units_find("drehya", &ax, &ay) != 0)
+    if (town < 0 || temple < 0)
         return;
-    ax += 4.0f;
-    ay += 2.0f;
-    if (world_zone_loaded(town))
-        find_free_spot(&ax, &ay);
-    a5_level_spot(121, &tx, &ty);
+    /* A spawned portal can occupy the first free spot on the next zone load. */
+    if (!s_a5_anya_placed) {
+        if (!world_zone_loaded(town) || units_find("drehya", &s_a5_anya_x, &s_a5_anya_y) != 0)
+            return;
+        s_a5_anya_x += 4.0f;
+        s_a5_anya_y += 2.0f;
+        find_free_spot(&s_a5_anya_x, &s_a5_anya_y);
+        s_a5_anya_placed = 1;
+    }
+    if (!s_a5_temple_placed) {
+        a5_level_spot(121, &s_a5_temple_x, &s_a5_temple_y);
+        s_a5_temple_placed = world_zone_loaded(temple);
+    }
+    float ax = s_a5_anya_x, ay = s_a5_anya_y, tx = s_a5_temple_x, ty = s_a5_temple_y;
     world_portal(PORTAL_ANYA, town, ax, ay, temple, tx + 2.0f, ty + 2.0f);
     world_portal(PORTAL_ANYA_BACK, temple, tx, ty, town, ax + 2.0f, ay + 2.0f);
     a2_portal_object(town, "PortalPermanent", ax, ay);
@@ -973,6 +983,7 @@ static void a5_quest_tick(void)
 
 static void a5_quest_reset(void)
 {
+    s_a5_anya_placed = s_a5_temple_placed = 0;
     for (int k = 0; k < 3; k++) {
         s_a5_hell_x[k] = -1;
         s_a5_ancient[k] = -1;

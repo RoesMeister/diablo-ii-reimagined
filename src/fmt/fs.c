@@ -18,6 +18,15 @@
 
 static char s_root[512] = ".";
 
+struct FsStream {
+    FILE *file;
+    int64_t offset, length, position;
+};
+
+#ifndef __EMSCRIPTEN__
+#include "fs_zip.inc"
+#endif
+
 /* D2_FS_LOG=archivo: anota cada archivo del juego que se lee (para la lista de precarga del navegador) */
 static void fs_log(const char *path)
 {
@@ -184,6 +193,9 @@ static int web_local(const char *key) /* ¿lo escribió el juego? (en el sistema
 void fs_set_root(const char *root)
 {
     snprintf(s_root, sizeof s_root, "%s", root);
+#ifndef __EMSCRIPTEN__
+    zip_load();
+#endif
 }
 
 int fs_find(const char *dir, const char *suffix, char *out, size_t cap)
@@ -207,12 +219,10 @@ int fs_find(const char *dir, const char *suffix, char *out, size_t cap)
     char full[1024];
     snprintf(full, sizeof full, "%s/%s", s_root, dir);
     DIR *d = opendir(full);
-    if (!d)
-        return -1;
     size_t sl = strlen(suffix);
     struct dirent *e;
     int found = -1;
-    while ((e = readdir(d)) != NULL) {
+    while (d && (e = readdir(d)) != NULL) {
         size_t nl = strlen(e->d_name);
         if (nl >= sl && strcmp(e->d_name + nl - sl, suffix) == 0) {
             snprintf(out, cap, "%s/%s", dir, e->d_name);
@@ -220,7 +230,36 @@ int fs_find(const char *dir, const char *suffix, char *out, size_t cap)
             break;
         }
     }
-    closedir(d);
+    if (d)
+        closedir(d);
+#ifndef __EMSCRIPTEN__
+    if (found != 0 && s_zip_count) {
+        char key[1024], ending[1024];
+        fs_key(dir, key, sizeof key);
+        fs_key(suffix, ending, sizeof ending);
+        size_t n = strlen(key);
+        if (n + 1 >= sizeof key)
+            return -1;
+        key[n++] = '/';
+        key[n] = 0;
+        size_t lo = 0, hi = s_zip_count;
+        while (lo < hi) {
+            size_t mid = lo + (hi - lo) / 2;
+            if (strcmp(s_zip_entries[mid].name, key) < 0)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        for (; lo < s_zip_count && !strncmp(s_zip_entries[lo].name, key, n); lo++) {
+            const char *name = s_zip_entries[lo].name + n;
+            size_t len = strlen(name);
+            if (len >= sl && !strchr(name, '/') && !strcmp(name + len - sl, ending)) {
+                snprintf(out, cap, "%s/%s", dir, name);
+                return 0;
+            }
+        }
+    }
+#endif
     return found;
 }
 
@@ -264,6 +303,20 @@ void fs_prefetch_dir(const char *dir)
 #endif
 }
 
+#ifndef __EMSCRIPTEN__
+static FILE *fs_open_loose(const char *path, char key[1024])
+{
+    char full[1600];
+    if (strlen(path) >= 1024) {
+        key[0] = 0;
+        return NULL;
+    }
+    fs_key(path, key, 1024);
+    snprintf(full, sizeof full, "%s/%s", s_root, key);
+    return fopen(full, "rb");
+}
+#endif
+
 int fs_exists(const char *path)
 {
 #ifdef __EMSCRIPTEN__
@@ -271,10 +324,13 @@ int fs_exists(const char *path)
     web_key(path, key, sizeof key);
     return web_local(key) || web_listed(key);
 #else
-    FILE *f = fs_open(path);
-    if (f)
+    char key[1024];
+    FILE *f = fs_open_loose(path, key);
+    if (f) {
         fclose(f);
-    return f != NULL;
+        return 1;
+    }
+    return zip_entry(key) != NULL;
 #endif
 }
 
@@ -305,13 +361,103 @@ FILE *fs_open(const char *path)
     FILE *f = put == len ? fopen(tmp, "rb") : NULL;
     unlink(tmp);
     return f;
+#else
+    char key[1024];
+    FILE *f = fs_open_loose(path, key);
+    if (f)
+        return f;
+    /* The MPEG decoder requires a standalone FILE. Other reads stay in the archive. */
+    const ZipEntry *entry = zip_entry(key);
+    int64_t offset;
+    if (!entry || !(f = zip_open(entry, &offset)))
+        return NULL;
+    FILE *movie = tmpfile();
+    unsigned char chunk[65536];
+    size_t left = entry->size;
+    while (movie && left) {
+        size_t count = left < sizeof chunk ? left : sizeof chunk;
+        if (fread(chunk, 1, count, f) != count || fwrite(chunk, 1, count, movie) != count)
+            break;
+        left -= count;
+    }
+    fclose(f);
+    if (movie && (left || fseek(movie, 0, SEEK_SET) != 0)) {
+        fclose(movie);
+        return NULL;
+    }
+    return movie;
 #endif
-    char full[1024];
-    int n = snprintf(full, sizeof full, "%s/", s_root);
-    for (const char *p = path; *p && n + 1 < (int)sizeof full; p++)
-        full[n++] = *p == '\\' ? '/' : (char)tolower((unsigned char)*p);
-    full[n] = '\0';
-    return fopen(full, "rb");
+}
+
+FsStream *fs_stream_open(const char *path)
+{
+    FILE *f;
+    int64_t offset = 0, length;
+#ifdef __EMSCRIPTEN__
+    f = fs_open(path);
+#else
+    char key[1024];
+    fs_log(path);
+    f = fs_open_loose(path, key);
+    if (!f) {
+        const ZipEntry *entry = zip_entry(key);
+        if (!entry || !(f = zip_open(entry, &offset)))
+            return NULL;
+        length = entry->size;
+    }
+#endif
+    if (!f)
+        return NULL;
+    if (!offset) {
+#ifdef __EMSCRIPTEN__
+        length = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+        if (fseek(f, 0, SEEK_SET) != 0)
+#else
+        length = zip_seek(f, 0, SEEK_END) == 0 ? zip_tell(f) : -1;
+        if (zip_seek(f, 0, SEEK_SET) != 0)
+#endif
+            length = -1;
+    }
+    FsStream *stream = length >= 0 ? malloc(sizeof *stream) : NULL;
+    if (!stream) {
+        fclose(f);
+        return NULL;
+    }
+    *stream = (FsStream){ .file = f, .offset = offset, .length = length };
+    return stream;
+}
+
+size_t fs_stream_read(FsStream *stream, void *buf, size_t count)
+{
+    uint64_t remaining = stream->length - stream->position;
+    size_t n = fread(buf, 1, remaining < count ? (size_t)remaining : count, stream->file);
+    stream->position += n;
+    return n;
+}
+
+int fs_stream_seek(FsStream *stream, int64_t position)
+{
+    if (position < 0 || position > stream->length)
+        return -1;
+#ifdef __EMSCRIPTEN__
+    if (fseek(stream->file, position, SEEK_SET) != 0)
+#else
+    if (zip_seek(stream->file, stream->offset + position, SEEK_SET) != 0)
+#endif
+        return -1;
+    stream->position = position;
+    return 0;
+}
+
+void fs_stream_close(FsStream *stream)
+{
+    fclose(stream->file);
+    free(stream);
+}
+
+int fs_stream_eof(const FsStream *stream)
+{
+    return stream->position == stream->length || feof(stream->file);
 }
 
 uint8_t *fs_read(const char *path, size_t *size)
@@ -322,23 +468,24 @@ uint8_t *fs_read(const char *path, size_t *size)
     if (!web_local(key)) {
         if (!web_listed(key))
             return NULL;
-        fs_log(path); /* (lo de la carpeta del juego; lo local lo anota fs_open) */
+        fs_log(path);
         return web_read(key, size);
     }
 #endif
-    FILE *f = fs_open(path);
-    if (!f)
+    FsStream *stream = fs_stream_open(path);
+    if (!stream)
         return NULL;
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    uint8_t *buf = len >= 0 ? malloc((size_t)len + 1) : NULL;
-    if (buf && fread(buf, 1, (size_t)len, f) != (size_t)len) {
+    uint64_t length = stream->length;
+    uint8_t *buf = length < SIZE_MAX ? malloc((size_t)length + 1) : NULL;
+    if (buf && fs_stream_read(stream, buf, (size_t)length) != length) {
         free(buf);
         buf = NULL;
     }
-    fclose(f);
-    if (buf && size)
-        *size = (size_t)len;
+    fs_stream_close(stream);
+    if (buf) {
+        buf[length] = 0;
+        if (size)
+            *size = (size_t)length;
+    }
     return buf;
 }

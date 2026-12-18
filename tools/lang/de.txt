@@ -998,7 +998,7 @@
 1016	Stärke der Scanlines einstellen. 100% — entspricht dem bisherigen CRT-Filter.
 1017	Bildschirmkrümmung bei unterstützten hardwarebeschleunigten Renderern einstellen.
 1018	Das ganze Bild bleibt beim Krümmen innerhalb des Rahmens.
-1019	So einstellen, dass das Pentagramm unten gerade sichtbar ist. A setzt auf 100% — zurück.
+1019	Bei 100% beginnen. Das schwache Pentagramm dient als Orientierung. Dunkle Bereiche sollen erkennbar bleiben. A: zurücksetzen.
 1020	Zusätzlichen Kontrast für Rot/Grün oder Blau/Gelb ausprobieren.
 1021	Bildfilter und Helligkeit zurücksetzen.
 1022	16-Bit-Farbausgabe verwenden.
@@ -1127,3 +1127,56 @@
 1134	Ein verwendet die Originalregeln von Diablo II. Angelegte Ausrüstung bleibt an der Leiche und kann zurückgeholt werden.
 1135	Ein verwendet die Originalregeln von Diablo II. Auf Normal verlierst du keine EP. Alptraum kostet 5 Prozent und Hölle 10 Prozent der EP bis zur nächsten Stufe.
 1136	Rechts bestätigen
+
+1137	CONTROLLER-LAYOUT
+
+1138	Strg rechts
+1139	Nach oben
+1140	Nach unten
+1141	Nach links
+1142	Nach rechts
+1143	Gürtelplatz %d
+1144	Taste drücken
+1145	Taste bereits belegt
+1146	Reservierte Taste
+1147	Tastaturbelegung konnte nicht gespeichert werden
+1148	EIGENE TEXTGRÖSSE
+1149	EIGENE KARTENGRÖSSE
+1150	GRÖSSE DER GROSSEN KARTE
+1151	EIGENE MINIKARTENGRÖSSE
+1152	EIGENE GRÖSSE DER GROSSEN KARTE
+1153	CONTROLLER OHNE STICKS
+1154	LB+Runter
+1155	LB+Links
+1156	LB+Rechts
+1157	LB+Hoch
+1158	LT+Steuerkreuz
+1159	Rechter Stick: Scrollen   Links/Rechts: Seite   B: Schließen
+1160	Links/Rechts: Scrollen   A: Wählen   B: Schließen
+1161	LAUFTASTE
+1162	Halten ändert das Tempo vorübergehend. Einmal drücken wechselt zwischen Gehen und Rennen.
+1163	Voll
+1164	Kompakt
+1165	%.0f FPS   Logik %.1f ms
+1166	Kompakt zeigt FPS und Logikzeit in der Ecke. Voll zeigt alle Zeiten.
+1167	STICK-ANORDNUNG
+1168	Zwei Sticks
+1169	Ein Stick
+1170	Ohne Sticks
+1171	LT+Up
+1172	LT+Right
+1173	Hardcore
+1174	Normal
+1175	Gefallener Hardcore-Charakter
+1176	Hardcore ist in der Einzelspieler-Kampagne verfügbar.
+1177	Hoch / Runter: %s
+1178	%s / Akt %d / Kills %u / %u:%02u
+1179	Nur Hardcore-Charaktere
+1180	Nur normale Charaktere
+1181	Hardcore (Spieler: %d)
+1182	PvP-Feindschaft
+1183	Feindschaft erfordert die Stadt und Stufe 9 auf beiden Seiten.
+1184	Feindschaft erklärt
+1185	Feindschaft beendet
+1186	Wähle einen Spieler und bestätige in der Stadt. Beide Spieler müssen mindestens Stufe 9 sein.
+1187	Warte, bevor du einen Wegpunkt oder ein Stadtportal benutzt.

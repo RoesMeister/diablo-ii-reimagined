@@ -1087,7 +1087,7 @@
 { "Adjust scanline strength. 100% matches the previous CRT filter.", "走査線の強さを調整する。100% は以前の CRT フィルターと同じ。" },
 { "Adjust screen curvature on supported accelerated renderers.", "対応するハードウェア描画で画面の湾曲を調整する。" },
 { "Keep the whole image inside the frame while curving the interior.", "内側を湾曲させながら画像全体を枠内に収める。" },
-{ "Adjust until the pentagram below is just visible. Press A to reset to 100%.", "下の五芒星がかすかに見えるまで調整する。A で 100% に戻す。" },
+{ "Start at 100%. Use the faint pentagram as a guide. Keep dark areas readable. A: reset.", "100%から始めます。薄い五芒星を目安にし、暗い場所が見える明るさに調整します。A：初期化。" },
 { "Try extra contrast for red/green or blue/yellow colors.", "赤と緑、または青と黄のコントラストを強める。" },
 { "Reset the display filters and brightness.", "画面フィルターと明るさを初期化する。" },
 { "Use 16-bit color output.", "16 ビットカラー出力を使う。" },
@@ -1241,3 +1241,66 @@
 
 /* Face button layout */
 { "Confirm on the right", "右のボタンで決定" },
+
+/* Controller layout setting */
+{ "CONTROLLER STYLE", "コントローラー配列" },
+
+/* Shared keyboard input */
+{ "Right Ctrl", "右Ctrl" },
+
+/* Keyboard remapping */
+{ "Move Up", "上に移動" },
+{ "Move Down", "下に移動" },
+{ "Move Left", "左に移動" },
+{ "Move Right", "右に移動" },
+{ "Belt Slot %d", "ベルトスロット%d" },
+{ "Press a key", "キーを押す" },
+{ "Key already in use", "既に使用されているキーです" },
+{ "Reserved key", "予約済みのキーです" },
+{ "Could not save keyboard settings", "キーボード設定を保存できませんでした" },
+
+/* Personal split-screen sizes */
+{ "PERSONAL TEXT SIZE", "個別の文字サイズ" },
+{ "PERSONAL MAP SIZE", "個別のマップサイズ" },
+
+/* Separate automap sizes */
+{ "FULL MAP SIZE", "全体マップのサイズ" },
+{ "PERSONAL MINIMAP SIZE", "個別のミニマップサイズ" },
+{ "PERSONAL FULL MAP SIZE", "個別の全体マップサイズ" },
+
+/* Stickless controller */
+{ "STICKLESS CONTROLLER", "スティックなしコントローラー" },
+{ "LB+Down", "LB+下" },
+{ "LB+Left", "LB+左" },
+{ "LB+Right", "LB+右" },
+{ "LB+Up", "LB+上" },
+{ "LT+D-pad", "LT+方向キー" },
+{ "Right stick: Scroll   Left/Right: Page   B: Close", "右スティック：スクロール   左右：ページ   B：閉じる" },
+{ "Left/Right: Scroll   A: Select   B: Close", "左右：スクロール   A：選択   B：閉じる" },
+{ "RUN BUTTON", "走るボタン" },
+{ "Hold to change pace temporarily, or press once to switch between walking and running.", "長押しで一時的に速度を変更。1回押すと歩きと走りが切り替わります。" },
+{ "Full", "詳細" },
+{ "Compact", "簡易" },
+{ "%.0f FPS   Logic %.1f ms", "%.0f FPS   ロジック %.1f ms" },
+{ "Compact shows FPS and logic time in the corner. Full shows detailed timings.", "簡易では画面の隅にFPSと処理時間を表示します。詳細では各処理の時間を表示します。" },
+{ "STICK LAYOUT", "スティック構成" },
+{ "Dual Stick", "2本" },
+{ "Single Stick", "1本" },
+{ "Stickless", "なし" },
+{ "LT+Up", "LT+Up" },
+{ "LT+Right", "LT+Right" },
+{ "Hardcore", "ハードコア" },
+{ "Softcore", "ソフトコア" },
+{ "Fallen Hardcore character", "死亡したハードコアキャラクター" },
+{ "Hardcore is available in solo Story mode.", "ハードコアはソロのストーリーモードで利用できます。" },
+{ "Up / Down: %s", "上 / 下: %s" },
+{ "%s / Act %d / Kills %u / %u:%02u", "%s / 第%d章 / 撃破数 %u / %u:%02u" },
+{ "Hardcore characters only", "ハードコアキャラクター限定" },
+{ "Softcore characters only", "ソフトコアキャラクター限定" },
+{ "Hardcore (players: %d)", "ハードコア（プレイヤー：%d）" },
+{ "PvP hostility", "PvPの敵対" },
+{ "Hostility requires town and level 9 on both sides.", "宣言は町で行い、両者がレベル9以上である必要があります。" },
+{ "Hostility declared", "敵対を宣言しました" },
+{ "Hostility ended", "敵対を解除しました" },
+{ "Choose a player, then confirm in town. Both players must be level 9 or higher.", "相手を選び町で確定してください。両者ともレベル9以上が必要です。" },
+{ "Wait before using a waypoint or town portal.", "ウェイポイントや町のポータルを使う前に待ってください。" },

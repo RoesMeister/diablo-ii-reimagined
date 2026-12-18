@@ -1,14 +1,89 @@
-# Diablo II Reimagined changes after V0.302
+# Sanctuary Unbound release history
 
-V0.400 is the current Discord release. Record subsequent changes under Unreleased until they are packaged.
+## v0.600 | Sanctuary Unbound
 
-## Unreleased (planned v0.500)
+Sanctuary Unbound is the new name for Diablo II Reimagined, an unofficial Diablo II port for PC and handhelds. Bring your own Diablo II: Resurrected data. This beta is independent of Blizzard Entertainment. The PortMaster installation folder is now `ports/sanctuary_unbound/`.
 
-- Controls shows the selected Nintendo or Xbox button layout. Button Mapping contains the two layout presets, individual remapping and the per-character Hold / Toggle setting for secondary skills.
+**Upgrading on handheld?** Close the game and back up the entire `ports/diablo-ii/save/` folder. Install the new port, copy the backup into `ports/sanctuary_unbound/save/`, and copy over `data.zip` and/or `data/`. Confirm that your characters and stash load before removing the old installation. If the new folder already has saves, back up both folders before copying. Desktop users can keep their existing installation directory, game data and saves.
+
+- Hardcore in solo, local co-op and LAN, with a record of fallen characters.
+- Experimental PvP and ear trophies.
+- Optional uncompressed `data.zip` for easier copying. Loose files still work and take precedence.
+- Run button Hold or Toggle, compact performance display and improved potion-slot selection.
+- Windows x64, PortMaster ARM64, and experimental Linux Desktop x86-64 builds.
+
+Start LAN with all devices in the lobby and on the same release. Joining or reconnecting from a separate device after the game starts is planned for a follow-up.
+
+### Desktop upgrades
+
+Keep your existing installation folder. Windows and Linux continue to use `save/` in that folder. The first regular Windows launch with existing saves copies the files into `save-backup-v0.600/` once. Make an independent backup before updating. Keep the existing desktop filenames for compatibility with shortcuts and the previous updater. Download the full archive for new artwork and illustrated instructions.
+
+### Also in this build
+
+- Start + Select fallback and earlier startup logging on handhelds.
+- Updated potion refill allocation, shop price display and game-session reset for the Cow Level portal.
+- New DII artwork, Steam library images and Windows icon.
+- For a three-device LAN test, host a lobby, connect both handhelds and then start the game. Use v0.600 on all devices.
+
+## Earlier development notes
+
+
+- Reset town areas when starting a new game so portals from the previous session do not remain visible.
+
+- Give compared item descriptions flexible vertical space and keep sale prices near the top.
+
+- Reserve backpack potions across belt refill timers so a single potion starts only one timer.
+
+- Add Hardcore character creation to solo, local co-op and LAN Story games. Hardcore deaths are permanent. Fallen characters remain in the picker with their class, level, act, kills and play time. Local Hardcore has separate shared stash storage.
+- Add experimental PvP hostility to the multiplayer pause menu. Declare hostility in town at level 9 or higher. Eligible player kills drop an ear with the defeated character's name, class and level.
+- Update the LAN protocol for synchronized hostility commands. All devices in a LAN game need the same build.
+
+- Match the classic base player walk and run speeds at 100%.
+- Windows checks GitHub Releases in the background and asks before downloading or installing an update. Test releases are opt-in. The update prompt asks LAN players to use the exact same version on PC and handheld.
+- **v0.6 game data option.** Load the Resurrected export from one uncompressed `data.zip` on Windows and ARM64. Loose files still work and take precedence over matching ZIP entries. On one handheld with the same SD card and assets, measured loading went from **6.66 s to 5.31 s** (1.35 s faster, about 20%). Both setups ran at about 60 FPS once in play.
+- Add a per-character Run Button setting in Gameplay. Hold keeps the existing behavior. Toggle switches between walking and running with a single press, using Always Run as the starting pace.
+- Add a compact performance display with only FPS and logic time in the upper-right corner. Keep the existing detailed display available.
+- Apply linear filtering when shrinking the game view, including on 640×480 displays with scanlines disabled, to preserve thin text strokes.
+- Make potion shortcuts use the fullest eligible belt stack, with ties resolved from left to right. A directional belt shortcut chooses the potion family in that slot.
+- Keep Anya's temple portals at fixed positions for the session so revisiting the area cannot stack additional red portals.
+- Limit the Harrogath hall cutaway to the interior floor tiles so it no longer exposes unpainted areas under the surrounding roof.
+- Restore the original loading door size, centered on the screen.
+
+- Reuse the split-screen HUDs along the bottom of the shared view. At three players, the host has the solo HUD on the left and the two guests share the two-player HUD on the right. At four players, both groups use the two-player HUD.
+- Show character names above local and LAN players and beside their full-map markers. Fall back to the Necromancer portrait for the Warlock when his own portrait is unavailable.
+- Increase default text and automap scale in split views. Save personal map and tooltip sizes per character, with separate host settings for shared views.
+- Use consistent text sizes and fixed value columns in split-screen pause menus. Show larger controls and option help below the settings, and increase the size of loot labels and names in split views.
+- Show two complete solo HUDs side by side when two players share a single camera.
+- Draw split-screen player names, party labels, belt counts and item details on whole output pixels where the display and graphics settings support it.
+- Allow any local co-op seat to claim a controller or either free keyboard layout. Keep the mouse with the arrow-key layout in multiplayer.
+- Let a disconnected lobby seat reclaim its character. Suppress duplicate join presses when Windows exposes one controller through two input paths.
+- Use the Video menu’s text size across pause settings, enlarge the left-side descriptions, and make the brightness pentagram a near-black reference at normal brightness.
+- Scroll books and quest text with the right stick. Players using a stickless controller or keyboard can scroll NPC text with left and right while up and down select dialogue options.
+- Allow the first player to leave and rejoin local co-op while another local player continues. Improve the split-screen party list and use character head sprites when portrait files are missing.
+- Add Stickless Controller to Button Mapping. Walk with the D-pad, hold LT for belt slots, or hold LB for mana, life, skill-set switching and weapon swapping.
+- Add PlayStation face-button symbols to the controller diagram, HUD and button prompts.
+- Pass LAN host controls to the earliest-joined remaining player on the host device when the current host character leaves. End the session when the last player on that device leaves.
+- Give the full automap and minimap independent sizes. Keep the mouse with the arrow-key player in larger local co-op groups, and slow down the idle previews in the character selection menu.
+- In local campaign sessions, guests can save and leave independently. A free controller can choose an eligible existing character and join the same session.
+- Let a local controller join or rejoin a running LAN campaign while the host is the only connected device.
+
+- Restore the controller diagram and button callouts in Controls. Use RB to open Button Mapping and LB to return. Controller Style switches between Nintendo and Xbox, and the diagram updates to match. Per-character remaps now apply in single-player as well as local co-op.
+
+- Show Gamepad, Button Mapping and Keyboard tabs before and during a game. Both directions on the left stick can switch tabs.
+
+- Restore the Windows mouse pointer and click-to-walk with a controller connected. Left-click also selects buttons on the main menu and entries in the solo character list.
+
+- Use Diablo II Reimagined as the window title, including in the Windows Alt+Tab switcher.
+
+- Restore two local players on one keyboard. Player 1 uses WASD and joins with Enter. Player 2 uses the arrow keys and joins with Right Ctrl or Numpad Enter.
+
+- Remap keyboard controls separately for each local player in the Keyboard tab. Settings are saved in `save/keyboard-map.txt`. Duplicate keys are flagged, each layout can be reset independently, and gameplay hints use the active keys.
+
+- Use both assigned keyboard layouts in solo play. With two players on one keyboard, the WASD seat stays on the left and the arrow-key seat on the right. The right seat can cast its first two skills with the mouse buttons and select its skill bank with the wheel. Both layouts can assign keyboard shortcuts for potion types, skill banks, weapon swaps and pause.
 
 - Use round crops of original zone presets beneath each class in the multiplayer lobby, including the Summoner platform with original rune and tome sprites for the Sorceress.
 
-- Use a consistent font for labels and values within the Map and Interface and Gameplay settings pages.
+- Use consistent gold menu text and keep labels and values at the same size within each pause menu page.
 
 - Stamina shrines show their overhead symbol and shrine timer. Stamina potions keep their own effect timer.
 

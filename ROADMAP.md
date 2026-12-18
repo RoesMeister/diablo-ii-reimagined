@@ -1,20 +1,19 @@
 # Roadmap
 
-The current focus is testing v0.500 on Windows and PortMaster ARM64.
+Sanctuary Unbound is an unofficial Diablo II port. The v0.600 beta targets Windows, ARM64 PortMaster handhelds and experimental Linux Desktop.
 
-v0.500 is a pre-1.0 beta. Fixing and retesting the issues in the current build comes before public distribution.
-
-## Priorities after v0.500
+## Testing priorities for v0.600
 
 - **Four-player local co-op.** Test controller assignment and reconnects, split-screen transitions, menus, and performance on widescreen devices.
 - **LAN cross-play.** Test Windows and handhelds together, especially joining and leaving a session and keeping each player’s character progress.
+- **Hardcore characters.** Solo, local co-op and LAN have distinct character pools and permanent death. Local Hardcore has a separate shared stash. Verify the fallen-character picker and mixed-mode rejection on real devices.
+- **PvP and ear trophies.** The pause menu supports town-only hostility declarations. Melee and many missile and area attacks can hit hostile players, and PvP deaths drop a persistent ear trophy. Verify each skill and gear effect against the original and playtest local and LAN duels, including Hardcore deaths.
 - **Original 2D Warlock artwork.** Start with a single pose or short walk cycle and test its readability on a handheld. See the [volunteer artist call](docs/warlock-art.md).
 
+- **Rogue Encampment exits.** Support original camp layouts with exits in different directions. Update Blood Moor placement, transitions, zone boundaries and pathfinding for each layout. Verify that both areas remain connected across many seeds and new games.
+- **New-game world seeds.** Investigate seed selection when starting another game from the menu, including appropriate map persistence for single-player characters and synchronized LAN games.
+
 ## Ideas to explore
-
-- **Optional game data archive.** Explore packing the files exported from your own Diablo II: Resurrected installation into one archive on PC, then reading it directly from the handheld’s SD card. Keep support for loose `data/` files and give them priority when both sources contain the same file. Saves stay separate. Test load times and memory use on handhelds before deciding whether to ship it.
-
-- **Internet multiplayer.** Investigate whether the existing LAN co-op can support invite-only sessions over the internet, including Windows and PortMaster cross-play. Start with a private-network prototype on supported devices, then evaluate direct connections and a relay for networks where direct connections fail. Test latency, disconnects and safe save handling before deciding whether to ship it.
 
 - **Optional update checks.** Check GitHub Releases and offer the correct download for the platform. Ask before installing an update and preserve saves and imported game data.
 - **More platforms.** Investigate desktop Linux, macOS and Android handheld builds. Each needs its own packaging, controller and performance testing.

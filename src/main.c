@@ -309,6 +309,207 @@ static void monkey_input(InputState *in, int players, int tick)
 
 static uint32_t s_net_sent = UINT32_MAX; /* el último tick para el que ya se mandaron los controles */
 static uint32_t s_net_tick;              /* el próximo tick de la partida en red */
+/* Headless synchronization probe. Replay uses portable character snapshots
+   and never binds them to a save slot. */
+enum { NET_PROBE_FORMAT = 0x44325352u, NET_PROBE_SAVE_LIMIT = 1024 * 1024 };
+typedef struct {
+    uint32_t marker, input_size, seed;
+    long long epoch;
+    GameplaySettings gameplay;
+    int diff, mode, terror, players;
+    int owner[MAX_PLAYERS], cls[MAX_PLAYERS];
+    uint32_t save_len[MAX_PLAYERS];
+} NetProbeHeader;
+
+typedef struct {
+    PlayerInput input[MAX_PLAYERS];
+    uint64_t hash;
+    int join_player, join_seat, join_class, join_owner;
+    uint32_t join_len;
+} NetProbeTick;
+
+static FILE *s_net_probe;
+
+static int net_probe_open(const char *path)
+{
+    const NetStart *ns = net_started();
+    if (!ns || net_role() != NET_HOST)
+        return 0;
+    for (int i = 0; i < ns->num_players; i++)
+        if (ns->save_len[i] > NET_PROBE_SAVE_LIMIT)
+            return 0;
+    NetProbeHeader header = {
+        .marker = NET_PROBE_FORMAT, .input_size = sizeof(PlayerInput),
+        .seed = ns->seed, .epoch = ns->epoch, .gameplay = ns->gameplay,
+        .diff = ns->diff, .mode = ns->mode, .terror = ns->terror, .players = ns->num_players
+    };
+    memcpy(header.owner, ns->owner, sizeof header.owner);
+    memcpy(header.cls, ns->cls, sizeof header.cls);
+    for (int i = 0; i < ns->num_players; i++)
+        header.save_len[i] = (uint32_t)ns->save_len[i];
+    s_net_probe = fopen(path, "w+b");
+    if (!s_net_probe)
+        return 0;
+    int written = fwrite(&header, sizeof header, 1, s_net_probe) == 1;
+    for (int i = 0; written && i < ns->num_players; i++)
+        if (ns->save_len[i])
+            written = fwrite(ns->save[i], 1, ns->save_len[i], s_net_probe) == ns->save_len[i];
+    if (!written) {
+        fclose(s_net_probe);
+        s_net_probe = NULL;
+        return 0;
+    }
+    net_probe_source(s_net_probe);
+    return 1;
+}
+
+static char *net_probe_read_save(FILE *file, uint32_t len)
+{
+    if (len > NET_PROBE_SAVE_LIMIT)
+        return NULL;
+    char *save = malloc((size_t)len + 1);
+    if (!save)
+        return NULL;
+    if (fread(save, 1, len, file) != len) {
+        free(save);
+        return NULL;
+    }
+    save[len] = '\0';
+    return save;
+}
+
+static int net_probe_replay_begin(FILE *file, const char *test)
+{
+    NetProbeHeader header;
+    if (fread(&header, sizeof header, 1, file) != 1 ||
+        header.marker != NET_PROBE_FORMAT || header.input_size != sizeof(PlayerInput) ||
+        header.players < 1 || header.players > MAX_PLAYERS) {
+        fprintf(stderr, "Invalid LAN synchronization probe\n");
+        return 2;
+    }
+    NetStart ns = {
+        .seed = header.seed, .epoch = header.epoch, .gameplay = header.gameplay,
+        .diff = header.diff, .mode = header.mode, .terror = header.terror,
+        .num_players = header.players
+    };
+    memcpy(ns.owner, header.owner, sizeof ns.owner);
+    memcpy(ns.cls, header.cls, sizeof ns.cls);
+    for (int i = 0; i < ns.num_players; i++) {
+        ns.save_len[i] = header.save_len[i];
+        if (ns.save_len[i] && !(ns.save[i] = net_probe_read_save(file, header.save_len[i]))) {
+            for (int j = 0; j < i; j++)
+                free(ns.save[j]);
+            return 2;
+        }
+    }
+    int local[MAX_LOCAL] = {0}, slots[MAX_PLAYERS], classes[MAX_PLAYERS];
+    game_set_difficulty(ns.diff);
+    game_set_terror_zones(ns.terror);
+    game_set_mode(ns.mode);
+    game_net_begin(&ns, local, slots, classes);
+    for (int i = 0; i < ns.num_players; i++)
+        free(ns.save[i]);
+    game_start_slots(ns.num_players, slots, classes);
+    game_net_started();
+    return game_autotest_start(test, ns.num_players) == 0 ? 0 : 2;
+}
+
+static int net_probe_replay_ticks(FILE *file, unsigned *count)
+{
+    InputState neutral = {0};
+    NetProbeTick tick;
+    size_t bytes;
+    while ((bytes = fread(&tick, 1, sizeof tick, file)) == sizeof tick) {
+        game_autotest_input(&neutral, 0.0);
+        if (tick.join_len) {
+            NetHostJoin join = {
+                .player = tick.join_player, .local_seat = tick.join_seat, .cls = tick.join_class,
+                .owner = tick.join_owner,
+                .save_len = tick.join_len, .save = net_probe_read_save(file, tick.join_len)
+            };
+            int applied = join.save && game_apply_host_join(&join, *count);
+            free(join.save);
+            if (!applied)
+                return 2;
+        }
+        game_set_frame(tick.input);
+        game_tick(&neutral);
+        game_set_frame(NULL);
+        if (game_state_hash() != tick.hash) {
+            fprintf(stderr, "LAN synchronization probe diverged at tick %u\n", *count);
+            return 2;
+        }
+        (*count)++;
+    }
+    if (bytes || ferror(file)) {
+        fprintf(stderr, "Incomplete LAN synchronization probe\n");
+        return 2;
+    }
+    return 0;
+}
+
+static int net_probe_replay(FILE *file, const char *test)
+{
+    unsigned count = 0;
+    int result = net_probe_replay_begin(file, test);
+    if (!result)
+        result = net_probe_replay_ticks(file, &count);
+    if (!result && count)
+        printf("LAN synchronization probe matched %u ticks\n", count);
+    game_net_end();
+    return result || !count ? 2 : 0;
+}
+
+static int net_probe_fetch_range(FILE *file)
+{
+    net_probe_request(file);
+    Uint32 start = SDL_GetTicks();
+    while (!net_probe_complete() && !net_error() && SDL_GetTicks() - start < 10000) {
+        net_poll();
+        SDL_Delay(1);
+    }
+    return net_probe_complete() && !net_error();
+}
+
+static int net_probe_fetch(const char *host, const char *test)
+{
+    FILE *file = tmpfile();
+    if (!file)
+        return 2;
+    int port = getenv("D2_NET_PORT") ? atoi(getenv("D2_NET_PORT")) : NET_PORT;
+    NetLocal empty = {0};
+    int result = 2;
+    if (net_join(host, port, &empty) == 0) {
+        int complete = net_probe_fetch_range(file);
+        if (complete && getenv("D2_NET_PROBE_FETCH_TAIL")) {
+            long initial_end = ftell(file);
+            unsigned count = 0;
+            if (initial_end >= 0 && fseek(file, 0, SEEK_SET) == 0 &&
+                !net_probe_replay_begin(file, test) && !net_probe_replay_ticks(file, &count) &&
+                count && fseek(file, initial_end, SEEK_SET) == 0) {
+                unsigned initial_count = count;
+                SDL_Delay(250);
+                if (net_probe_fetch_range(file) && fseek(file, initial_end, SEEK_SET) == 0 &&
+                    !net_probe_replay_ticks(file, &count) && count > initial_count) {
+                    printf("LAN synchronization probe matched %u ticks, including %u replayed live\n",
+                           count, count - initial_count);
+                    result = 0;
+                }
+            }
+            game_net_end();
+            net_close();
+            fclose(file);
+            return result;
+        }
+        net_close();
+        if (complete && fseek(file, 0, SEEK_SET) == 0)
+            result = net_probe_replay(file, test);
+        else
+            fprintf(stderr, "LAN synchronization probe transfer did not complete\n");
+    }
+    fclose(file);
+    return result;
+}
 
 static int net_step(const InputState *in, uint32_t t, int bots, int wait)
 {
@@ -316,15 +517,38 @@ static int net_step(const InputState *in, uint32_t t, int bots, int wait)
         PlayerInput loc[MAX_LOCAL];
         int n = game_num_local();
         if (bots) {
-            const char *leave = getenv("D2_NET_LEAVE_LOCAL");
-            unsigned seat = 0, at = 0;
-            if (leave)
-                sscanf(leave, "%u,%u", &seat, &at);
+            const char *join = getenv(net_role() == NET_HOST ? "D2_NET_HOST_DROP_IN" : "D2_NET_GUEST_DROP_IN");
+            while (join && *join) {
+                unsigned seat, slot, at;
+                int used = 0;
+                if (sscanf(join, "%u,%u,%u%n", &seat, &slot, &at, &used) != 3 || used <= 0)
+                    break;
+                if (seat >= 1 && seat <= MAX_LOCAL && t == at &&
+                    !game_queue_host_join((int)seat - 1, (int)slot)) {
+                    fprintf(stderr, "Could not queue LAN host drop-in at tick %u\n", t);
+                    return 2;
+                }
+                join += used;
+                if (*join != ';')
+                    break;
+                join++;
+            }
             for (int k = 0; k < n; k++) {
                 loc[k] = in->player[game_local_player(k)];
                 loc[k].always_run = 0;
-                if (seat == (unsigned)k + 1 && t == at)
-                    loc[k].disconnected = 1;
+            }
+            const char *leave = getenv("D2_NET_LEAVE_LOCAL");
+            while (leave && *leave) {
+                unsigned seat, at;
+                int used = 0;
+                if (sscanf(leave, "%u,%u%n", &seat, &at, &used) != 2 || used <= 0)
+                    break;
+                if (seat >= 1 && seat <= (unsigned)n && t == at)
+                    loc[seat - 1].disconnected = 1;
+                leave += used;
+                if (*leave != ';')
+                    break;
+                leave++;
             }
         } else {
             n = game_local_inputs(in, loc);
@@ -344,9 +568,36 @@ static int net_step(const InputState *in, uint32_t t, int bots, int wait)
             return 0;
         SDL_Delay(1);
     }
+    NetHostJoin join = {0};
+    int has_join = net_take_host_join(t, &join);
+    if (has_join && !game_apply_host_join(&join, t)) {
+        fprintf(stderr, "Could not apply LAN host drop-in at tick %u\n", t);
+        free(join.save);
+        return 2;
+    }
     game_set_frame(all);
     int r = game_tick(in);
     game_set_frame(NULL);
+    if (s_net_probe) {
+        NetProbeTick frame = {
+            .join_player = join.player, .join_seat = join.local_seat, .join_class = join.cls,
+            .join_owner = join.owner,
+            .join_len = (uint32_t)join.save_len
+        };
+        memcpy(frame.input, all, sizeof frame.input);
+        frame.hash = game_state_hash();
+        if (fwrite(&frame, sizeof frame, 1, s_net_probe) != 1 ||
+            (frame.join_len && fwrite(join.save, 1, frame.join_len, s_net_probe) != frame.join_len)) {
+            fprintf(stderr, "Could not write LAN synchronization probe\n");
+            net_probe_source(NULL);
+            fclose(s_net_probe);
+            s_net_probe = NULL;
+            free(join.save);
+            return 2;
+        }
+        SDL_Delay(5);
+    }
+    free(join.save);
     if ((t + 1) % 25 == 0)
         net_send_hash(t + 1, game_state_hash());
     return r == GAME_EXIT ? 3 : 1; /* (3: terminó bien, como la salida del Eco) */
@@ -449,7 +700,8 @@ static int net_test_begin(int local)
             ce += strcspn(ce, ","), ce += *ce == ',';
     }
     net_local_from(local, lslots, lcls, &mine, texts);
-    mine.mode = getenv("D2_ECO") != NULL; /* (D2_ECO=1: una corrida del Eco del Odio en red) */
+    mine.mode = getenv("D2_ECO") ? NET_DISCOVERY_ECO :
+        game_slot_hardcore(lslots[0]) ? NET_MODE_HARDCORE : 0;
     int port = getenv("D2_NET_PORT") ? atoi(getenv("D2_NET_PORT")) : NET_PORT;
     int host = getenv("D2_NET_HOST") != NULL;
     int ok = host ? net_host(port, &mine) : net_join(getenv("D2_NET_JOIN"), port, &mine);
@@ -794,12 +1046,24 @@ static int run_headless(const Options *o)
                 game_demo_start_pair(7, 3);
             else
                 game_demo_start(d - 1);
+        } else if (getenv("D2_NET_PROBE_FETCH")) {
+            return net_probe_fetch(getenv("D2_NET_PROBE_FETCH"), o->autotest);
+        } else if (getenv("D2_NET_PROBE_REPLAY")) {
+            FILE *probe = fopen(getenv("D2_NET_PROBE_REPLAY"), "rb");
+            if (!probe)
+                return 2;
+            int result = net_probe_replay(probe, o->autotest);
+            fclose(probe);
+            return result;
         } else if (getenv("D2_NET_HOST") || getenv("D2_NET_JOIN")) { /* la prueba en red: cada máquina con su bot */
             int n = net_test_begin(o->players);
             if (n < 0 || game_autotest_start(o->autotest, n) != 0) {
                 fprintf(stderr, "no pude empezar la prueba en red\n");
                 return 2;
             }
+            const char *probe_path = getenv("D2_NET_PROBE_RECORD");
+            if (probe_path && !net_probe_open(probe_path))
+                return 2;
         } else {
             game_start(o->players);
             if (game_autotest_start(o->autotest, o->players) != 0) {
@@ -884,6 +1148,12 @@ static int run_headless(const Options *o)
             }
         }
         video_rec_close();
+        if (s_net_probe) {
+            net_probe_source(NULL);
+            if (fclose(s_net_probe) != 0)
+                r = -1;
+            s_net_probe = NULL;
+        }
         game_autotest_report();
         if (net_role() != NET_OFF) {
             printf("red: %s\n", net_error() ? net_error() : "sin separarse");
@@ -895,6 +1165,16 @@ static int run_headless(const Options *o)
             save_screenshot(o->screenshot);
         return r == 0 ? 0 : 1;
     } else {
+        int fake_pad_warmup = 0;
+        if (getenv("D2_FAKE_PAD_FIRST")) {
+            input_roster_begin();
+            for (; fake_pad_warmup < 25; fake_pad_warmup++) {
+                if (!input_fake_pads(fake_pad_warmup))
+                    break;
+                input_poll(&in);
+                input_clear_events(&in);
+            }
+        }
         game_start(o->players);
         int ticks = o->frames > 0 ? o->frames : 1;
         int verbose = getenv("D2_DEBUG") != NULL;
@@ -903,7 +1183,7 @@ static int run_headless(const Options *o)
         for (int t = 0; t < ticks; t++) {
             if (o->demo)
                 demo_input(&in, o, t);
-            else if (input_fake_pads(t)) /* (D2_FAKE_PAD: los joysticks virtuales de las pruebas) */
+            else if (input_fake_pads(t + fake_pad_warmup)) /* virtual controller, including optional warmup */
                 input_poll(&in);
             Uint64 p0 = SDL_GetPerformanceCounter();
             game_tick(&in);
@@ -972,6 +1252,7 @@ static int run_window(const Options *o)
     const double tick_s = 1.0 / TICK_RATE;
     const Uint64 freq = SDL_GetPerformanceFrequency();
     Uint64 last = SDL_GetPerformanceCounter();
+    Uint64 campaign_load_started = 0;
     double acc = 0.0, fps_time = 0.0;
     int fps_frames = 0, frame = 0, tick = 0;
     /* Para el log: cuánto tarda cada parte (en la Pi se ve en
@@ -983,7 +1264,10 @@ static int run_window(const Options *o)
     int s_frames = 0, s_ticks = 0;
 
     AppState state = ST_MENU;
+    int measure_load = getenv("D2_LOAD_TIMINGS") != NULL;
     if (o->players > 0) {
+        if (measure_load)
+            campaign_load_started = SDL_GetPerformanceCounter();
         game_start(o->players);
         state = ST_GAME;
     } else {
@@ -1013,6 +1297,8 @@ static int run_window(const Options *o)
                 if (r == MENU_QUIT) {
                     in.quit = 1;
                 } else if (r == MENU_START) {
+                    if (measure_load)
+                        campaign_load_started = SDL_GetPerformanceCounter();
                     game_set_difficulty(menu_difficulty());
                     game_set_terror_zones(menu_terror_zones());
                     game_set_mode(menu_mode());
@@ -1148,6 +1434,12 @@ static int run_window(const Options *o)
         Uint64 d1 = SDL_GetPerformanceCounter();
         video_present();
         Uint64 d2 = SDL_GetPerformanceCounter();
+        if (campaign_load_started) {
+            printf("Load timing: campaign to first frame %.1f ms\n",
+                   (double)(d2 - campaign_load_started) * 1000.0 / (double)freq);
+            fflush(stdout);
+            campaign_load_started = 0;
+        }
         t_draw += (double)(d1 - d0) / (double)freq * 1000.0;
         t_present += (double)(d2 - d1) / (double)freq * 1000.0;
         s_draw += (double)(d1 - d0) / (double)freq * 1000.0;
@@ -1183,8 +1475,11 @@ static int run_window(const Options *o)
     }
     /* Cerrar la ventana, Select + Start o que Batocera mate el proceso
        (SDL convierte SIGTERM en un pedido de salida): se guarda antes */
-    if (state == ST_GAME)
+    if (state == ST_GAME) {
+        fprintf(stderr, "exit: saving active game\n");
         game_save();
+        fprintf(stderr, "exit: save routine returned\n");
+    }
     return o->screenshot ? save_screenshot(o->screenshot) : 0;
 }
 
@@ -1193,9 +1488,26 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "--importar-steam")) /* la pantalla de importar desde Steam (la Pi; steamui.c) */
         return steamui_run(argc >= 3 ? argv[2] : "enUS");
     compat_start(); /* (Windows: la carpeta del .exe y el registro) */
+#ifdef _WIN32
+#ifndef D2_VERSION
+#define D2_VERSION "dev"
+#endif
+    if (argc == 2 && !strcmp(argv[1], "--update-settings")) {
+        compat_update(D2_VERSION, 1);
+        return 0;
+    }
+#endif
+    int measure_load = getenv("D2_LOAD_TIMINGS") != NULL;
+    Uint64 load_started = measure_load ? SDL_GetPerformanceCounter() : 0;
+    fs_set_root(".");
     Options o;
     if (parse_args(argc, argv, &o) != 0)
         return 2;
+#ifdef _WIN32
+    if (!o.headless) snapshot_0600();
+    if (!o.headless && !o.demo && !o.players)
+        compat_update(D2_VERSION, 0);
+#endif
     crash_handler_install();
 
     Uint32 flags = o.headless ? (getenv("D2_FAKE_PAD") ? SDL_INIT_GAMECONTROLLER : 0) /* (los joysticks virtuales de las pruebas) */
@@ -1262,8 +1574,15 @@ int main(int argc, char **argv)
         jobs_start();
     if (!quit && !o.headless)
         menu_preload(); /* (lo primero que se ve después de cargar) */
-    if (!quit && game_init() == 0)
+    if (!quit && game_init() == 0) {
+        if (measure_load) {
+            printf("Load timing: engine and asset index %.1f ms\n",
+                   (double)(SDL_GetPerformanceCounter() - load_started) * 1000.0 /
+                   (double)SDL_GetPerformanceFrequency());
+            fflush(stdout);
+        }
         rc = o.headless ? run_headless(&o) : run_window(&o);
+    }
 
     jobs_wait(3000); /* que nadie esté decodificando lo que se libera */
     video_record_shutdown();

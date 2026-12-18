@@ -1087,7 +1087,7 @@
 { "Adjust scanline strength. 100% matches the previous CRT filter.", "주사선 강도를 조절합니다. 100%는 이전 CRT 필터와 같습니다." },
 { "Adjust screen curvature on supported accelerated renderers.", "지원되는 하드웨어 가속 렌더러에서 화면 곡률을 조절합니다." },
 { "Keep the whole image inside the frame while curving the interior.", "화면 안쪽을 휘게 하면서 전체 이미지가 프레임 안에 들어오게 합니다." },
-{ "Adjust until the pentagram below is just visible. Press A to reset to 100%.", "아래 오망성이 희미하게 보일 때까지 조절하세요. A로 100%를 복원합니다." },
+{ "Start at 100%. Use the faint pentagram as a guide. Keep dark areas readable. A: reset.", "100%에서 시작하세요. 희미한 오망성을 기준으로 어두운 곳이 보이게 조절하세요. A: 초기화." },
 { "Try extra contrast for red/green or blue/yellow colors.", "빨강과 초록 또는 파랑과 노랑의 대비를 높입니다." },
 { "Reset the display filters and brightness.", "화면 필터와 밝기를 초기화합니다." },
 { "Use 16-bit color output.", "16비트 색상 출력을 사용합니다." },
@@ -1241,3 +1241,66 @@
 
 /* Face button layout */
 { "Confirm on the right", "오른쪽 버튼으로 확인" },
+
+/* Controller layout setting */
+{ "CONTROLLER STYLE", "컨트롤러 배열" },
+
+/* Shared keyboard input */
+{ "Right Ctrl", "오른쪽 Ctrl" },
+
+/* Keyboard remapping */
+{ "Move Up", "위로 이동" },
+{ "Move Down", "아래로 이동" },
+{ "Move Left", "왼쪽으로 이동" },
+{ "Move Right", "오른쪽으로 이동" },
+{ "Belt Slot %d", "허리띠 %d번 칸" },
+{ "Press a key", "키를 누르세요" },
+{ "Key already in use", "이미 사용 중인 키" },
+{ "Reserved key", "예약된 키" },
+{ "Could not save keyboard settings", "키보드 설정을 저장하지 못했습니다" },
+
+/* Personal split-screen sizes */
+{ "PERSONAL TEXT SIZE", "개인 글자 크기" },
+{ "PERSONAL MAP SIZE", "개인 지도 크기" },
+
+/* Separate automap sizes */
+{ "FULL MAP SIZE", "전체 지도 크기" },
+{ "PERSONAL MINIMAP SIZE", "개인 미니맵 크기" },
+{ "PERSONAL FULL MAP SIZE", "개인 전체 지도 크기" },
+
+/* Stickless controller */
+{ "STICKLESS CONTROLLER", "스틱 없는 컨트롤러" },
+{ "LB+Down", "LB+아래" },
+{ "LB+Left", "LB+왼쪽" },
+{ "LB+Right", "LB+오른쪽" },
+{ "LB+Up", "LB+위" },
+{ "LT+D-pad", "LT+방향키" },
+{ "Right stick: Scroll   Left/Right: Page   B: Close", "오른쪽 스틱: 스크롤   좌우: 페이지   B: 닫기" },
+{ "Left/Right: Scroll   A: Select   B: Close", "좌우: 스크롤   A: 선택   B: 닫기" },
+{ "RUN BUTTON", "달리기 버튼" },
+{ "Hold to change pace temporarily, or press once to switch between walking and running.", "누르고 있으면 잠시 속도를 바꿉니다. 한 번 누르면 걷기와 달리기를 전환합니다." },
+{ "Full", "전체" },
+{ "Compact", "간단히" },
+{ "%.0f FPS   Logic %.1f ms", "%.0f FPS   로직 %.1f ms" },
+{ "Compact shows FPS and logic time in the corner. Full shows detailed timings.", "간단히는 모서리에 FPS와 로직 시간을 표시합니다. 전체는 세부 시간을 표시합니다." },
+{ "STICK LAYOUT", "스틱 구성" },
+{ "Dual Stick", "스틱 2개" },
+{ "Single Stick", "스틱 1개" },
+{ "Stickless", "스틱 없음" },
+{ "LT+Up", "LT+Up" },
+{ "LT+Right", "LT+Right" },
+{ "Hardcore", "하드코어" },
+{ "Softcore", "일반" },
+{ "Fallen Hardcore character", "쓰러진 하드코어 캐릭터" },
+{ "Hardcore is available in solo Story mode.", "하드코어는 혼자 플레이하는 스토리 모드에서 사용할 수 있습니다." },
+{ "Up / Down: %s", "위 / 아래: %s" },
+{ "%s / Act %d / Kills %u / %u:%02u", "%s / 액트 %d / 처치 %u / %u:%02u" },
+{ "Hardcore characters only", "하드코어 캐릭터만 가능" },
+{ "Softcore characters only", "일반 캐릭터만 가능" },
+{ "Hardcore (players: %d)", "하드코어 (플레이어: %d)" },
+{ "PvP hostility", "PvP 적대" },
+{ "Hostility requires town and level 9 on both sides.", "마을에서만 가능하며 두 플레이어 모두 9레벨 이상이어야 합니다." },
+{ "Hostility declared", "적대 선언" },
+{ "Hostility ended", "적대 종료" },
+{ "Choose a player, then confirm in town. Both players must be level 9 or higher.", "플레이어를 선택하고 마을에서 확인하세요. 두 플레이어 모두 9레벨 이상이어야 합니다." },
+{ "Wait before using a waypoint or town portal.", "순간이동진이나 마을 차원문을 사용하기 전에 기다리세요." },

@@ -39,6 +39,9 @@ void game_net_started(void);
 void game_net_end(void);
 int  game_local_player(int k); /* el jugador de la partida que maneja el joystick k de esta máquina (-1 = ninguno) */
 int  game_num_local(void);
+int  game_queue_host_join(int seat, int slot);
+struct NetHostJoin;
+int  game_apply_host_join(const struct NetHostJoin *join, uint32_t tick);
 void game_perf_line(char *out, size_t cap); /* D2_TICK_PERF: zonas armadas, unidades y jugadores */
 char *game_slot_text(int slot, size_t *len); /* el texto de una partida guardada (hay que liberarlo), NULL = no hay */
 char *game_pending_character_text(int slot, size_t *len);
@@ -91,6 +94,8 @@ typedef struct {
     int gold;
     int den_done;
     int diff_max; /* la dificultad más alta abierta (0 Normal, 1 Pesadilla, 2 Infierno) */
+    int hardcore, fallen, death_act, death_diff;
+    unsigned kills, seconds;
     int eco_best; /* la mejor oleada en el Eco del Odio (0 = nunca jugó) */
 } SlotInfo;
 
@@ -107,6 +112,8 @@ void        game_draw_class_hero(int cls, int x, int y, int tick);
 enum { CREATION_IDLE, CREATION_WALK, CREATION_GESTURE };
 void        game_draw_creation_hero(int cls, int x, int y, int sector, int pose, int tick, int light);
 void        game_set_creation_name(int slot, const char *name);
+int         game_slot_hardcore(int slot);
+void        game_set_creation_hardcore(int slot, int enabled);
 void        game_clear_creation_names(void);
 void        game_previews_changed(void); /* se borró o se creó una partida */
 

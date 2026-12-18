@@ -1227,7 +1227,7 @@ static void obj_hurt_player(Player *t, int dmg_pct, int elem)
         take_damage_parts(t, elem == ELEM_NONE ? dmg : 0, elem != ELEM_NONE ? dmg : 0, 0);
 }
 
-static void obj_hurt_monster(int i, int dmg_pct, int elem, const Player *by)
+static void obj_hurt_monster(int i, int dmg_pct, int elem, Player *by)
 {
     int hp, max;
     units_health(i, &hp, &max);
@@ -1410,7 +1410,7 @@ static void obj_open(int u, const Player *p, int trap)
 
 /* OBJECTS_OperateFunction07_ExplodingBarrel: les pega a los de alrededor
    (a 3) y hace explotar a los barriles de al lado (a 2) */
-static void obj_explode(int u, const Player *p, int depth)
+static void obj_explode(int u, Player *p, int depth)
 {
     float x, y;
     units_position(u, 1.0f, &x, &y);
@@ -1762,6 +1762,8 @@ static int obj_operate(Player *p, int u)
         obj_open(u, p, trap);
         break;
     case OP_URN: /* OBJECTS_OperateFunction03_Urn_Basket_Jar: 21% */
+        if (p->state == PS_NORMAL && player_anim(p, MODE_KK)->ok)
+            set_player_state(p, PS_HIT, MODE_KK);
         if (rnd() % 100 <= 20)
             obj_chest_drop(u, p, 0);
         obj_open(u, p, trap);

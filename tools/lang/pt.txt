@@ -998,7 +998,7 @@
 1016	Ajuste a intensidade das linhas de varredura. 100% — equivale ao filtro CRT anterior.
 1017	Ajuste a curvatura da tela em renderizadores acelerados compatíveis.
 1018	Mantenha toda a imagem dentro da moldura ao curvar o interior.
-1019	Ajuste até o pentagrama ficar pouco visível. Pressione A para voltar a 100%.
+1019	Comece em 100%. Use o pentagrama discreto como referência. Mantenha as áreas escuras legíveis. A: restaurar.
 1020	Experimente mais contraste entre vermelho e verde ou azul e amarelo.
 1021	Redefina os filtros de tela e o brilho.
 1022	Use a saída de cor de 16 bits.
@@ -1127,3 +1127,56 @@
 1134	Ativado aplica as regras originais de Diablo II. O equipamento usado fica no cadáver e pode ser recuperado.
 1135	Ativado aplica as regras originais de Diablo II. Não se perde XP no Normal. Pesadelo custa 5 por cento e Inferno 10 por cento da XP necessária para o nível seguinte.
 1136	Confirmar à direita
+
+1137	LAYOUT DO CONTROLE
+
+1138	Ctrl direito
+1139	Mover para cima
+1140	Mover para baixo
+1141	Mover para a esquerda
+1142	Mover para a direita
+1143	Espaço %d do cinto
+1144	Pressione uma tecla
+1145	Tecla já em uso
+1146	Tecla reservada
+1147	Não foi possível salvar as configurações do teclado
+1148	TAMANHO DE TEXTO PESSOAL
+1149	TAMANHO DO MAPA PESSOAL
+1150	TAMANHO DO MAPA GRANDE
+1151	TAMANHO DO MINIMAPA PESSOAL
+1152	TAMANHO DO MAPA GRANDE PESSOAL
+1153	CONTROLE SEM ANALÓGICOS
+1154	LB+Baixo
+1155	LB+Esquerda
+1156	LB+Direita
+1157	LB+Cima
+1158	LT+Direcional
+1159	Analógico direito: Rolar   Esq./Dir.: Página   B: Fechar
+1160	Esq./Dir.: Rolar   A: Selecionar   B: Fechar
+1161	BOTÃO DE CORRIDA
+1162	Segure para mudar o ritmo. Pressione uma vez para alternar entre andar e correr.
+1163	Completo
+1164	Compacto
+1165	%.0f FPS   Lógica %.1f ms
+1166	Compacto mostra FPS e tempo de lógica no canto. Completo mostra os tempos detalhados.
+1167	CONFIGURAÇÃO DOS ANALÓGICOS
+1168	Dois analógicos
+1169	Um analógico
+1170	Sem analógicos
+1171	LT+Up
+1172	LT+Right
+1173	Hardcore
+1174	Normal
+1175	Personagem Hardcore caído
+1176	Hardcore está disponível na campanha solo.
+1177	Cima / Baixo: %s
+1178	%s / Ato %d / Abates %u / %u:%02u
+1179	Apenas personagens Hardcore
+1180	Apenas personagens normais
+1181	Hardcore (jogadores: %d)
+1182	Hostilidade JxJ
+1183	Você deve estar na cidade e ambos precisam estar no nível 9.
+1184	Hostilidade declarada
+1185	Hostilidade encerrada
+1186	Escolha um jogador e confirme na cidade. Ambos precisam estar no nível 9 ou superior.
+1187	Aguarde antes de usar um marco ou portal da cidade.

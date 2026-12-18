@@ -227,25 +227,10 @@ void ui_loading(int step, int steps)
     int frames = ui_frame_count("loading/loadingscreen_blank");
     int f = steps > 1 ? step * (frames - 1) / (steps - 1) : frames - 1;
     f = f < 0 ? 0 : f >= frames ? frames - 1 : f;
-    const SpriteFrame *frame = frame_of("loading/loadingscreen_blank", f);
-    if (frame && frame->width > 0 && frame->height > 0 &&
-        video_loading_frame(frame->pixels, frame->width, frame->height, g_fb.pal)) {
-        SDL_PumpEvents();
-        memcpy(g_fb.pal, saved, sizeof saved);
-        return;
-    }
     fb_fill_rect(0, 0, SCREEN_W, SCREEN_H, 0);
     int w = 256, h = 256;
     ui_frame_size("loading/loadingscreen_blank", f, &w, &h);
-    if (frames > 0 && w > 0 && h > 0) {
-        int dw = w * SCREEN_H / h, dh = SCREEN_H;
-        if (dw > SCREEN_W) {
-            dw = SCREEN_W;
-            dh = h * SCREEN_W / w;
-        }
-        ui_frame_scaled("loading/loadingscreen_blank", f, (SCREEN_W - dw) / 2,
-                        (SCREEN_H - dh) / 2, dw, dh, LIGHT_LEVELS - 1);
-    }
+    ui_frame("loading/loadingscreen_blank", f, (SCREEN_W - w) / 2, (SCREEN_H - h) / 2);
     video_present();
     SDL_PumpEvents(); /* que el sistema no lo dé por colgado mientras carga */
     memcpy(g_fb.pal, saved, sizeof saved);

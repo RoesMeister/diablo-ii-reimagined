@@ -1135,7 +1135,7 @@
 { "Adjust scanline strength. 100% matches the previous CRT filter.", "Adjust scanline strength. 100% matches the previous CRT filter." },
 { "Adjust screen curvature on supported accelerated renderers.", "Adjust screen curvature on supported accelerated renderers." },
 { "Keep the whole image inside the frame while curving the interior.", "Keep the whole image inside the frame while curving the interior." },
-{ "Adjust until the pentagram below is just visible. Press A to reset to 100%.", "Adjust until the pentagram below is just visible. Press A to reset to 100%." },
+{ "Start at 100%. Use the faint pentagram as a guide. Keep dark areas readable. A: reset.", "Start at 100%. Use the faint pentagram as a guide. Keep dark areas readable. A: reset." },
 { "Try extra contrast for red/green or blue/yellow colors.", "Try extra contrast for red/green or blue/yellow colors." },
 { "Reset the display filters and brightness.", "Reset the display filters and brightness." },
 { "Use 16-bit color output.", "Use 16-bit color output." },
@@ -1289,3 +1289,67 @@
 
 /* Face button layout */
 { "Confirm on the right", "Confirm on the right" },
+
+/* Controller layout setting */
+{ "CONTROLLER STYLE", "CONTROLLER STYLE" },
+
+/* Shared keyboard input */
+{ "Right Ctrl", "Right Ctrl" },
+
+/* Keyboard remapping */
+{ "Move Up", "Move Up" },
+{ "Move Down", "Move Down" },
+{ "Move Left", "Move Left" },
+{ "Move Right", "Move Right" },
+{ "Belt Slot %d", "Belt Slot %d" },
+{ "Press a key", "Press a key" },
+{ "Key already in use", "Key already in use" },
+{ "Reserved key", "Reserved key" },
+{ "Could not save keyboard settings", "Could not save keyboard settings" },
+
+/* Personal split-screen sizes */
+{ "PERSONAL TEXT SIZE", "PERSONAL TEXT SIZE" },
+{ "PERSONAL MAP SIZE", "PERSONAL MAP SIZE" },
+
+/* Separate automap sizes */
+{ "FULL MAP SIZE", "FULL MAP SIZE" },
+{ "PERSONAL MINIMAP SIZE", "PERSONAL MINIMAP SIZE" },
+{ "PERSONAL FULL MAP SIZE", "PERSONAL FULL MAP SIZE" },
+
+/* Stickless controller */
+{ "STICKLESS CONTROLLER", "STICKLESS CONTROLLER" },
+{ "LB+Down", "LB+Down" },
+{ "LB+Left", "LB+Left" },
+{ "LB+Right", "LB+Right" },
+{ "LB+Up", "LB+Up" },
+{ "LT+D-pad", "LT+D-pad" },
+{ "Right stick: Scroll   Left/Right: Page   B: Close", "Right stick: Scroll   Left/Right: Page   B: Close" },
+{ "Left/Right: Scroll   A: Select   B: Close", "Left/Right: Scroll   A: Select   B: Close" },
+
+{ "RUN BUTTON", "RUN BUTTON" },
+{ "Hold to change pace temporarily, or press once to switch between walking and running.", "Hold to change pace temporarily, or press once to switch between walking and running." },
+{ "Full", "Full" },
+{ "Compact", "Compact" },
+{ "%.0f FPS   Logic %.1f ms", "%.0f FPS   Logic %.1f ms" },
+{ "Compact shows FPS and logic time in the corner. Full shows detailed timings.", "Compact shows FPS and logic time in the corner. Full shows detailed timings." },
+{ "STICK LAYOUT", "STICK LAYOUT" },
+{ "Dual Stick", "Dual Stick" },
+{ "Single Stick", "Single Stick" },
+{ "Stickless", "Stickless" },
+{ "LT+Up", "LT+Up" },
+{ "LT+Right", "LT+Right" },
+{ "Hardcore", "Hardcore" },
+{ "Softcore", "Softcore" },
+{ "Fallen Hardcore character", "Fallen Hardcore character" },
+{ "Hardcore is available in solo Story mode.", "Hardcore is available in solo Story mode." },
+{ "Up / Down: %s", "Up / Down: %s" },
+{ "%s / Act %d / Kills %u / %u:%02u", "%s / Act %d / Kills %u / %u:%02u" },
+{ "Hardcore characters only", "Hardcore characters only" },
+{ "Softcore characters only", "Softcore characters only" },
+{ "Hardcore (players: %d)", "Hardcore (players: %d)" },
+{ "PvP hostility", "PvP hostility" },
+{ "Hostility requires town and level 9 on both sides.", "Hostility requires town and level 9 on both sides." },
+{ "Hostility declared", "Hostility declared" },
+{ "Hostility ended", "Hostility ended" },
+{ "Choose a player, then confirm in town. Both players must be level 9 or higher.", "Choose a player, then confirm in town. Both players must be level 9 or higher." },
+{ "Wait before using a waypoint or town portal.", "Wait before using a waypoint or town portal." },

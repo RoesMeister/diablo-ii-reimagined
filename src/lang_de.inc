@@ -1087,7 +1087,7 @@
 { "Adjust scanline strength. 100% matches the previous CRT filter.", "Stärke der Scanlines einstellen. 100% — entspricht dem bisherigen CRT-Filter." },
 { "Adjust screen curvature on supported accelerated renderers.", "Bildschirmkrümmung bei unterstützten hardwarebeschleunigten Renderern einstellen." },
 { "Keep the whole image inside the frame while curving the interior.", "Das ganze Bild bleibt beim Krümmen innerhalb des Rahmens." },
-{ "Adjust until the pentagram below is just visible. Press A to reset to 100%.", "So einstellen, dass das Pentagramm unten gerade sichtbar ist. A setzt auf 100% — zurück." },
+{ "Start at 100%. Use the faint pentagram as a guide. Keep dark areas readable. A: reset.", "Bei 100% beginnen. Das schwache Pentagramm dient als Orientierung. Dunkle Bereiche sollen erkennbar bleiben. A: zurücksetzen." },
 { "Try extra contrast for red/green or blue/yellow colors.", "Zusätzlichen Kontrast für Rot/Grün oder Blau/Gelb ausprobieren." },
 { "Reset the display filters and brightness.", "Bildfilter und Helligkeit zurücksetzen." },
 { "Use 16-bit color output.", "16-Bit-Farbausgabe verwenden." },
@@ -1241,3 +1241,66 @@
 
 /* Face button layout */
 { "Confirm on the right", "Rechts bestätigen" },
+
+/* Controller layout setting */
+{ "CONTROLLER STYLE", "CONTROLLER-LAYOUT" },
+
+/* Shared keyboard input */
+{ "Right Ctrl", "Strg rechts" },
+
+/* Keyboard remapping */
+{ "Move Up", "Nach oben" },
+{ "Move Down", "Nach unten" },
+{ "Move Left", "Nach links" },
+{ "Move Right", "Nach rechts" },
+{ "Belt Slot %d", "Gürtelplatz %d" },
+{ "Press a key", "Taste drücken" },
+{ "Key already in use", "Taste bereits belegt" },
+{ "Reserved key", "Reservierte Taste" },
+{ "Could not save keyboard settings", "Tastaturbelegung konnte nicht gespeichert werden" },
+
+/* Personal split-screen sizes */
+{ "PERSONAL TEXT SIZE", "EIGENE TEXTGRÖSSE" },
+{ "PERSONAL MAP SIZE", "EIGENE KARTENGRÖSSE" },
+
+/* Separate automap sizes */
+{ "FULL MAP SIZE", "GRÖSSE DER GROSSEN KARTE" },
+{ "PERSONAL MINIMAP SIZE", "EIGENE MINIKARTENGRÖSSE" },
+{ "PERSONAL FULL MAP SIZE", "EIGENE GRÖSSE DER GROSSEN KARTE" },
+
+/* Stickless controller */
+{ "STICKLESS CONTROLLER", "CONTROLLER OHNE STICKS" },
+{ "LB+Down", "LB+Runter" },
+{ "LB+Left", "LB+Links" },
+{ "LB+Right", "LB+Rechts" },
+{ "LB+Up", "LB+Hoch" },
+{ "LT+D-pad", "LT+Steuerkreuz" },
+{ "Right stick: Scroll   Left/Right: Page   B: Close", "Rechter Stick: Scrollen   Links/Rechts: Seite   B: Schließen" },
+{ "Left/Right: Scroll   A: Select   B: Close", "Links/Rechts: Scrollen   A: Wählen   B: Schließen" },
+{ "RUN BUTTON", "LAUFTASTE" },
+{ "Hold to change pace temporarily, or press once to switch between walking and running.", "Halten ändert das Tempo vorübergehend. Einmal drücken wechselt zwischen Gehen und Rennen." },
+{ "Full", "Voll" },
+{ "Compact", "Kompakt" },
+{ "%.0f FPS   Logic %.1f ms", "%.0f FPS   Logik %.1f ms" },
+{ "Compact shows FPS and logic time in the corner. Full shows detailed timings.", "Kompakt zeigt FPS und Logikzeit in der Ecke. Voll zeigt alle Zeiten." },
+{ "STICK LAYOUT", "STICK-ANORDNUNG" },
+{ "Dual Stick", "Zwei Sticks" },
+{ "Single Stick", "Ein Stick" },
+{ "Stickless", "Ohne Sticks" },
+{ "LT+Up", "LT+Up" },
+{ "LT+Right", "LT+Right" },
+{ "Hardcore", "Hardcore" },
+{ "Softcore", "Normal" },
+{ "Fallen Hardcore character", "Gefallener Hardcore-Charakter" },
+{ "Hardcore is available in solo Story mode.", "Hardcore ist in der Einzelspieler-Kampagne verfügbar." },
+{ "Up / Down: %s", "Hoch / Runter: %s" },
+{ "%s / Act %d / Kills %u / %u:%02u", "%s / Akt %d / Kills %u / %u:%02u" },
+{ "Hardcore characters only", "Nur Hardcore-Charaktere" },
+{ "Softcore characters only", "Nur normale Charaktere" },
+{ "Hardcore (players: %d)", "Hardcore (Spieler: %d)" },
+{ "PvP hostility", "PvP-Feindschaft" },
+{ "Hostility requires town and level 9 on both sides.", "Feindschaft erfordert die Stadt und Stufe 9 auf beiden Seiten." },
+{ "Hostility declared", "Feindschaft erklärt" },
+{ "Hostility ended", "Feindschaft beendet" },
+{ "Choose a player, then confirm in town. Both players must be level 9 or higher.", "Wähle einen Spieler und bestätige in der Stadt. Beide Spieler müssen mindestens Stufe 9 sein." },
+{ "Wait before using a waypoint or town portal.", "Warte, bevor du einen Wegpunkt oder ein Stadtportal benutzt." },

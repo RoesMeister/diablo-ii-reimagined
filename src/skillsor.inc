@@ -814,6 +814,9 @@ static void sorc_missile_end(Missile *mi)
     }
     if (mi->flags & MF_LAND) {
         float r = mi->radius10 / 10.0f;
+        for (int i = 0; i < s_num_players; i++)
+            if (pvp_near_missile(mi, &s_pl[i], r > 0.8f ? r : 0.8f))
+                pvp_elemental(mi, &s_pl[i], mi->elem, roll(mi->emin, mi->emax), roll(mi->dmin, mi->dmax));
         int ids[32], n = units_enemies_near(mi->x, mi->y, r > 0.8f ? r : 0.8f, ids, 32);
         for (int k = 0; k < n; k++) {
             int dmg = spell_resist(mi->owner, ids[k], mi->elem, roll(mi->emin, mi->emax));

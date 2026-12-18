@@ -993,7 +993,8 @@ static void holy_heal(Missile *mi, const int (*cells)[2], int nc)
         int c = 0;
         while (c < nc && !missiles_touches(missiles_size(mi), cells[c][0], cells[c][1], o->x, o->y, PLAYER_FOOT))
             c++;
-        if (k == mi->owner || o->state >= PS_DYING || c == nc || already_hit(mi, -1 - k))
+        if (k == mi->owner || o->state >= PS_DYING || c == nc ||
+            pvp_hostile(&s_pl[mi->owner], o) || already_hit(mi, -1 - k))
             continue;
         o->hp += roll(mi->burn_min, mi->burn_max);
         if (o->hp > o->hp_max)

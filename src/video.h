@@ -26,6 +26,7 @@ extern Framebuffer g_fb;
    parecido, así el mismo código sirve con las dos paletas. */
 enum { R_GRAY, R_GRASS, R_DIRT, R_STONE, R_WOOD, R_SKIN, R_RED, R_BLUE, R_GOLD, R_CLOTH, R_BUTTON_GREEN, R_BUTTON_RED, R_BUTTON_BLUE, R_BUTTON_YELLOW, R_PARTY_PURPLE, R_PARTY_CYAN };
 extern uint8_t g_col[256];
+extern uint8_t g_ps_symbol_color[4]; /* Cross, Circle, Square, Triangle */
 #define COL(r, s) (g_col[(r) * 16 + (s)])
 
 /* Tablas de luz: g_light[nivel][color], nivel 0 = negro, 31 = sin cambio */
@@ -49,7 +50,14 @@ int  video_init(int headless, int fullscreen, int scale);
 void video_shutdown(void);
 int  video_has_vsync(void);
 void video_present(void);
+void video_text_view(int x, int y, int width, int height, int output_width, int output_height);
+int video_text_position(int *x, int *y, int *zoom, int width, int height, int align);
+int video_text_mark(void);
+void video_text_rollback(int mark);
+int video_text_glyph(const uint8_t *pixels, int width, int height, int x, int y, int zoom,
+                     const uint8_t *lut, int solid);
 void video_set_graphics(int scanlines, int curvature, int fill, int brightness, int color_filter);
+void video_refresh_scaling(void);
 double video_upload_ms(void); /* cuánto tardó la última subida del cuadro a la GPU */
 void video_set_565(int on);    /* textura de 16 bits (más rápida en la Pi) o de 32 */
 int  video_is_565(void);
@@ -63,7 +71,6 @@ void video_record_frame(void);
 void video_record_shutdown(void);
 void video_toggle_fullscreen(void);  /* F11 o Alt+Enter */
 
-int video_loading_frame(const uint8_t *pixels, int width, int height, const uint32_t *palette);
 
 /* Cinemáticas: una textura YUV 4:2:0 de w x h que se dibuja en toda la
    ventana sin deformarse (video_movie_frame con y en NULL redibuja el
@@ -109,6 +116,7 @@ const uint8_t *fb_firelight_palette(int intensity);
 /* Al empezar cada cuadro: sin oscuridad pendiente (se aplica al convertirlo) */
 void fb_frame_begin(void);
 void fb_copy_view(uint8_t *dst, int pitch, int x, int w, int h);
+void fb_draw_hud_view(int x, int width, void (*draw)(void *), void *context);
 
 /* Una capa del tamaño de la pantalla que se guarda entre cuadros (el piso del
    mapa): al moverse la cámara solo se dibuja lo que entra. wx, wy: el píxel

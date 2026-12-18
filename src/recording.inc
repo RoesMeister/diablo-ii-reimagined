@@ -1,7 +1,11 @@
 /* Included by video.c. One bounded queue keeps pipe writes off the game thread. */
 #ifndef __EMSCRIPTEN__
 #include <sys/stat.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
 #include <signal.h>
 #endif
 
@@ -71,6 +75,55 @@ static int recording_header(FILE *pipe)
 
 #undef REC_FOURCC
 
+#ifdef _WIN32
+/* Start FFmpeg directly so a GUI build never opens a command prompt. */
+static FILE *recording_open_encoder(char *command, HANDLE *process)
+{
+    SECURITY_ATTRIBUTES inherit = { sizeof inherit, NULL, TRUE };
+    HANDLE input, output;
+    if (!CreatePipe(&input, &output, &inherit, 0))
+        return NULL;
+    if (!SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0)) {
+        CloseHandle(input);
+        CloseHandle(output);
+        return NULL;
+    }
+
+    int fd = _open_osfhandle((intptr_t)output, _O_BINARY | _O_WRONLY);
+    FILE *pipe = fd >= 0 ? _fdopen(fd, "wb") : NULL;
+    if (!pipe) {
+        if (fd >= 0)
+            _close(fd);
+        else
+            CloseHandle(output);
+        CloseHandle(input);
+        return NULL;
+    }
+
+    HANDLE sink = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    STARTUPINFOA startup = { 0 };
+    startup.cb = sizeof startup;
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = input;
+    startup.hStdOutput = startup.hStdError = sink;
+    PROCESS_INFORMATION child;
+    BOOL started = sink != INVALID_HANDLE_VALUE &&
+        CreateProcessA(NULL, command, NULL, NULL, TRUE, CREATE_NO_WINDOW,
+                       NULL, NULL, &startup, &child);
+    if (sink != INVALID_HANDLE_VALUE)
+        CloseHandle(sink);
+    CloseHandle(input);
+    if (!started) {
+        fclose(pipe);
+        return NULL;
+    }
+    CloseHandle(child.hThread);
+    *process = child.hProcess;
+    return pipe;
+}
+#endif
+
 static int recording_worker(void *unused)
 {
     (void)unused;
@@ -86,7 +139,8 @@ static int recording_worker(void *unused)
              "-maxrate 2200k -bufsize 4400k -c:a aac -b:a 112k -movflags +faststart "
              "-fs %d -f mp4 \"%s\"", encoder, REC_TARGET_BYTES, s_record.partial);
 #ifdef _WIN32
-    FILE *pipe = _popen(command, "wb");
+    HANDLE process = NULL;
+    FILE *pipe = recording_open_encoder(command, &process);
 #else
     FILE *pipe = popen(command, "w");
 #endif
@@ -114,7 +168,12 @@ static int recording_worker(void *unused)
     }
     if (pipe) {
 #ifdef _WIN32
-        result = _pclose(pipe);
+        fclose(pipe);
+        DWORD status;
+        if (WaitForSingleObject(process, INFINITE) == WAIT_OBJECT_0 &&
+            GetExitCodeProcess(process, &status))
+            result = status == 0 ? 0 : -1;
+        CloseHandle(process);
 #else
         result = pclose(pipe);
 #endif

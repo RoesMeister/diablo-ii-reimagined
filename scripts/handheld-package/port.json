@@ -1,0 +1,18 @@
+{
+  "version": 4,
+  "name": "sanctuary_unbound.zip",
+  "items": ["Sanctuary Unbound.sh", "sanctuary_unbound"],
+  "items_opt": null,
+  "attr": {
+    "title": "Sanctuary Unbound",
+    "desc": "An unofficial Diablo II port compatible with Diablo II: Resurrected game data. Play solo, in local co-op, or over LAN with Windows and handheld players.",
+    "inst": "Provide data from your own Diablo II: Resurrected installation. See README.md for export and save migration instructions.",
+    "genres": ["action", "rpg"],
+    "porter": ["RoesMeister"],
+    "image": {},
+    "rtr": false,
+    "runtime": null,
+    "reqs": [],
+    "arch": ["aarch64"]
+  }
+}

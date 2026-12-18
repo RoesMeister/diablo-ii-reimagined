@@ -512,16 +512,22 @@ static void chain_lightning(Player *p, int first, int hits, int lo, int hi)
 
 static void melee_strike(Player *p, int target)
 {
-    if (!units_alive_enemy(target))
+    Player *opponent = units_alive_enemy(target) ? NULL : pvp_melee_target(p);
+    if (!opponent && !units_alive_enemy(target))
         return;
     Item *weapon = &p->equip[dual_wield(p) && p->hand ? SLOT_SHIELD : SLOT_WEAPON];
     if (broken_item(weapon))
         return;
     float ux, uy;
-    units_position(target, 1.0f, &ux, &uy);
+    if (opponent) {
+        ux = opponent->x;
+        uy = opponent->y;
+    } else {
+        units_position(target, 1.0f, &ux, &uy);
+    }
     float dx = ux - p->x, dy = uy - p->y;
     float reach = MELEE_RANGE + 0.5f + units_radius(target) - 0.45f; /* al borde: los grandes desde más lejos */
-    if (dx * dx + dy * dy > reach * reach)
+    if (!opponent && dx * dx + dy * dy > reach * reach)
         return;
 
     const SkillDef *s = p->attack_skill >= 0 ? skills_get(p->cls, p->attack_skill) : NULL;
@@ -562,6 +568,41 @@ static void melee_strike(Player *p, int target)
                 dmg_pct = war_strike_pct(p, s, lvl);
             break;
         }
+    }
+    if (opponent) {
+        int ar = player_attack_rating(p) * (100 + ar_pct) / 100;
+        if (!(s && s->kind == SK_SMITE) && !pvp_hit_roll(opponent, ar, p->level_num, 0))
+            return;
+        int low, high, kick = s && ass_kick(s->kind);
+        if (s && s->kind == SK_SMITE)
+            smite_damage(p, dmg_pct, &low, &high);
+        else if (kick)
+            kick_damage(p, dmg_pct, &low, &high);
+        else
+            weapon_damage_pct(p, 0, dmg_pct, &low, &high);
+        int physical = roll(low, high) + dmg_flat;
+        if ((int)(rnd() % 100) < crit_chance(p))
+            physical *= 2;
+        int elemental = ehi > 0 ? pvp_elem_hit(opponent, eelem, roll(elo, ehi)) : 0;
+        if (!kick) {
+            static const int elems[] = { ELEM_FIRE, ELEM_LTNG, ELEM_COLD, ELEM_MAG };
+            static const int min_stats[] = { STAT_FIRE_MIN, STAT_LTNG_MIN, STAT_COLD_MIN, STAT_MAG_MIN };
+            for (int i = 0; i < 4; i++) {
+                int lo = p->bonus[min_stats[i]] + (i < 3 ? p->au_elem_min[i] : 0);
+                int hi = p->bonus[min_stats[i] + 1] + (i < 3 ? p->au_elem_max[i] : 0);
+                if (hi > 0)
+                    elemental += pvp_elem_hit(opponent, elems[i], roll(lo, hi));
+            }
+        }
+        if (s && s->kind == SK_BERSERK) {
+            elemental += pvp_elem_hit(opponent, ELEM_MAG, physical);
+            physical = 0;
+        }
+        if (!kick)
+            wear_item(p, weapon, 4);
+        audio_play_name(k_impact_sounds[weapon_hit_class(p)], ux, uy);
+        pvp_damage(opponent, physical, elemental, 0);
+        return;
     }
     if (units_is_undead(target)) { /* Santuario: contra los no muertos */
         ar_pct += p->au_undead_ar;
@@ -1096,6 +1137,10 @@ static void fury_bolts(const Missile *mi, int hit)
 static void burst_explode(Player *p, const Missile *mi)
 {
     float r = mi->radius10 / 10.0f;
+    int elem = (mi->flags & MF_FREEZE_BURST) ? ELEM_COLD : ELEM_FIRE;
+    for (int i = 0; i < s_num_players; i++)
+        if (pvp_near_missile(mi, &s_pl[i], r > 1.0f ? r : 1.0f))
+            pvp_elemental(mi, &s_pl[i], elem, roll(mi->emin, mi->emax), 0);
     int ids[32], n = units_enemies_near(mi->x, mi->y, r > 1.0f ? r : 1.0f, ids, 32);
     for (int k = 0; k < n; k++) {
         int elem = (mi->flags & MF_FREEZE_BURST) ? ELEM_COLD : ELEM_FIRE;
@@ -1145,6 +1190,9 @@ static void burn_tick(Missile *mi)
     /* (el Campo de choque quema con rayo; la miasma del Brujo es mágica) */
     int elem = mi->elem == ELEM_LTNG || mi->elem == ELEM_MAG ? mi->elem : ELEM_FIRE;
     int dmg_elem = elem;
+    for (int i = 0; i < s_num_players; i++)
+        if (pvp_near_missile(mi, &s_pl[i], mi->radius10 / 10.0f))
+            pvp_elemental(mi, &s_pl[i], elem, d, 0);
     int ids[16], n = units_enemies_near(mi->x, mi->y, mi->radius10 / 10.0f, ids, 16);
     for (int k = 0; k < n; k++) {
         int exp = units_damage(ids[k], units_resist(ids[k], dmg_elem, d));

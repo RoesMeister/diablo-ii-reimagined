@@ -998,7 +998,7 @@
 1016	Dostosuj intensywność linii skanowania. 100% — odpowiada poprzedniemu filtrowi CRT.
 1017	Dostosuj krzywiznę ekranu na obsługiwanych rendererach przyspieszanych sprzętowo.
 1018	Zachowaj cały obraz w ramce podczas zakrzywiania.
-1019	Dostosuj, aż pentagram będzie ledwo widoczny. A przywraca 100%.
+1019	Zacznij od 100%. Użyj słabo widocznego pentagramu jako wzorca. Zachowaj czytelność ciemnych obszarów. A: reset.
 1020	Wypróbuj większy kontrast czerwieni i zieleni albo błękitu i żółci.
 1021	Zresetuj filtry obrazu i jasność.
 1022	Użyj 16-bitowego wyjścia koloru.
@@ -1127,3 +1127,56 @@
 1134	Włączenie stosuje oryginalne zasady Diablo II. Założony sprzęt zostaje przy zwłokach i można go odzyskać.
 1135	Włączenie stosuje oryginalne zasady Diablo II. Na Normalnym nie tracisz PD. Koszmar kosztuje 5%, a Piekło 10% PD potrzebnych do następnego poziomu.
 1136	Potwierdź po prawej
+
+1137	UKŁAD KONTROLERA
+
+1138	Prawy Ctrl
+1139	Ruch w górę
+1140	Ruch w dół
+1141	Ruch w lewo
+1142	Ruch w prawo
+1143	Miejsce %d na pasie
+1144	Naciśnij klawisz
+1145	Klawisz jest już używany
+1146	Zastrzeżony klawisz
+1147	Nie udało się zapisać ustawień klawiatury
+1148	ROZMIAR TEKSTU GRACZA
+1149	ROZMIAR MAPY GRACZA
+1150	ROZMIAR DUŻEJ MAPY
+1151	ROZMIAR MINIMAPY GRACZA
+1152	ROZMIAR DUŻEJ MAPY GRACZA
+1153	KONTROLER BEZ GAŁEK
+1154	LB+Dół
+1155	LB+Lewo
+1156	LB+Prawo
+1157	LB+Góra
+1158	LT+Krzyżak
+1159	Prawa gałka: Przewiń   Lewo/Prawo: Strona   B: Zamknij
+1160	Lewo/Prawo: Przewiń   A: Wybierz   B: Zamknij
+1161	PRZYCISK BIEGU
+1162	Przytrzymaj, aby chwilowo zmienić tempo. Naciśnij raz, aby przełączyć chodzenie i bieg.
+1163	Pełny
+1164	Zwięzły
+1165	%.0f FPS   Logika %.1f ms
+1166	Zwięzły pokazuje FPS i czas logiki w rogu. Pełny pokazuje wszystkie czasy.
+1167	UKŁAD DRĄŻKÓW
+1168	Dwa drążki
+1169	Jeden drążek
+1170	Bez drążków
+1171	LT+Up
+1172	LT+Right
+1173	Hardkor
+1174	Normalny
+1175	Poległa postać hardkorowa
+1176	Hardkor jest dostępny w kampanii solo.
+1177	Góra / Dół: %s
+1178	%s / Akt %d / Zabici %u / %u:%02u
+1179	Tylko postacie hardkorowe
+1180	Tylko zwykłe postacie
+1181	Hardkor (gracze: %d)
+1182	Wrogość PvP
+1183	Wrogość wymaga pobytu w mieście i poziomu 9 obu graczy.
+1184	Ogłoszono wrogość
+1185	Zakończono wrogość
+1186	Wybierz gracza i potwierdź w mieście. Obaj gracze muszą mieć co najmniej 9. poziom.
+1187	Odczekaj przed użyciem punktu nawigacyjnego lub miejskiego portalu.

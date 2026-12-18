@@ -29,7 +29,7 @@ typedef struct {
     int drop;           /* X, o Q para el 1 y M para el 2: tirar el objeto elegido */
     int back;           /* B, o Retroceso para el 1 y Suprimir para el 2: cerrar diálogos y tiendas */
     int held[4];        /* A, B, X e Y mantenidos ahora (no son eventos): para canalizar (Vincular demonio) */
-    int gameplay_command;
+    int gameplay_command, hostility_target;
     int disconnected;   /* Set by the LAN host when building synchronized frames. */
     int always_run;     /* la opción "correr siempre" de su máquina (en red viaja con los controles) */
 } PlayerInput;
@@ -65,14 +65,37 @@ typedef struct {
     int quit;    /* cerrar la ventana o Select + Start */
     int cinema_press; /* fresh press allowed to skip a movie */
     int any_press; /* se apretó una tecla, un botón del joystick o del mouse (saltear una cinemática) */
+    int mouse_pressed; /* Left-button edge for menu hit targets. */
+    int mouse_right_down, mouse_right_pressed, mouse_wheel;
+    int key_pressed;   /* Raw SDL scancode for keyboard assignment. */
     int mapping_button; /* Physical remappable button index + 1, or zero. */
     int player_mapping_button[MAX_LOCAL];
 } InputState;
 
 enum { INPUT_MAPPING_COUNT = 10 };
+enum {
+    KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_RUN,
+    KEY_SKILL_A, KEY_SKILL_B, KEY_SKILL_X, KEY_SKILL_Y,
+    KEY_BELT_1, KEY_BELT_2, KEY_BELT_3, KEY_BELT_4,
+    KEY_INVENTORY, KEY_SKILL_TREE, KEY_STATS, KEY_MAP, KEY_DROP, KEY_BACK, KEY_CHAT,
+    KEY_LIFE, KEY_MANA, KEY_SWITCH_SKILLS, KEY_SWAP_WEAPONS, KEY_PAUSE,
+    KEY_ACTION_COUNT
+};
+enum { KEYMAP_OK, KEYMAP_IN_USE, KEYMAP_RESERVED, KEYMAP_SAVE_FAILED };
+int input_keyboard_assign(int player, int action, int scancode);
+int input_keyboard_reset(int player);
+int input_keyboard_capture(int enabled);
+const char *input_keyboard_name(int player, int action);
+const char *input_keyboard_hint(int controller_action);
 void input_mapping_default(int *out);
 int input_mapping_valid(const int *mapping);
 void input_mapping_bind(int player, const int *mapping);
+enum { PAD_DUAL_STICK, PAD_STICKLESS, PAD_SINGLE_STICK, PAD_STICK_MODE_COUNT };
+void input_stickless_bind(int player, const int *mode);
+int input_stickless(void);
+int input_stickless_default(void);
+void input_stickless_set_default(int mode);
+const char *input_stick_mode_name(int mode);
 void input_mapping_clear_bindings(void);
 void input_mapping_view(int player);
 int input_mapping_view_keyboard(void);
@@ -80,15 +103,26 @@ void input_mapping_exchange(int *mapping, int action, int physical);
 void input_mapping_load(const char *save_dir);
 void input_mapping_swap(int action, int physical);
 void input_mapping_reset(void);
-void input_mapping_face_layout(int *mapping, int xbox);
-int input_mapping_default_xbox(void);
+enum { PAD_NINTENDO, PAD_XBOX, PAD_PLAYSTATION, PAD_STYLE_COUNT };
+void input_mapping_face_layout(int *mapping, int style);
+int input_mapping_default_style(void);
+int input_mapping_style(void);
+void input_mapping_bind_style(int player, const int *style);
+const char *input_mapping_style_name(int style);
+const char *input_face_name(int style, int physical);
+int input_mapping_shoulder(int button);
 const char *input_mapping_name(int action);
+int input_mapping_physical_index(int action);
 void input_roster_reset(void);
 void input_roster_begin(void);
 void input_roster_auto_single(void);
 void input_roster_wait(int player);
+void input_roster_enter_game(void);
+int input_roster_accepts_gameplay(int player);
+void input_roster_solo_layout(int enabled);
 int input_roster_ready(int player);
-int input_roster_keyboard(int player);
+int input_roster_keyboard(int player); /* 0 = controller, 1 = WASD, 2 = arrows */
+int input_shared_keyboard(void);
 void input_name_entry(int enabled);
 int input_roster_missing(int player);
 void input_roster_release(int player);

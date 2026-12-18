@@ -13,6 +13,12 @@ FILE *compat_tmpfile(void);                             /* para leer y escribir,
 
 /* Al arrancar: en Windows, el juego trabaja en la carpeta del .exe (data/, save/) y, si no tiene
    consola (doble clic), lo que escribe va a d2port.log, como en la Pi */
+#ifdef _WIN32
+void snapshot_0600(void);
+#endif
 void compat_start(void);
+#ifdef _WIN32
+void compat_update(const char *version, int settings);
+#endif
 
 #endif

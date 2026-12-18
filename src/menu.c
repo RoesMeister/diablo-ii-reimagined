@@ -35,6 +35,19 @@ enum { MODE_STORY, MODE_ECO, MODE_NET_HOST, MODE_NET_JOIN };
 enum { ITEM_ONE, ITEM_TWO, ITEM_NET, ITEM_CINEMA, ITEM_CONTROLS, ITEM_LANG, ITEM_QUIT };
 static const char *const k_items[] = { "UN JUGADOR", "DOS JUGADORES", "RED LOCAL", "CINEMÁTICAS", "CONTROLES", "IDIOMA", "SALIR" };
 #define NUM_ITEMS ((int)(sizeof k_items / sizeof k_items[0]))
+enum { WIDE_MENU_TOP = 262, WIDE_MENU_ROW = 35, WIDE_MENU_WIDTH = 272 };
+enum { CHARACTER_LIST_TOP = 98, CHARACTER_LIST_ROW = 83, CHARACTER_LIST_VISIBLE = 5 };
+enum { SAVE_GRID_X = 34, SAVE_GRID_TOP = 78, SAVE_GRID_ROW = 184, SAVE_GRID_GAP = 8, SAVE_GRID_ROWS = 2 };
+
+static int mouse_wide_choice(const InputState *in, int count, int *selection)
+{
+    int left = (SCREEN_W - WIDE_MENU_WIDTH) / 2;
+    if (!in->mouse_pressed || in->mouse_x < left || in->mouse_x >= left + WIDE_MENU_WIDTH ||
+        in->mouse_y < WIDE_MENU_TOP || in->mouse_y >= WIDE_MENU_TOP + count * WIDE_MENU_ROW)
+        return 0;
+    *selection = (in->mouse_y - WIDE_MENU_TOP) / WIDE_MENU_ROW;
+    return 1;
+}
 
 /* Los menús que siguen, con los mismos botones (el último, VOLVER) */
 static const char *const k_play_opts[] = { "HISTORIA", "ECO DEL ODIO", "VOLVER" };
@@ -55,6 +68,7 @@ static int      s_class_sel;
 static int      s_creator = -1, s_name_key;
 static uint32_t s_class_selected_at;
 static int      s_creation_light;
+static int      s_creation_hardcore, s_join_hardcore;
 static char     s_creation_name[CHARACTER_NAME_MAX + 1];
 /* Amazon, Assassin, Necromancer, Barbarian, Paladin, Sorceress, Warlock, Druid. */
 static const int k_creation_order[] = { 1, 5, 4, 0, 3, 2, 7, 6 };
@@ -133,6 +147,28 @@ static int move_slot(int slot, int direction)
 {
     int n = slot_row_count();
     return slot_at_row((slot_row(slot) + direction + n) % n);
+}
+
+static int save_grid_enabled(void)
+{
+    return !s_dual && s_players == 1;
+}
+
+static int save_grid_columns(void)
+{
+    return SCREEN_W > SCREEN_BASE_W ? 6 : 3;
+}
+
+static int save_grid_width(void)
+{
+    int cols = save_grid_columns();
+    return (SCREEN_W - 2 * SAVE_GRID_X - (cols - 1) * SAVE_GRID_GAP) / cols;
+}
+
+static int save_grid_first(void)
+{
+    int page_size = SAVE_GRID_ROWS * save_grid_columns();
+    return slot_row(s_slot_sel) / page_size * page_size;
 }
 
 static int taken_by_other(int slot);
@@ -228,7 +264,11 @@ const char *menu_language(void)
 
 int menu_mode(void)
 {
-    return s_eco_game;
+    if (s_eco_game)
+        return NET_DISCOVERY_ECO;
+    if (s_mode == MODE_NET_JOIN)
+        return s_join_hardcore ? NET_MODE_HARDCORE : 0;
+    return game_slot_hardcore(s_slots[0]) ? NET_MODE_HARDCORE : 0;
 }
 
 const char *menu_net_ip(void)
@@ -284,6 +324,50 @@ static MenuResult picks_done(void)
     return MENU_START;
 }
 
+/* The first selection sets the campaign mode. A guest follows its host. */
+static int required_hardcore(int player)
+{
+    if (s_eco_game)
+        return 0;
+    if (s_mode == MODE_NET_JOIN)
+        return s_join_hardcore;
+    if (s_dual) {
+        int other = 1 - player;
+        if (s_pk[other].stage == PK_READY)
+            return game_slot_hardcore(s_pk[other].sel + 1);
+    } else {
+        for (int i = 0; i < MAX_LOCAL; i++)
+            if (i != player && s_slots[i] > 0)
+                return game_slot_hardcore(s_slots[i]);
+    }
+    return -1;
+}
+
+static int hardcore_available(void)
+{
+    return required_hardcore(s_creator >= 0 ? s_creator : s_picking) < 0;
+}
+
+static int slot_blocked(int entry, int player)
+{
+    const SlotInfo *info = &s_info[entry];
+    int required = required_hardcore(player);
+    if (info->fallen)
+        note("Fallen Hardcore character");
+    else if (required >= 0 && info->hardcore != required)
+        note(required ? "Hardcore characters only" : "Softcore characters only");
+    else
+        return 0;
+    return 1;
+}
+
+static void fallen_record(const SlotInfo *info, char *line, size_t cap)
+{
+    int diff = info->death_diff >= 0 && info->death_diff < 3 ? info->death_diff : 0;
+    snprintf(line, cap, tr("%s / Act %d / Kills %u / %u:%02u"), tr(k_diffs[diff]), info->death_act,
+             info->kills, info->seconds / 3600, info->seconds / 60 % 60);
+}
+
 /* El jugador que estaba eligiendo ya tiene partida: sigue el otro o se arranca */
 static MenuResult picked(int slot, int cls)
 {
@@ -320,6 +404,7 @@ static int creation_open(int creator, int reserved)
         return 0;
     }
     s_creator = creator;
+    s_creation_hardcore = required_hardcore(creator >= 0 ? creator : s_picking) == 1;
     s_class_sel = s_name_key = 0;
     s_creation_name[0] = '\0';
     s_class_selected_at = s_ticks;
@@ -336,6 +421,7 @@ static void slots_enter(void)
     s_picking = 0;
     /* (con un joystick, o solo el teclado, como antes: de a uno, así un solo control elige por los dos;
        D2_DUAL_PICK=1 lo fuerza, para las pruebas) */
+    memset(s_slots, 0, sizeof s_slots);
     s_dual = s_players == 2 && getenv("D2_DUAL_PICK");
     s_seat_limit = !s_dual && s_players > 1 ? net_device_limit() : 0;
     if (s_seat_limit) {
@@ -410,7 +496,7 @@ static MenuResult slots_dual_tick(const InputState *in)
                 }
             } else if (pk_taken(other, *sel)) {
                 note_player("Ese personaje ya lo eligió el jugador %d", other + 1);
-            } else {
+            } else if (!slot_blocked(*sel, k)) {
                 class_sound(s_info[*sel].cls);
                 s_pk[k].cls = s_info[*sel].cls;
                 s_pk[k].stage = PK_READY;
@@ -465,14 +551,14 @@ MenuResult menu_tick(const InputState *in)
     }
     int back = in->menu_back || in->escape;
     switch (s_state) {
-    case MS_MAIN:
+    case MS_MAIN: {
         if (in->escape)
             return MENU_QUIT;
         if (in->menu_up)
             s_sel = (s_sel + NUM_ITEMS - 1) % NUM_ITEMS;
         if (in->menu_down)
             s_sel = (s_sel + 1) % NUM_ITEMS;
-        if (in->confirm || in->start) {
+        if (mouse_wide_choice(raw, NUM_ITEMS, &s_sel) || in->confirm || in->start) {
             click();
             if (s_sel == ITEM_QUIT)
                 return MENU_QUIT;
@@ -508,18 +594,20 @@ MenuResult menu_tick(const InputState *in)
             s_state = MS_PLAY;
         }
         return MENU_NONE;
+    }
 
-    case MS_PLAY: /* la historia o el Eco del Odio (de uno o dos jugadores, o de la partida en red que se crea) */
+    case MS_PLAY: { /* la historia o el Eco del Odio */
         if (in->menu_up)
             s_play_sel = (s_play_sel + 2) % 3;
         if (in->menu_down)
             s_play_sel = (s_play_sel + 1) % 3;
-        if (back || ((in->confirm || in->start) && s_play_sel == 2)) {
+        int accept = mouse_wide_choice(raw, 3, &s_play_sel) || in->confirm || in->start;
+        if (back || (accept && s_play_sel == 2)) {
             click();
             s_state = s_play_net ? MS_NET : MS_MAIN;
             return MENU_NONE;
         }
-        if (in->confirm || in->start) {
+        if (accept) {
             click();
             s_eco_game = s_play_sel == 1;
             s_mode = s_play_net ? MODE_NET_HOST : s_eco_game ? MODE_ECO : MODE_STORY;
@@ -527,6 +615,7 @@ MenuResult menu_tick(const InputState *in)
             slots_enter();
         }
         return MENU_NONE;
+    }
 
     case MS_SEATS: {
         const PlayerInput *host = &in->player[0];
@@ -541,15 +630,18 @@ MenuResult menu_tick(const InputState *in)
             }
             return MENU_NONE;
         }
-        if (!input_roster_ready(0))
-            return MENU_NONE;
         if (s_seats_joined < s_seat_limit) {
             if (input_roster_ready(s_seats_joined)) {
                 s_slots[s_seats_joined] = 0;
                 s_seat_cursor[s_seats_joined++] = slot_at_row(0);
             }
-            input_roster_wait(s_seats_joined < s_seat_limit ? s_seats_joined : -1);
         }
+        int next_seat = 0;
+        while (next_seat < s_seats_joined && input_roster_ready(next_seat))
+            next_seat++;
+        input_roster_wait(next_seat < s_seat_limit ? next_seat : -1);
+        if (!input_roster_ready(0))
+            return MENU_NONE;
 
         int all_ready = 1;
         for (int i = 0; i < s_seats_joined; i++)
@@ -597,7 +689,7 @@ MenuResult menu_tick(const InputState *in)
                 for (int other = 0; other < s_seats_joined; other++)
                     if (s_slots[other] == selected + 1)
                         note_player("Ese personaje ya lo eligió el jugador %d", other + 1);
-            } else {
+            } else if (!slot_blocked(selected, i)) {
                 class_sound(s_info[selected].cls);
                 picked(selected + 1, s_info[selected].cls);
             }
@@ -618,10 +710,16 @@ MenuResult menu_tick(const InputState *in)
     case MS_SLOTS: {
         if (s_dual)
             return slots_dual_tick(in);
-        if (in->menu_up || in->menu_left)
-            s_slot_sel = move_slot(s_slot_sel, -1);
-        if (in->menu_down || in->menu_right)
-            s_slot_sel = move_slot(s_slot_sel, 1);
+        if (save_grid_enabled() && (in->menu_up || in->menu_down)) {
+            int row = slot_row(s_slot_sel) + (in->menu_up ? -1 : 1) * save_grid_columns();
+            if (row >= 0 && row < slot_row_count())
+                s_slot_sel = slot_at_row(row);
+        } else {
+            if (in->menu_up || in->menu_left)
+                s_slot_sel = move_slot(s_slot_sel, -1);
+            if (in->menu_down || in->menu_right)
+                s_slot_sel = move_slot(s_slot_sel, 1);
+        }
         if (back) {
             click();
             if (s_picking > 0) {
@@ -651,7 +749,30 @@ MenuResult menu_tick(const InputState *in)
             s_state = MS_DELETE;
             return MENU_NONE;
         }
-        if (in->confirm || in->start) {
+        int clicked = 0;
+        if (save_grid_enabled() && raw->mouse_pressed) {
+            int x = raw->mouse_x - SAVE_GRID_X, y = raw->mouse_y - SAVE_GRID_TOP;
+            int width = save_grid_width(), stride = width + SAVE_GRID_GAP;
+            int col = x / stride, cols = save_grid_columns();
+            if (x >= 0 && col < cols && x % stride < width && y >= 0 &&
+                y < SAVE_GRID_ROWS * SAVE_GRID_ROW && y % SAVE_GRID_ROW < SAVE_GRID_ROW - SAVE_GRID_GAP) {
+                int entry = save_grid_first() + y / SAVE_GRID_ROW * cols + col;
+                if (entry < slot_row_count()) {
+                    s_slot_sel = slot_at_row(entry);
+                    clicked = 1;
+                }
+            }
+        } else if (s_picking == 0 && raw->mouse_pressed && raw->mouse_x >= 34 && raw->mouse_x < SCREEN_W - 34 &&
+            raw->mouse_y >= CHARACTER_LIST_TOP && raw->mouse_y < CHARACTER_LIST_TOP + CHARACTER_LIST_VISIBLE * CHARACTER_LIST_ROW) {
+            int selected = slot_row(s_slot_sel);
+            int first = selected >= CHARACTER_LIST_VISIBLE ? selected - CHARACTER_LIST_VISIBLE + 1 : 0;
+            int row = first + (raw->mouse_y - CHARACTER_LIST_TOP) / CHARACTER_LIST_ROW;
+            if (row < slot_row_count()) {
+                s_slot_sel = slot_at_row(row);
+                clicked = 1;
+            }
+        }
+        if (clicked || in->confirm || in->start) {
             if (s_slot_sel == CREATE_ROW) {
                 creation_open(-1, s_picking > 0 ? s_slots[0] - 1 : CREATE_ROW);
                 return MENU_NONE;
@@ -660,6 +781,8 @@ MenuResult menu_tick(const InputState *in)
                 note("Ese personaje ya lo eligió el jugador 1");
                 return MENU_NONE;
             }
+            if (slot_blocked(s_slot_sel, s_picking))
+                return MENU_NONE;
             const SlotInfo *info = &s_info[s_slot_sel];
             class_sound(info->cls);
             return picked(s_slot_sel + 1, info->cls);
@@ -687,6 +810,12 @@ MenuResult menu_tick(const InputState *in)
             return MENU_NONE;
         }
         if (s_state == MS_CLASS) {
+            if (hardcore_available() && (dy || (raw->mouse_pressed &&
+                raw->mouse_x >= SCREEN_W / 2 - 200 && raw->mouse_x <= SCREEN_W / 2 + 200 &&
+                raw->mouse_y >= SCREEN_H - 80 && raw->mouse_y < SCREEN_H - 48))) {
+                s_creation_hardcore = !s_creation_hardcore;
+                click();
+            }
             if (dx) {
                 s_class_sel = (s_class_sel + NUM_CLASSES + dx) % NUM_CLASSES;
                 s_class_selected_at = s_ticks;
@@ -738,6 +867,7 @@ MenuResult menu_tick(const InputState *in)
             } else if (s_name_key == NAME_DONE && len >= 2) {
                 int cls = k_creation_order[s_class_sel];
                 game_set_creation_name(s_creation_slot + 1, s_creation_name);
+                game_set_creation_hardcore(s_creation_slot + 1, s_creation_hardcore);
                 input_name_entry(0);
                 pal_load_menu();
                 if (s_creator >= 0) {
@@ -825,8 +955,11 @@ MenuResult menu_tick(const InputState *in)
         }
         if (in->confirm || in->start) {
             click();
+            if (s_net_found_mode[s_net_find_sel] & NET_DISCOVERY_RUNNING)
+                return MENU_NONE;
             snprintf(s_net_ip, sizeof s_net_ip, "%s", s_net_found[s_net_find_sel]);
-            s_eco_game = s_net_found_mode[s_net_find_sel] == 1;
+            s_eco_game = (s_net_found_mode[s_net_find_sel] & NET_DISCOVERY_ECO) != 0;
+            s_join_hardcore = (s_net_found_mode[s_net_find_sel] & NET_MODE_HARDCORE) != 0;
             net_discover_stop();
             s_players = 2;
             slots_enter();
@@ -886,7 +1019,7 @@ MenuResult menu_tick(const InputState *in)
         }
         return MENU_NONE;
 
-    case MS_DIFF:
+    case MS_DIFF: {
         if (in->menu_up)
             s_diff_sel = (s_diff_sel + s_diff_max) % (s_diff_max + 1);
         if (in->menu_down)
@@ -904,11 +1037,20 @@ MenuResult menu_tick(const InputState *in)
             s_slot_sel = s_pk[0].sel = s_pk[1].sel = slot_at_row(0);
             return MENU_NONE;
         }
-        if (in->confirm || in->start) {
+        int clicked = 0;
+        if (raw->mouse_pressed && raw->mouse_x >= 150 && raw->mouse_x < 484 && raw->mouse_y >= 240) {
+            int difficulty = (raw->mouse_y - 240) / 34;
+            if (difficulty <= s_diff_max) {
+                s_diff_sel = difficulty;
+                clicked = 1;
+            }
+        }
+        if (clicked || in->confirm || in->start) {
             click();
             return MENU_START;
         }
         return MENU_NONE;
+    }
 
     case MS_DELETE:
         if (in->menu_up || in->menu_down || in->menu_left || in->menu_right)
@@ -1014,7 +1156,7 @@ static void draw_main(void)
     char language[96];
     language_menu_label(language, sizeof language);
     for (int i = 0; i < NUM_ITEMS; i++)
-        draw_wide_button((SCREEN_W - 272) / 2, 262 + i * 35,
+        draw_wide_button((SCREEN_W - WIDE_MENU_WIDTH) / 2, WIDE_MENU_TOP + i * WIDE_MENU_ROW,
                          i == ITEM_LANG ? language : i == ITEM_TWO && SCREEN_W > SCREEN_BASE_W ?
                          "LOCAL CO-OP" : k_items[i], i == s_sel);
 
@@ -1023,17 +1165,14 @@ static void draw_main(void)
     font_draw_centered(SCREEN_W / 2, SCREEN_H - 50, buf, 2, COL(R_GRAY, 13));
     if (s_note_ticks > 0) /* (en el navegador: la red local) */
         font_draw_centered(SCREEN_W / 2, SCREEN_H - 72, s_note, font_fit(s_note, 2, 600), COL(R_RED, 13));
-    if (s_sel == 1) {
-        font_draw_centered(SCREEN_W / 2, SCREEN_H - 30, "Jugador 1: el primer joystick que se use o WASD   -   Jugador 2: el segundo o flechas",
-                           1, COL(R_STONE, 12));
-    }
 }
 
 static void draw_select_outline(int x, int y, int w, int h);
+static void draw_save_grid(void);
 
 static void draw_character_list(int x, int width, int slot, int player)
 {
-    enum { VISIBLE = 5, TOP = 98, ROW_H = 83 };
+    enum { VISIBLE = CHARACTER_LIST_VISIBLE, TOP = CHARACTER_LIST_TOP, ROW_H = CHARACTER_LIST_ROW };
     int count = slot_row_count(), selected = slot_row(slot);
     int first = selected >= VISIBLE ? selected - VISIBLE + 1 : 0;
     uint8_t white = COL(R_GRAY, 15), gold = COL(R_GOLD, 15);
@@ -1056,12 +1195,17 @@ static void draw_character_list(int x, int width, int slot, int player)
         const char *name = info->name[0] ? info->name : game_class_name(info->cls);
         int taken = player >= 0 ? pk_taken(1 - player, entry) : taken_by_other(entry + 1);
         uint8_t muted = COL(R_STONE, 10);
-        game_draw_slot_hero(entry + 1, x + 47, y + 76, (int)s_ticks);
+        game_draw_slot_hero(entry + 1, x + 47, y + 76, (int)s_ticks / 2);
         font_draw(x + 92, y + 10, name, font_fit(name, 3, width - 120), taken ? muted : gold);
         char line[96];
         snprintf(line, sizeof line, "Level %d  %s", info->level, game_class_name(info->cls));
         font_draw(x + 92, y + 38, line, font_fit(line, 2, width - 110), taken ? muted : white);
-        if (taken || s_eco_game) {
+        if (info->fallen) {
+            fallen_record(info, line, sizeof line);
+            font_draw(x + 92, y + 58, line, font_fit(line, 2, width - 110), COL(R_RED, 14));
+        } else if (info->hardcore) {
+            font_draw(x + 92, y + 58, tr("Hardcore"), 1, COL(R_RED, 14));
+        } else if (taken || s_eco_game) {
             if (taken)
                 snprintf(line, sizeof line, "Selected by the other player");
             else
@@ -1079,8 +1223,10 @@ static void draw_character_list(int x, int width, int slot, int player)
 static void draw_slots(void)
 {
     draw_menu_background();
-    ui_dark_box(20, 24, SCREEN_W - 40, 521);
-    draw_select_outline(20, 24, SCREEN_W - 40, 521);
+    int grid = save_grid_enabled();
+    int panel_height = grid ? 486 : 521;
+    ui_dark_box(20, 24, SCREEN_W - 40, panel_height);
+    draw_select_outline(20, 24, SCREEN_W - 40, panel_height);
     char title[64];
     if (!s_dual && !input_roster_ready(s_picking)) {
         snprintf(title, sizeof title, tr("PLAYER %d - PRESS A BUTTON TO JOIN"), s_picking + 1);
@@ -1097,14 +1243,28 @@ static void draw_slots(void)
     if (s_dual) {
         draw_character_list(34, SCREEN_W / 2 - 43, s_pk[0].sel, 0);
         draw_character_list(SCREEN_W / 2 + 9, SCREEN_W / 2 - 43, s_pk[1].sel, 1);
+    } else if (grid) {
+        draw_save_grid();
     } else {
         draw_character_list(34, SCREEN_W - 68, s_slot_sel, -1);
     }
-    font_draw_centered(SCREEN_W / 2, 555, "Up / Down: Browse     A: Select     X: Delete     B: Back",
-                       2, COL(R_GRAY, 15));
-    if (s_note_ticks > 0) {
-        ui_dark_box(56, 511, SCREEN_W - 112, 31);
-        font_draw_centered(SCREEN_W / 2, 519, s_note, font_fit(s_note, 2, SCREEN_W - 132), COL(R_RED, 13));
+    if (grid) {
+        const char *hint = tr("A: Select     X: Delete     B: Back");
+        font_draw_centered(SCREEN_W / 2, 524, hint, font_fit(hint, 2, SCREEN_W - 48), COL(R_GRAY, 15));
+    } else {
+        font_draw_centered(SCREEN_W / 2, 555, "Up / Down: Browse     A: Select     X: Delete     B: Back",
+                           2, COL(R_GRAY, 15));
+    }
+    char record[96];
+    const char *footer = s_note_ticks > 0 ? s_note : NULL;
+    if (grid && s_slot_sel != CREATE_ROW && s_info[s_slot_sel].fallen) {
+        fallen_record(&s_info[s_slot_sel], record, sizeof record);
+        footer = record;
+    }
+    if (footer) {
+        int note_y = grid ? 473 : 511;
+        ui_dark_box(56, note_y, SCREEN_W - 112, 31);
+        font_draw_centered(SCREEN_W / 2, note_y + 8, footer, font_fit(footer, 2, SCREEN_W - 132), COL(R_RED, 13));
     }
 }
 /* Contorno del personaje elegido: doble línea dorada con las esquinas
@@ -1237,14 +1397,20 @@ static void draw_creation_prop(const char *path, Sprite *sprite, int x, int y, i
     }
 }
 
+static void draw_campfire(int x, int y)
+{
+    static Sprite fire;
+    draw_creation_prop("data/global/objects/rb/tr/rbtrlitonhth.dcc", &fire, x, y, (int)(SDL_GetTicks() / 100));
+}
+
 static void draw_creation_fire(int x, int y)
 {
-    static Sprite fire, loose_rock, round_rock;
+    static Sprite loose_rock, round_rock;
     const char *loose = "data/global/objects/ry/tr/rytrlitnuhth.dcc";
     const char *round = "data/global/objects/c7/tr/c7trlitnuhth.dcc";
     draw_creation_prop(loose, &loose_rock, x + 70, y - 28, 0);
     draw_creation_prop(round, &round_rock, x - 83, y - 17, 0);
-    draw_creation_prop("data/global/objects/rb/tr/rbtrlitonhth.dcc", &fire, x, y, (int)(s_ticks / 3));
+    draw_campfire(x, y);
     draw_creation_prop(round, &round_rock, x + 96, y + 22, 0);
     draw_creation_prop(loose, &loose_rock, x - 116, y + 30, 0);
 }
@@ -1299,7 +1465,14 @@ static void draw_class_choice(void)
         }
     draw_creation_fire(center, FIRE_Y);
     ui_dark_box(22, SCREEN_H - 66, SCREEN_W - 44, 44);
-    font_draw_centered(center, SCREEN_H - 52, "Left / Right: Class     A: Name     B: Back", 2, COL(R_GRAY, 15));
+    if (!s_eco_game) {
+        const char *mode = tr(s_creation_hardcore ? "Hardcore" : "Softcore");
+        char hint[100];
+        snprintf(hint, sizeof hint, hardcore_available() ? tr("Up / Down: %s") : "%s", mode);
+        font_draw_centered(center, SCREEN_H - 64, hint, font_fit(hint, 2, SCREEN_W - 60),
+                           s_creation_hardcore ? COL(R_RED, 15) : COL(R_GOLD, 15));
+    }
+    font_draw_centered(center, SCREEN_H - 45, "Left / Right: Class     A: Name     B: Back", 2, COL(R_GRAY, 15));
 }
 
 static void draw_character_name(void)
@@ -1436,7 +1609,7 @@ static void draw_choice(const char *title, uint8_t title_col, const char *const 
     draw_logo();
     font_draw_centered(SCREEN_W / 2, 233, title, FONT_EXOCET, title_col);
     for (int i = 0; i < n; i++)
-        draw_wide_button((SCREEN_W - 272) / 2, 262 + i * 35, opts[i], i == sel);
+        draw_wide_button((SCREEN_W - WIDE_MENU_WIDTH) / 2, WIDE_MENU_TOP + i * WIDE_MENU_ROW, opts[i], i == sel);
     int y = 262 + n * 35 + 12;
     while (info && *info) {
         char line[160];
@@ -1496,14 +1669,22 @@ static void draw_net(void)
 static void draw_find(void)
 {
     const char *opts[FIND_SHOWN + 1];
-    for (int i = 0; i < s_net_found_n; i++)
-        opts[i] = s_net_found[i];
+    char labels[FIND_SHOWN][112];
+    for (int i = 0; i < s_net_found_n; i++) {
+        int running = s_net_found_mode[i] & NET_DISCOVERY_RUNNING;
+        snprintf(labels[i], sizeof labels[i], "%s  %d  %s", s_net_found[i],
+                 s_net_found_players[i], tr(running ? "In progress" : "Lobby"));
+        opts[i] = labels[i];
+    }
     opts[s_net_found_n] = "VOLVER";
     char info[128];
     if (s_net_found_n == 0)
         snprintf(info, sizeof info, "%s", tr("Buscando partidas en la red..."));
+    else if (s_net_find_sel < s_net_found_n && (s_net_found_mode[s_net_find_sel] & NET_DISCOVERY_RUNNING))
+        snprintf(info, sizeof info, "%s", tr("Joining a game in progress is unavailable."));
     else if (s_net_find_sel < s_net_found_n)
-        snprintf(info, sizeof info, tr(s_net_found_mode[s_net_find_sel] == 1 ? "Eco del Odio (jugadores: %d)" : "Historia (jugadores: %d)"),
+        snprintf(info, sizeof info, tr(s_net_found_mode[s_net_find_sel] & NET_DISCOVERY_ECO ? "Eco del Odio (jugadores: %d)" :
+                 s_net_found_mode[s_net_find_sel] & NET_MODE_HARDCORE ? "Hardcore (players: %d)" : "Historia (jugadores: %d)"),
                  s_net_found_players[s_net_find_sel]);
     else
         info[0] = '\0';
@@ -1529,12 +1710,13 @@ static void seat_text(int center, int y, int width, const char *label, int font,
 /* Small terrain previews are cached as indexed pixels. The tilesets are
    released after sampling so the lobby does not keep level art in memory. */
 enum { SEAT_GROUND_W = 256, SEAT_GROUND_H = 94, SEAT_GROUND_CENTER_Y = 67, SEAT_GROUND_SHADES = 12 };
+enum { SEAT_GROUND_BONFIRE = NUM_CLASSES, SEAT_BONFIRE_Y = 58 };
 static const struct {
     int act;
     const char *preset;
     int x, y;
     int shift_x, shift_y;
-} k_seat_ground[NUM_CLASSES] = {
+} k_seat_ground[NUM_CLASSES + 1] = {
     [0] = { 5, "expansion/siege/snowbarrba1.ds1", 2, 11, 0, 0 },
     [1] = { 1, "act1/outdoors/4rock.ds1", 5, 4, 0, 0 },
     [2] = { 2, "act2/arcane/summn.ds1", 2, 4, 0, -40 },
@@ -1543,6 +1725,9 @@ static const struct {
     [5] = { 1, "act1/town/towne1.ds1", 32, 16, 12, 8 },
     [6] = { 3, "act3/jungle/bogew.ds1", 14, 17, 0, 0 },
     [7] = { 4, "act4/lava/lavans.ds1", 14, 15, 12, 30 },
+    /* The DS1 places the bonfire at subtile (157,82), two subtiles in
+       along each axis from tile (31,16). The floor includes the stone ring. */
+    [SEAT_GROUND_BONFIRE] = { 1, "act1/town/towne1.ds1", 31, 16, 0, TILE_H / 2 - 2 * SUBTILE_H },
 };
 
 static void seat_ground_stamp(uint8_t *dst, const uint8_t *pixels, int width, int height,
@@ -1634,7 +1819,8 @@ static int seat_ground_load(int cls, uint8_t *image)
     /* Preserve the original DS1 arrangement, including its second floor
        layer (the stone walkway sits on top of the River of Flame's lava). */
     const int origin_x = SEAT_GROUND_W / 2 + k_seat_ground[cls].shift_x;
-    const int origin_y = SEAT_GROUND_CENTER_Y + k_seat_ground[cls].shift_y;
+    const int center_y = cls == SEAT_GROUND_BONFIRE ? SEAT_BONFIRE_Y : SEAT_GROUND_CENTER_Y;
+    const int origin_y = center_y + k_seat_ground[cls].shift_y;
     int drawn = 0;
     for (int layer = 0; layer < preset.num_floors; layer++)
         for (int dy = -RADIUS; dy <= RADIUS; dy++)
@@ -1730,8 +1916,8 @@ static const uint8_t (*seat_ground_palette(int act))[256]
 
 static void draw_seat_ground(int cls, int x, int y, int width)
 {
-    static uint8_t ground[NUM_CLASSES][SEAT_GROUND_W * SEAT_GROUND_H];
-    static int loaded[NUM_CLASSES];
+    static uint8_t ground[NUM_CLASSES + 1][SEAT_GROUND_W * SEAT_GROUND_H];
+    static int loaded[NUM_CLASSES + 1];
     if (!loaded[cls])
         loaded[cls] = seat_ground_load(cls, ground[cls]) ? 1 : -1;
     if (loaded[cls] < 0)
@@ -1741,10 +1927,12 @@ static void draw_seat_ground(int cls, int x, int y, int width)
     int radius = (width < SEAT_GROUND_W ? width : SEAT_GROUND_W) / 2;
     /* Leave room for the arch and gravestones above the floor fade. */
     int black = palette[0][0];
+    /* Keep more of the dirt clearing lit around the bonfire. */
+    int fade = cls == SEAT_GROUND_BONFIRE ? 72 : 152;
     fb_fill_rect(x, y, width, SEAT_GROUND_H, (uint8_t)black);
     for (int row = 0; row < SEAT_GROUND_H; row++) {
-        int dy = row - SEAT_GROUND_CENTER_Y;
-        int radius_y = 25;
+        int dy = row - (cls == SEAT_GROUND_BONFIRE ? SEAT_BONFIRE_Y : SEAT_GROUND_CENTER_Y);
+        int radius_y = cls == SEAT_GROUND_BONFIRE ? 34 : 25;
         if (dy < 0 && cls == 3)
             radius_y = 64;
         if (dy < 0 && cls == 4)
@@ -1756,7 +1944,7 @@ static void draw_seat_ground(int cls, int x, int y, int width)
             uint8_t pixel = ground[cls][row * SEAT_GROUND_W + SEAT_GROUND_W / 2 + dx];
             if (!pixel)
                 continue;
-            int shade = (256 - distance) * (SEAT_GROUND_SHADES - 1) / 152;
+            int shade = (256 - distance) * (SEAT_GROUND_SHADES - 1) / fade;
             if (shade >= SEAT_GROUND_SHADES)
                 shade = SEAT_GROUND_SHADES - 1;
             g_fb.px[(y + row) * SCREEN_W + x + width / 2 + dx] = palette[shade][pixel];
@@ -1764,24 +1952,76 @@ static void draw_seat_ground(int cls, int x, int y, int width)
     }
 }
 
+static void draw_bonfire_scene(int center, int y, int width)
+{
+    draw_seat_ground(SEAT_GROUND_BONFIRE, center - width / 2, y, width);
+    draw_campfire(center, y + SEAT_BONFIRE_Y);
+}
+
+static void draw_save_grid(void)
+{
+    int cols = save_grid_columns(), width = save_grid_width(), first = save_grid_first();
+    int count = slot_row_count(), selected = slot_row(s_slot_sel);
+    for (int i = 0; i < SAVE_GRID_ROWS * cols && first + i < count; i++) {
+        int entry = slot_at_row(first + i);
+        int x = SAVE_GRID_X + (i % cols) * (width + SAVE_GRID_GAP);
+        int y = SAVE_GRID_TOP + (i / cols) * SAVE_GRID_ROW;
+        int center = x + width / 2;
+        ui_dark_box(x, y, width, SAVE_GRID_ROW - SAVE_GRID_GAP);
+        if (first + i == selected)
+            draw_select_outline(x, y, width, SAVE_GRID_ROW - SAVE_GRID_GAP);
+        int ground_y = y + 23, feet_y = ground_y + SEAT_GROUND_CENTER_Y;
+        if (entry == CREATE_ROW) {
+            if (!s_eco_game)
+                draw_bonfire_scene(center, ground_y, width - 10);
+            const char *label = tr(s_eco_game ? "NO CHARACTERS AVAILABLE" : "CREATE NEW CHARACTER");
+            font_draw_centered(center, y + 125, label, font_fit(label, 3, width - 20), COL(R_GOLD, 15));
+        } else {
+            const SlotInfo *info = &s_info[entry];
+            draw_seat_ground(info->cls, x + 5, ground_y, width - 10);
+            game_draw_slot_hero(entry + 1, center + (info->cls == 3 ? 6 : 0),
+                                feet_y + (info->cls == 3 ? 3 : 0), (int)(SDL_GetTicks() / 50));
+            const char *name = info->name[0] ? info->name : game_class_name(info->cls);
+            font_draw_centered(center, y + 125, name, font_fit(name, 3, width - 20), COL(R_GOLD, 15));
+            char line[96];
+            snprintf(line, sizeof line, tr("Nivel %d  %s"), info->level, game_class_name(info->cls));
+            font_draw_centered(center, y + 142, line, font_fit(line, 2, width - 20), COL(R_GRAY, 15));
+            if (info->hardcore) {
+                const char *status = tr(info->fallen ? "Fallen Hardcore character" : "Hardcore");
+                font_draw_centered(center, y + 155, status, font_fit(status, 2, width - 20), COL(R_RED, 15));
+            } else if (s_eco_game) {
+                snprintf(line, sizeof line, tr("Mejor oleada: %d"), info->eco_best);
+                font_draw_centered(center, y + 163, line, font_fit(line, 1, width - 20), COL(R_GRAY, 13));
+            }
+        }
+    }
+    if (count > SAVE_GRID_ROWS * cols) {
+        char position[40];
+        snprintf(position, sizeof position, "%d / %d", selected + 1, count);
+        font_draw_centered(SCREEN_W / 2, 452, position, 2, COL(R_GRAY, 15));
+    }
+}
+
 static void draw_seat_hero(int entry, int cls, int center, int y, int width, int gesture_tick)
 {
-    int source_width = (width - 26) / 2;
-    int x = center - source_width;
+    enum { HEADROOM = 23, SOURCE_H = SEAT_GROUND_H + HEADROOM };
+    int source_width = (width - 26) * 2 / 3;
+    int dest_width = source_width * 3 / 2;
+    int x = center - dest_width / 2;
     int anchor = x + source_width / 2 + (cls == 3 ? 6 : 0);
-    int feet_y = y + SEAT_GROUND_CENTER_Y + (cls == 3 ? 3 : 0);
-    draw_seat_ground(cls, x, y, source_width);
+    int feet_y = y + HEADROOM + SEAT_GROUND_CENTER_Y + (cls == 3 ? 3 : 0);
+    draw_seat_ground(cls, x, y + HEADROOM, source_width);
     if (s_info[entry].used)
-        game_draw_lobby_hero(entry + 1, anchor, feet_y, (int)s_ticks, gesture_tick);
+        game_draw_lobby_hero(entry + 1, anchor, feet_y, (int)(SDL_GetTicks() / 50), gesture_tick);
     else
-        game_draw_class_hero(cls, anchor, feet_y, (int)s_ticks);
+        game_draw_class_hero(cls, anchor, feet_y, (int)(SDL_GetTicks() / 50));
 
     /* Scale the complete scene together, working backwards to avoid overwriting it. */
-    for (int row = SEAT_GROUND_H * 2 - 1; row >= 0; row--) {
+    for (int row = SOURCE_H * 3 / 2 - 1; row >= 0; row--) {
         uint8_t *dst = g_fb.px + (y + row) * SCREEN_W + x;
-        const uint8_t *src = g_fb.px + (y + row / 2) * SCREEN_W + x;
-        for (int col = source_width * 2 - 1; col >= 0; col--)
-            dst[col] = src[col / 2];
+        const uint8_t *src = g_fb.px + (y + row * 2 / 3) * SCREEN_W + x;
+        for (int col = dest_width - 1; col >= 0; col--)
+            dst[col] = src[col * 2 / 3];
     }
 }
 
@@ -1814,13 +2054,14 @@ static void draw_seats(void)
         if (!connected) {
             snprintf(label, sizeof label, tr("PLAYER %d - PRESS A BUTTON TO JOIN"), i + 1);
             seat_text(center, top + 191, width - 24, label, 2, accent);
-            if (i == 0)
-                seat_text(center, top + 221, width - 24, "Enter: Keyboard & Mouse", 1, accent);
+            seat_text(center, top + 221, width - 24, "Enter: WASD", 1, accent);
+            snprintf(label, sizeof label, "%s: %s", tr("Right Ctrl"), tr("TECLADO"));
+            seat_text(center, top + 241, width - 24, label, 1, accent);
             continue;
         }
 
         const int chosen = s_slots[i], entry = chosen ? chosen - 1 : s_seat_cursor[i];
-        if (entry != CREATE_ROW)
+        if (entry != CREATE_ROW || !s_eco_game)
             fb_fill_rect(x + 4, top + 55, width - 8, 236, COL(R_GRAY, 0));
         if (!chosen) {
             fb_line(center - 8, top + 87, center, top + 79, accent);
@@ -1829,9 +2070,11 @@ static void draw_seats(void)
             fb_line(center, top + 288, center + 8, top + 280, accent);
         }
         if (entry == CREATE_ROW) {
-            seat_text(center, top + 162, width - 24,
-                      s_eco_game ? "NO CHARACTERS AVAILABLE" : "CREATE NEW CHARACTER",
-                      FONT_EXOCET, accent);
+            if (!s_eco_game)
+                draw_bonfire_scene(center, top + 131, width - 32);
+            seat_text(center, top + (s_eco_game ? 162 : 293), width - 24,
+                      tr(s_eco_game ? "NO CHARACTERS AVAILABLE" : "CREATE NEW CHARACTER"),
+                      s_eco_game ? FONT_EXOCET : 3, accent);
         } else {
             const SlotInfo *info = &s_info[entry];
             int cls = chosen ? s_classes[i] : info->cls;

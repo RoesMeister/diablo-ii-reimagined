@@ -5,6 +5,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /* La red local (docs/plan-lan.md): cada máquina corre la partida entera y por la red solo van los
    controles de cada tick (lockstep). Una crea la partida (el anfitrión) y las otras se conectan por
@@ -17,6 +18,7 @@
 #define NET_DELAY     3    /* ticks de demora de los controles (120 ms) */
 
 enum { NET_OFF, NET_HOST, NET_CLIENT };
+enum { NET_DISCOVERY_ECO = 1, NET_DISCOVERY_RUNNING = 2, NET_MODE_HARDCORE = 4 };
 
 /* Lo que manda el anfitrión al empezar: igual en todas las máquinas */
 typedef struct GameplaySettings {
@@ -46,16 +48,29 @@ typedef struct {
     size_t      save_len[MAX_LOCAL];
 } NetLocal;
 
+int  net_character_matches(const char *save, size_t len, int mode);
 int  net_host(int port, const NetLocal *mine);                  /* 0 = escuchando */
 int  net_join(const char *host, int port, const NetLocal *mine); /* 0 = conectado (sigue en net_poll) */
 void net_poll(void);   /* acepta, lee y manda lo pendiente, sin bloquear */
 int  net_role(void);   /* NET_OFF, NET_HOST o NET_CLIENT */
+void net_probe_source(FILE *file);
+void net_probe_request(FILE *file);
+int  net_probe_complete(void);
 /* Los jugadores que hay hasta ahora (el anfitrión: los que se unieron; los otros: los que avisó) */
 int  net_lobby(int *cls, int *level, int *owner, int *diffmax, int max); /* (diffmax: la más alta abierta; NULL = no) */
 int  net_start(int diff, int mode, int terror, uint32_t seed, long long epoch, GameplaySettings gameplay); /* el anfitrión: a jugar */
 const NetStart *net_started(void); /* NULL hasta que llega START */
 void net_send_input(uint32_t tick, const PlayerInput *in, int n); /* los de esta máquina para ese tick */
 int  net_frame(uint32_t tick, PlayerInput *all);                  /* 1 = ya están los de todos para ese tick */
+typedef struct NetHostJoin {
+    int player, local_seat, slot, cls, owner;
+    char *save;
+    size_t save_len;
+} NetHostJoin;
+int  net_queue_host_join(NetHostJoin join); /* takes ownership of save on success */
+int  net_request_guest_join(NetHostJoin join);
+int  net_guest_join_pending(void);
+int  net_take_host_join(uint32_t tick, NetHostJoin *join); /* caller frees save */
 void net_send_hash(uint32_t tick, uint64_t hash);
 const char *net_error(void); /* NULL = bien; si no, por qué se cortó */
 void net_close(void);

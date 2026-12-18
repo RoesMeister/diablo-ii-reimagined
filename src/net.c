@@ -139,7 +139,7 @@ static ssize_t sock_recv(int fd, void *b, size_t n)
 #ifndef D2_VERSION
 #define D2_VERSION "dev"
 #endif
-#define NET_MAGIC_TEXT "D2PN7 " D2_VERSION
+#define NET_MAGIC_TEXT "D2PN10 " D2_VERSION
 /* (entera en el ejecutable: package-release.sh revisa que la Pi y Windows sean de la misma versión) */
 const char d2_net_magic[] = NET_MAGIC_TEXT;
 #define NET_MAGIC d2_net_magic
@@ -147,7 +147,9 @@ const char d2_net_magic[] = NET_MAGIC_TEXT;
 #define NET_HRING   64  /* resúmenes del estado guardados */
 #define NET_TIMEOUT 15  /* Seconds without a complete message during a game. */
 
-enum { M_HELLO = 1, M_WELCOME, M_LOBBY, M_START, M_INPUT, M_FRAME, M_HASH, M_ERROR };
+enum { M_HELLO = 1, M_WELCOME, M_LOBBY, M_START, M_INPUT, M_FRAME, M_HASH, M_ERROR,
+       M_PROBE_REQUEST, M_PROBE_CHUNK, M_PROBE_END, M_HOST_JOIN, M_GUEST_JOIN, M_GUEST_JOIN_REFUSED };
+#define NET_JOIN_SAVE_LIMIT (1024u * 1024u)
 
 typedef struct {
     int      fd;                 /* -1 = esta misma (el anfitrión) o libre */
@@ -155,7 +157,8 @@ typedef struct {
     uint8_t *in, *out;
     size_t   in_len, in_cap, out_len, out_cap;
     int      hello;              /* ya dijo quién es */
-    int      num, first;         /* sus jugadores: cuántos y el primero en la partida */
+    long     probe_pos, probe_end;
+    int      num, seats[MAX_LOCAL]; /* local input index to session seat */
     int      cls[MAX_LOCAL], level[MAX_LOCAL], diffmax[MAX_LOCAL];
     char    *save[MAX_LOCAL];
     size_t   save_len[MAX_LOCAL];
@@ -182,9 +185,14 @@ static PlayerInput s_pend[NET_RING][MAX_PLAYERS];
 static uint32_t    s_pend_tick[NET_RING];
 static uint8_t     s_pend_have[NET_RING][NET_MAX_PEERS];
 static uint32_t    s_next_build; /* el anfitrión: el próximo tick a repartir */
+static NetHostJoin s_host_join;
+static uint32_t    s_host_join_tick = UINT32_MAX;
+static int         s_guest_join_slot, s_guest_join_seat = -1;
 static uint32_t    s_my_hash_tick[NET_HRING];
 static uint64_t    s_my_hash[NET_HRING];
 static uint8_t     s_my_hash_have[NET_HRING];
+static FILE       *s_probe_source, *s_probe_sink;
+static int         s_probe_done;
 
 static void fail(const char *msg);
 
@@ -316,6 +324,62 @@ static void broadcast(Msg *m) /* a todos los que están conectados (el anfitrió
             send_to(&s_peer[i], m);
 }
 
+void net_probe_source(FILE *file)
+{
+    s_probe_source = file;
+}
+
+void net_probe_request(FILE *file)
+{
+    long offset = ftell(file);
+    if (offset < 0) {
+        fail("Could not locate LAN synchronization history");
+        return;
+    }
+    s_probe_sink = file;
+    s_probe_done = 0;
+    Msg m;
+    m_begin(&m, M_PROBE_REQUEST);
+    m_bytes(&m, NET_MAGIC, strlen(NET_MAGIC) + 1);
+    m_u64(&m, (uint64_t)offset);
+    send_to(&s_peer[0], &m);
+    free(m.d);
+    flush_all();
+}
+
+int net_probe_complete(void)
+{
+    return s_probe_done;
+}
+
+/* Bound the queued output and leave the host's append position untouched. */
+static void pump_probe(Peer *p)
+{
+    if (!p->probe_end || p->probe_pos >= p->probe_end || p->out_len || !s_probe_source)
+        return;
+    uint8_t bytes[16384];
+    long end = ftell(s_probe_source);
+    long remaining = p->probe_end - p->probe_pos;
+    size_t count = remaining < (long)sizeof bytes ? (size_t)remaining : sizeof bytes;
+    if (end < 0 || fseek(s_probe_source, p->probe_pos, SEEK_SET) != 0)
+        return;
+    size_t got = fread(bytes, 1, count, s_probe_source);
+    if (fseek(s_probe_source, end, SEEK_SET) != 0 || got != count)
+        return;
+    Msg m;
+    m_begin(&m, M_PROBE_CHUNK);
+    m_bytes(&m, bytes, count);
+    send_to(p, &m);
+    free(m.d);
+    p->probe_pos += (long)count;
+    if (p->probe_pos == p->probe_end) {
+        m_begin(&m, M_PROBE_END);
+        m_u64(&m, (uint64_t)p->probe_end);
+        send_to(p, &m);
+        free(m.d);
+    }
+}
+
 static void set_socket(int fd)
 {
 #ifdef __EMSCRIPTEN__
@@ -414,6 +478,8 @@ static void set_local(Peer *p, const NetLocal *mine)
 
 static void reset_state(void)
 {
+    s_probe_source = s_probe_sink = NULL;
+    s_probe_done = 0;
     for (int i = 0; i < NET_MAX_PEERS; i++)
         peer_free(&s_peer[i]);
     s_npeers = 0;
@@ -429,6 +495,10 @@ static void reset_state(void)
         s_pend_tick[i] = s_frame_tick[i] = UINT32_MAX;
     s_next_build = 0;
     s_departed_players = 0;
+    free(s_host_join.save);
+    s_host_join = (NetHostJoin){0};
+    s_host_join_tick = UINT32_MAX;
+    s_guest_join_seat = -1;
     s_lobby_n = 0;
 }
 
@@ -436,8 +506,32 @@ static int      s_host_mode; /* lo que anuncia el anfitrión (NetLocal.mode) */
 static unsigned s_host_id;   /* un número de esta partida: el que busca junta las respuestas de la misma
                                 (la misma máquina contesta por su IP y por 127.0.0.1) */
 
+int net_character_matches(const char *save, size_t len, int mode)
+{
+    static const char key[] = "hardcore ";
+    int hardcore = 0;
+    while (save && len) {
+        const char *end = memchr(save, '\n', len);
+        size_t line_len = end ? (size_t)(end - save) : len;
+        if (line_len >= sizeof key && !memcmp(save, key, sizeof key - 1)) {
+            if (hardcore || save[sizeof key - 1] != '0' ||
+                line_len <= sizeof key || save[sizeof key] != ' ')
+                return 0;
+            hardcore = 1;
+        }
+        if (!end)
+            break;
+        len -= line_len + 1;
+        save = end + 1;
+    }
+    return hardcore == ((mode & NET_MODE_HARDCORE) != 0);
+}
+
 int net_host(int port, const NetLocal *mine)
 {
+    for (int k = 0; k < mine->num; k++)
+        if (!net_character_matches(mine->save[k], mine->save_len[k], mine->mode))
+            return -1;
     net_close();
     reset_state();
     sock_init();
@@ -572,6 +666,8 @@ int net_join(const char *host, int port, const NetLocal *mine)
     h->used = h->hello = 1;
     h->fd = fd;
     h->seen = time(NULL);
+    if (getenv("D2_NET_PROBE_FETCH"))
+        return 0;
     Msg m;
     m_begin(&m, M_HELLO);
     m_bytes(&m, NET_MAGIC, strlen(NET_MAGIC) + 1);
@@ -604,6 +700,38 @@ static void put_frame(uint32_t tick, const PlayerInput *all, int n)
     s_frame_ok[i] = 1;
 }
 
+static void publish_host_join(uint32_t tick, PlayerInput *input)
+{
+    NetHostJoin *join = &s_host_join;
+    Peer *host = &s_peer[join->owner];
+    int player = join->player;
+    s_host_join_tick = tick;
+    s_departed_players &= ~(1u << player);
+    input[player] = (PlayerInput){0};
+    for (unsigned offset = 1; offset < NET_RING; offset++) {
+        unsigned i = (tick + offset) % NET_RING;
+        if (s_pend_tick[i] == tick + offset)
+            s_pend[i][player] = (PlayerInput){0};
+    }
+    if (host->num == join->local_seat)
+        host->num++;
+    host->seats[join->local_seat] = player;
+    if (s_start.num_players == player)
+        s_start.num_players++;
+    s_start.owner[player] = join->owner;
+    Msg m;
+    m_begin(&m, M_HOST_JOIN);
+    m_u32(&m, tick);
+    m_u8(&m, player);
+    m_u8(&m, join->cls);
+    m_u8(&m, join->owner);
+    m_u8(&m, join->local_seat);
+    m_u32(&m, (uint32_t)join->save_len);
+    m_bytes(&m, join->save, join->save_len);
+    broadcast(&m);
+    free(m.d);
+}
+
 /* El anfitrión: reparte los ticks que ya tienen los controles de todas las máquinas */
 static void build_frames(void)
 {
@@ -616,12 +744,14 @@ static void build_frames(void)
             if (s_pend_tick[i] != t)
                 return;
             for (int p = 0; p < s_npeers && all; p++)
-                all = !s_peer[p].used || s_pend_have[i][p];
+                all = !s_peer[p].used || !s_peer[p].hello || s_pend_have[i][p];
         } else { /* (los primeros, quietos) */
             memset(s_pend[i], 0, sizeof s_pend[i]);
         }
         if (!all)
             return;
+        if (s_host_join.save && s_host_join_tick == UINT32_MAX)
+            publish_host_join(t, s_pend[i]);
         for (int p = 0; p < s_start.num_players; p++) {
             if (s_pend[i][p].disconnected)
                 s_departed_players |= 1u << p;
@@ -654,11 +784,72 @@ static void host_input(int peer, uint32_t tick, const PlayerInput *in, int n)
     }
     Peer *p = &s_peer[peer];
     for (int k = 0; k < n && k < p->num; k++) {
-        s_pend[i][p->first + k] = in[k];
-        s_pend[i][p->first + k].disconnected = p->first + k != 0 && in[k].disconnected != 0;
+        int seat = p->seats[k];
+        s_pend[i][seat] = in[k];
+        s_pend[i][seat].disconnected = in[k].disconnected != 0;
     }
     s_pend_have[i][peer] = 1;
     build_frames();
+}
+
+static int queue_player_join(NetHostJoin join)
+{
+    Peer *owner = &s_peer[join.owner];
+    if (s_role != NET_HOST || !s_started || s_has_err || s_host_join.save ||
+        !join.save || !join.save_len || join.save_len > NET_JOIN_SAVE_LIMIT ||
+        !net_character_matches(join.save, join.save_len, s_start.mode) ||
+        join.player < 0 || join.player >= MAX_PLAYERS || join.player > s_start.num_players ||
+        join.local_seat < 0 || join.local_seat >= MAX_LOCAL || join.local_seat > owner->num)
+        return 0;
+    if (join.local_seat < owner->num &&
+        (owner->seats[join.local_seat] != join.player ||
+         !(s_departed_players & (1u << join.player))))
+        return 0;
+    if (join.local_seat == owner->num && join.player != s_start.num_players)
+        return 0;
+    s_host_join = join;
+    s_host_join_tick = UINT32_MAX;
+    return 1;
+}
+
+int net_queue_host_join(NetHostJoin join)
+{
+    join.owner = 0;
+    return queue_player_join(join);
+}
+
+int net_request_guest_join(NetHostJoin join)
+{
+    if (s_role != NET_CLIENT || !s_started || s_has_err || s_guest_join_seat >= 0 ||
+        !join.save || !join.save_len || join.save_len > NET_JOIN_SAVE_LIMIT)
+        return 0;
+    Msg m;
+    m_begin(&m, M_GUEST_JOIN);
+    m_u8(&m, join.local_seat);
+    m_u8(&m, join.cls);
+    m_u32(&m, (uint32_t)join.save_len);
+    m_bytes(&m, join.save, join.save_len);
+    send_to(&s_peer[0], &m);
+    free(m.d);
+    s_guest_join_slot = join.slot;
+    s_guest_join_seat = join.local_seat;
+    flush_all();
+    return 1;
+}
+
+int net_guest_join_pending(void)
+{
+    return s_guest_join_seat >= 0;
+}
+
+int net_take_host_join(uint32_t tick, NetHostJoin *join)
+{
+    if (!s_host_join.save || s_host_join_tick != tick)
+        return 0;
+    *join = s_host_join;
+    s_host_join = (NetHostJoin){0};
+    s_host_join_tick = UINT32_MAX;
+    return 1;
 }
 
 void net_send_input(uint32_t tick, const PlayerInput *in, int n)
@@ -759,6 +950,10 @@ static void on_hello(int pi, Rd *r)
         p->diffmax[k] = (int)r_u8(r);
         uint32_t n = r_u32(r);
         const uint8_t *d = r_bytes(r, n);
+        if (!d || !net_character_matches((const char *)d, n, s_host_mode)) {
+            refuse(p, s_host_mode & NET_MODE_HARDCORE ? "Hardcore characters only" : "Softcore characters only");
+            return;
+        }
         p->save[k] = malloc((size_t)n + 1);
         if (p->save[k] && d) {
             memcpy(p->save[k], d, n);
@@ -822,6 +1017,43 @@ static void on_message(int pi, int type, Rd *r)
     Peer *p = &s_peer[pi];
     p->seen = time(NULL);
     switch (type) {
+    case M_PROBE_REQUEST:
+        if (s_role == NET_HOST && !p->hello && p->probe_pos == p->probe_end &&
+            s_started && s_probe_source) {
+            size_t len = strlen(NET_MAGIC) + 1;
+            const uint8_t *magic = r_bytes(r, len);
+            uint64_t offset = r_u64(r);
+            long end = fflush(s_probe_source) == 0 ? ftell(s_probe_source) : -1;
+            if (!magic || r->bad || memcmp(magic, NET_MAGIC, len) || end < 0 ||
+                offset != (uint64_t)p->probe_pos || offset > (uint64_t)end) {
+                refuse(p, "Invalid LAN synchronization history position");
+                break;
+            }
+            p->probe_end = end;
+            if (p->probe_pos == p->probe_end) {
+                Msg m;
+                m_begin(&m, M_PROBE_END);
+                m_u64(&m, (uint64_t)end);
+                send_to(p, &m);
+                free(m.d);
+            }
+        }
+        break;
+    case M_PROBE_CHUNK:
+        if (s_role == NET_CLIENT && s_probe_sink && !s_probe_done &&
+            fwrite(r->d, 1, r->len, s_probe_sink) != r->len)
+            fail("Could not write LAN synchronization probe");
+        break;
+    case M_PROBE_END:
+        if (s_role == NET_CLIENT && s_probe_sink) {
+            uint64_t end = r_u64(r);
+            long received = ftell(s_probe_sink);
+            if (r->bad || received < 0 || (uint64_t)received != end)
+                fail("Incomplete LAN synchronization history");
+            else
+                s_probe_done = 1;
+        }
+        break;
     case M_HELLO:
         if (s_role == NET_HOST && !p->hello)
             on_hello(pi, r);
@@ -851,6 +1083,66 @@ static void on_message(int pi, int type, Rd *r)
                 memcpy(in, d, (size_t)n * sizeof *in);
                 host_input(pi, tick, in, n);
             }
+        }
+        break;
+    case M_GUEST_JOIN:
+        if (s_role == NET_HOST && s_started && p->hello) {
+            int seat = r_u8(r);
+            int cls = r_u8(r);
+            uint32_t len = r_u32(r);
+            const uint8_t *save = r_bytes(r, len);
+            char *copy = save && len && len <= NET_JOIN_SAVE_LIMIT && seat < p->num ?
+                malloc((size_t)len + 1) : NULL;
+            if (copy) {
+                memcpy(copy, save, len);
+                copy[len] = '\0';
+                NetHostJoin join = {
+                    .player = p->seats[seat], .local_seat = seat, .cls = cls, .owner = pi,
+                    .save = copy, .save_len = len
+                };
+                if (queue_player_join(join))
+                    break;
+                free(copy);
+            }
+            Msg m;
+            m_begin(&m, M_GUEST_JOIN_REFUSED);
+            send_to(p, &m);
+            free(m.d);
+        }
+        break;
+    case M_GUEST_JOIN_REFUSED:
+        if (s_role == NET_CLIENT)
+            s_guest_join_seat = -1;
+        break;
+    case M_HOST_JOIN:
+        if (s_role == NET_CLIENT && s_started) {
+            uint32_t tick = r_u32(r);
+            int player = r_u8(r);
+            int cls = r_u8(r);
+            int owner = r_u8(r);
+            int seat = r_u8(r);
+            uint32_t len = r_u32(r);
+            const uint8_t *save = r_bytes(r, len);
+            if (!save || !len || len > NET_JOIN_SAVE_LIMIT || s_host_join.save ||
+                player >= MAX_PLAYERS || owner >= NET_MAX_PEERS || seat >= MAX_LOCAL) {
+                fail("Invalid host player join");
+                break;
+            }
+            char *copy = malloc((size_t)len + 1);
+            if (!copy) {
+                fail("Could not load joining player");
+                break;
+            }
+            memcpy(copy, save, len);
+            copy[len] = '\0';
+            int local = owner == s_start.me && seat == s_guest_join_seat;
+            s_host_join = (NetHostJoin){
+                .player = player, .local_seat = seat, .slot = local ? s_guest_join_slot : 0,
+                .cls = cls, .owner = owner, .save = copy, .save_len = len
+            };
+            if (local)
+                s_guest_join_seat = -1;
+            s_host_join_tick = tick;
         }
         break;
     case M_FRAME:
@@ -903,15 +1195,20 @@ static void peer_closed(int pi)
     sock_close(p->fd);
     p->fd = -1;
     if (s_role == NET_HOST && pi > 0) {
-        if (s_started)
+        if (s_host_join.save && s_host_join.owner == pi && s_host_join_tick == UINT32_MAX) {
+            free(s_host_join.save);
+            s_host_join = (NetHostJoin){0};
+        }
+        if (s_started && was)
             for (int k = 0; k < p->num; k++)
-                s_departed_players |= 1u << (p->first + k);
+                s_departed_players |= 1u << p->seats[k];
         peer_free(p);
         if (was && !s_started)
             send_lobby();
         return;
     }
-    fail(msg);
+    if (!s_probe_done)
+        fail(msg);
 }
 
 static void read_peer(int pi)
@@ -958,7 +1255,7 @@ void net_poll(void)
 {
     if (s_role == NET_OFF)
         return;
-    if (s_role == NET_HOST && s_listen >= 0 && !s_started) {
+    if (s_role == NET_HOST && s_listen >= 0 && (!s_started || s_probe_source)) {
         for (;;) {
 #ifdef __EMSCRIPTEN__
             int fd = web_net_accept(s_listen);
@@ -985,7 +1282,7 @@ void net_poll(void)
                 s_npeers = slot + 1;
         }
     }
-    if (s_role == NET_HOST && s_udp >= 0 && !s_started) { /* "¿hay partidas?" */
+    if (s_role == NET_HOST && s_udp >= 0 && !s_has_err) { /* "¿hay partidas?" */
         for (;;) {
             char q[16];
             struct sockaddr_in from;
@@ -995,7 +1292,14 @@ void net_poll(void)
                 break;
             if (k >= 5 && memcmp(q, "D2PN?", 5) == 0) {
                 char a[40]; /* (el número entero: con 16 se cortaba y sendto leía de más) */
-                int n = snprintf(a, sizeof a, "D2PN!%d %d %u", lobby_count(), s_host_mode, s_host_id);
+                int players = lobby_count(), mode = s_host_mode;
+                if (s_started) {
+                    players = 0;
+                    for (int i = 0; i < s_start.num_players; i++)
+                        players += !(s_departed_players & (1u << i));
+                    mode |= NET_DISCOVERY_RUNNING;
+                }
+                int n = snprintf(a, sizeof a, "D2PN!%d %d %u", players, mode, s_host_id);
                 if (n > 0 && n < (int)sizeof a)
                     sendto(s_udp, a, n, 0, (struct sockaddr *)&from, fl);
             }
@@ -1015,6 +1319,8 @@ void net_poll(void)
         read_peer(i);
         if (s_has_err)
             break;
+        if (s_role == NET_HOST && s_peer[i].used && s_peer[i].fd >= 0)
+            pump_probe(&s_peer[i]);
         if (s_peer[i].used && s_peer[i].fd >= 0 && time(NULL) - s_peer[i].seen > NET_TIMEOUT && s_started) {
             peer_closed(i);
             if (s_has_err)
@@ -1057,7 +1363,7 @@ int net_lobby(int *cls, int *level, int *owner, int *diffmax, int max)
 
 int net_start(int diff, int mode, int terror, uint32_t seed, long long epoch, GameplaySettings gameplay)
 {
-    if (s_role != NET_HOST || s_started)
+    if (s_role != NET_HOST || s_started || mode != s_host_mode)
         return -1;
     NetStart *s = &s_start;
     s->gameplay = gameplay;
@@ -1072,9 +1378,9 @@ int net_start(int diff, int mode, int terror, uint32_t seed, long long epoch, Ga
         Peer *p = &s_peer[i];
         if (!p->used || (i > 0 && !p->hello))
             continue;
-        p->first = s->num_players;
         for (int k = 0; k < p->num && s->num_players < MAX_PLAYERS; k++) {
             int j = s->num_players++;
+            p->seats[k] = j;
             s->owner[j] = i;
             s->cls[j] = p->cls[k];
             s->save_len[j] = p->save_len[k];
@@ -1120,7 +1426,7 @@ int net_start(int diff, int mode, int terror, uint32_t seed, long long epoch, Ga
     }
     s->me = 0;
     s_started = 1;
-    if (s_listen >= 0) { /* ya no entra nadie */
+    if (s_listen >= 0 && !getenv("D2_NET_PROBE_RECORD")) { /* Only probe clients enter after start. */
 #ifdef __EMSCRIPTEN__
         web_net_stop(s_listen); /* (la conexión con el servidor sigue: por ahí pasan las otras, en s_ctrl) */
 #else
@@ -1165,6 +1471,9 @@ void net_close(void)
     s_npeers = 0;
     s_role = NET_OFF;
     s_started = 0;
+    free(s_host_join.save);
+    s_host_join = (NetHostJoin){0};
+    s_host_join_tick = UINT32_MAX;
 }
 
 /* ---- Buscar partidas ---- */

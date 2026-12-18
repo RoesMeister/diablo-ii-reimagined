@@ -998,7 +998,7 @@
 1016	Regola l’intensità delle linee di scansione. Il 100% — corrisponde al filtro CRT precedente.
 1017	Regola la curvatura dello schermo sui renderer accelerati compatibili.
 1018	Mantieni tutta l’immagine nella cornice durante la curvatura.
-1019	Regola finché il pentagramma è appena visibile. Premi A per tornare al 100%.
+1019	Inizia al 100%. Usa il pentagramma tenue come riferimento. Mantieni leggibili le zone scure. A: ripristina.
 1020	Prova un contrasto maggiore tra rosso e verde o blu e giallo.
 1021	Ripristina filtri video e luminosità.
 1022	Usa l’uscita colore a 16 bit.
@@ -1127,3 +1127,56 @@
 1134	Attivo applica le regole originali di Diablo II. L’equipaggiamento indossato rimane sul cadavere e si può recuperare.
 1135	Attivo applica le regole originali di Diablo II. Nessuna perdita di PE in Normale. Incubo costa il 5 per cento e Inferno il 10 per cento dei PE necessari per il prossimo livello.
 1136	Conferma a destra
+
+1137	LAYOUT DEL CONTROLLER
+
+1138	Ctrl destro
+1139	Muovi in alto
+1140	Muovi in basso
+1141	Muovi a sinistra
+1142	Muovi a destra
+1143	Slot cintura %d
+1144	Premi un tasto
+1145	Tasto già in uso
+1146	Tasto riservato
+1147	Impossibile salvare le impostazioni della tastiera
+1148	DIMENSIONE TESTO PERSONALE
+1149	DIMENSIONE MAPPA PERSONALE
+1150	DIMENSIONE MAPPA GRANDE
+1151	DIMENSIONE MINIMAPPA PERSONALE
+1152	DIMENSIONE MAPPA GRANDE PERSONALE
+1153	CONTROLLER SENZA STICK
+1154	LB+Giù
+1155	LB+Sinistra
+1156	LB+Destra
+1157	LB+Su
+1158	LT+Croce
+1159	Stick destro: Scorri   Sinistra/Destra: Pagina   B: Chiudi
+1160	Sinistra/Destra: Scorri   A: Seleziona   B: Chiudi
+1161	TASTO CORSA
+1162	Tieni premuto per cambiare passo. Premi una volta per alternare camminata e corsa.
+1163	Completo
+1164	Compatto
+1165	%.0f FPS   Logica %.1f ms
+1166	Compatto mostra FPS e tempo logico in un angolo. Completo mostra i tempi dettagliati.
+1167	CONFIGURAZIONE STICK
+1168	Due stick
+1169	Uno stick
+1170	Senza stick
+1171	LT+Up
+1172	LT+Right
+1173	Hardcore
+1174	Normale
+1175	Personaggio Hardcore caduto
+1176	Hardcore è disponibile nella campagna in solitaria.
+1177	Su / Giù: %s
+1178	%s / Atto %d / Uccisioni %u / %u:%02u
+1179	Solo personaggi Hardcore
+1180	Solo personaggi normali
+1181	Hardcore (giocatori: %d)
+1182	Ostilità PvP
+1183	Devi essere in città ed entrambi devono essere di livello 9.
+1184	Ostilità dichiarata
+1185	Ostilità terminata
+1186	Scegli un giocatore e conferma in città. Entrambi devono essere almeno di livello 9.
+1187	Attendi prima di usare un crocevia o un portale cittadino.

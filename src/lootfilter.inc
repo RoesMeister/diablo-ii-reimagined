@@ -234,7 +234,7 @@ static int loot_display_amount(const Item *it)
 static int loot_decision(const Player *p, const Item *it)
 {
     const LootProfile *profile = loot_for(p);
-    if (!profile->enabled || is_quest_item(it->type))
+    if (!profile->enabled || is_quest_item(it->type) || !strcmp(it->type->code, "ear"))
         return LF_SHOW;
     int potion = is_potion(it->type) || it->type->throw_missile;
     int category = -1;

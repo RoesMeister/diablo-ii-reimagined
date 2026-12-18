@@ -1087,7 +1087,7 @@
 { "Adjust scanline strength. 100% matches the previous CRT filter.", "Настройте интенсивность строк развёртки. 100% соответствует прежнему ЭЛТ-фильтру." },
 { "Adjust screen curvature on supported accelerated renderers.", "Настройте кривизну экрана при поддержке аппаратного ускорения." },
 { "Keep the whole image inside the frame while curving the interior.", "Сохраняет всё изображение внутри рамки при изгибе." },
-{ "Adjust until the pentagram below is just visible. Press A to reset to 100%.", "Настройте так, чтобы пентаграмма была едва видна. A возвращает 100%." },
+{ "Start at 100%. Use the faint pentagram as a guide. Keep dark areas readable. A: reset.", "Начните со 100%. Слабая пентаграмма служит ориентиром. Тёмные участки должны оставаться различимыми. A: сброс." },
 { "Try extra contrast for red/green or blue/yellow colors.", "Попробуйте усилить контраст красного и зелёного или синего и жёлтого." },
 { "Reset the display filters and brightness.", "Сбросить фильтры экрана и яркость." },
 { "Use 16-bit color output.", "Использовать 16-битный цвет." },
@@ -1241,3 +1241,66 @@
 
 /* Face button layout */
 { "Confirm on the right", "Подтверждение справа" },
+
+/* Controller layout setting */
+{ "CONTROLLER STYLE", "РАСКЛАДКА КОНТРОЛЛЕРА" },
+
+/* Shared keyboard input */
+{ "Right Ctrl", "Правый Ctrl" },
+
+/* Keyboard remapping */
+{ "Move Up", "Движение вверх" },
+{ "Move Down", "Движение вниз" },
+{ "Move Left", "Движение влево" },
+{ "Move Right", "Движение вправо" },
+{ "Belt Slot %d", "Ячейка пояса %d" },
+{ "Press a key", "Нажмите клавишу" },
+{ "Key already in use", "Клавиша уже используется" },
+{ "Reserved key", "Зарезервированная клавиша" },
+{ "Could not save keyboard settings", "Не удалось сохранить настройки клавиатуры" },
+
+/* Personal split-screen sizes */
+{ "PERSONAL TEXT SIZE", "ЛИЧНЫЙ РАЗМЕР ТЕКСТА" },
+{ "PERSONAL MAP SIZE", "ЛИЧНЫЙ РАЗМЕР КАРТЫ" },
+
+/* Separate automap sizes */
+{ "FULL MAP SIZE", "РАЗМЕР БОЛЬШОЙ КАРТЫ" },
+{ "PERSONAL MINIMAP SIZE", "ЛИЧНЫЙ РАЗМЕР МИНИ-КАРТЫ" },
+{ "PERSONAL FULL MAP SIZE", "ЛИЧНЫЙ РАЗМЕР БОЛЬШОЙ КАРТЫ" },
+
+/* Stickless controller */
+{ "STICKLESS CONTROLLER", "КОНТРОЛЛЕР БЕЗ СТИКОВ" },
+{ "LB+Down", "LB+Вниз" },
+{ "LB+Left", "LB+Влево" },
+{ "LB+Right", "LB+Вправо" },
+{ "LB+Up", "LB+Вверх" },
+{ "LT+D-pad", "LT+Крестовина" },
+{ "Right stick: Scroll   Left/Right: Page   B: Close", "Правый стик: Прокрутка   Влево/вправо: Страница   B: Закрыть" },
+{ "Left/Right: Scroll   A: Select   B: Close", "Влево/вправо: Прокрутка   A: Выбрать   B: Закрыть" },
+{ "RUN BUTTON", "КНОПКА БЕГА" },
+{ "Hold to change pace temporarily, or press once to switch between walking and running.", "Удерживайте для временной смены темпа. Нажмите один раз для переключения между ходьбой и бегом." },
+{ "Full", "Полный" },
+{ "Compact", "Краткий" },
+{ "%.0f FPS   Logic %.1f ms", "%.0f FPS   Логика %.1f мс" },
+{ "Compact shows FPS and logic time in the corner. Full shows detailed timings.", "Краткий режим показывает FPS и время логики в углу. Полный режим показывает все замеры." },
+{ "STICK LAYOUT", "СХЕМА СТИКОВ" },
+{ "Dual Stick", "Два стика" },
+{ "Single Stick", "Один стик" },
+{ "Stickless", "Без стиков" },
+{ "LT+Up", "LT+Up" },
+{ "LT+Right", "LT+Right" },
+{ "Hardcore", "Героический" },
+{ "Softcore", "Обычный" },
+{ "Fallen Hardcore character", "Павший герой" },
+{ "Hardcore is available in solo Story mode.", "Героический режим доступен в одиночной кампании." },
+{ "Up / Down: %s", "Вверх / Вниз: %s" },
+{ "%s / Act %d / Kills %u / %u:%02u", "%s / Акт %d / Убийств %u / %u:%02u" },
+{ "Hardcore characters only", "Только героические персонажи" },
+{ "Softcore characters only", "Только обычные персонажи" },
+{ "Hardcore (players: %d)", "Героический режим (игроков: %d)" },
+{ "PvP hostility", "Вражда PvP" },
+{ "Hostility requires town and level 9 on both sides.", "Вражду можно объявить в городе, если оба игрока достигли 9-го уровня." },
+{ "Hostility declared", "Вражда объявлена" },
+{ "Hostility ended", "Вражда прекращена" },
+{ "Choose a player, then confirm in town. Both players must be level 9 or higher.", "Выберите игрока и подтвердите в городе. Оба игрока должны достичь 9-го уровня." },
+{ "Wait before using a waypoint or town portal.", "Подождите, прежде чем использовать путевую точку или городской портал." },

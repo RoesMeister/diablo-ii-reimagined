@@ -27,6 +27,7 @@ int  font_width(const char *s, int scale);
 int  font_height(int scale);
 void font_draw(int x, int y, const char *s, int scale, uint8_t color);
 void font_draw_centered(int cx, int y, const char *s, int scale, uint8_t color);
+void font_draw_output(int x, int y, const char *s, int scale, uint8_t color, int align);
 /* El tamaño para que s entre en max_w píxeles: el pedido o, si no entra, el siguiente más chico de la
    misma familia (como el original con los textos largos de otros idiomas). D2_TEXT_CHECK=1 anota los que
    no entran ni con el más chico */
