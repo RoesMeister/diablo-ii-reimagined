@@ -1,6 +1,6 @@
 ## Notes
 
-This guide covers [sanctuaryunbound.zip](https://github.com/RoesMeister/diablo-ii-reimagined/releases/download/v0.601/sanctuaryunbound.zip), the PortMaster test package. If you use `ports/sanctuary_unbound/`, follow the [compatibility package instructions](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL.md#portmaster-handheld). Both packages use the same launcher name. Install only one.
+Download [sanctuaryunbound.zip](https://github.com/RoesMeister/diablo-ii-reimagined/releases/download/v0.601/sanctuaryunbound.zip) for ARM64 handhelds. [Installation guide](https://github.com/RoesMeister/diablo-ii-reimagined/blob/main/docs/install/INSTALL.md#portmaster-handheld)
 
 Thanks to Blizzard North and Blizzard Entertainment for creating Diablo II and Diablo II: Resurrected.
 
@@ -38,10 +38,14 @@ Place the executable in the submission's `sanctuaryunbound/` folder next to `mig
 
 ## Handheld save migration
 
-1. Close the game and **back up the entire old save folder to your PC**. Keep the original folder on the card. The old paths are `ports/sanctuary_unbound/save/` (original layout) and `ports/diablo-ii/save/` (earlier builds).
-2. Install the new package into `ports/sanctuaryunbound/`. The launcher still uses the name `Sanctuary Unbound.sh`. Keep the old game folder until you have checked the new installation.
-3. **Copy your game data yourself** into `ports/sanctuaryunbound/`. Bring over `data.zip`, `data/`, or both if you use loose overrides. Copy recordings, screenshots and optional FFmpeg separately if needed.
-4. Launch the game. With an absent or empty destination, the launcher copies the first non-empty save folder in the order above. It includes characters, stash, settings, loot filters, checkpoints and fallen heroes. The original files stay in place. Check your characters, stash and settings before removing any backup.
+**Already using `ports/sanctuaryunbound/`?** Close the game, back up `save/` and update in place. Keep your existing saves and game data.
+
+**Moving from an older folder?**
+
+1. Back up the entire old `save/` folder and launcher to your PC. Leave the old folder on the card. The launcher checks `ports/sanctuary_unbound/save/` first, then `ports/diablo-ii/save/`.
+2. Install `sanctuaryunbound.zip` in `ports/`. Use the included `Sanctuary Unbound.sh` alongside `sanctuaryunbound/`. Do not rename the old folder.
+3. Copy `data.zip`, `data/` or both from the old installation into `ports/sanctuaryunbound/`. Copy any recordings, screenshots and optional FFmpeg separately.
+4. Launch the game. If the destination save folder is empty or missing and no previous import has succeeded, the launcher copies the first non-empty save folder it finds. The originals stay in place. Verify your characters, stash and settings before removing the old installation.
 
 **Existing saves always win.** The launcher never combines folders. If both old folders contain progress, the sanctuary_unbound folder takes priority. To use the other set, back up both and put your chosen complete folder at `ports/sanctuaryunbound/save/` before launching. Slot files belong directly inside `save/`, with no nested `save/save/`. Once an import succeeds, deleting characters will not trigger another import.
 

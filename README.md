@@ -18,12 +18,11 @@
 
 Linux desktop gameplay, controllers, audio, display modes, recording, LAN and the full update process still need testing on real hardware. macOS and Android builds are under consideration.
 
-### Which PortMaster ZIP should I use?
+### PortMaster handhelds
 
-- **First install** or already using `ports/sanctuaryunbound/`? Choose [sanctuaryunbound.zip](https://github.com/RoesMeister/diablo-ii-reimagined/releases/download/v0.601/sanctuaryunbound.zip). This is the PortMaster test package distributed through GitHub.
-- **Already using `ports/sanctuary_unbound/`?** Choose [sanctuary_unbound.zip](https://github.com/RoesMeister/diablo-ii-reimagined/releases/download/v0.601/sanctuary_unbound.zip) to update in place.
+Download [sanctuaryunbound.zip](https://github.com/RoesMeister/diablo-ii-reimagined/releases/download/v0.601/sanctuaryunbound.zip) for ARM64 handhelds. Install it in `ports/`. The game uses `ports/sanctuaryunbound/`.
 
-Install **one** package. Both use `Sanctuary Unbound.sh`, so installing the other launcher changes where the game looks for your saves. Only the package without the underscore can import older saves automatically. Copy game data separately when changing folders. [How to keep your characters and stash](docs/install/INSTALL.md#handheld-save-migration).
+**Upgrading from an older folder?** Back up your saves and leave the old folder on the card. The launcher can import saves on first launch. Copy your game data separately. [Follow the migration steps](docs/install/INSTALL.md#handheld-save-migration) before starting the game.
 
 ## First installation
 
