@@ -36,7 +36,9 @@ We want to keep these features optional so you can choose what helps you and kee
 
 ### Research — higher-resolution sprites
 
-Explore an optional sprite pack for more powerful devices. Start with one animation and draw it at the same in-game size using the original frame timing and anchor points. Keep movement, collisions, combat and save data identical. A PC using sharper sprites should be able to join a handheld using classic sprites in the same LAN game. Devices with 1 GB of RAM should never need to download or load the extra artwork.
+First check whether players can extract higher-resolution 2D sprites directly from their own game files. If suitable sprites are unavailable, we’ll drop this idea. The Warlock is the only character we’re considering for original sprite work.
+
+Any higher-resolution sprites would be optional and would affect rendering only. Classic and higher-resolution clients must be able to play together over LAN with identical animation timing, collisions and combat. Handhelds with 1 GB of RAM should never need to download or load the extra artwork.
 
 ## Ideas to explore
 
